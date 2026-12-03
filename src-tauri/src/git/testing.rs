@@ -27,12 +27,17 @@ impl FakeRunner {
 
     /// Risponde con successo a ogni chiamata che inizia con `prefix`.
     pub fn on(self, prefix: &[&str], stdout: &str) -> Self {
-        self.reply(prefix, GitOut { ok: true, stdout: stdout.to_string(), stderr: String::new() })
+        self.reply(prefix, GitOut { ok: true, stdout: stdout.to_string(), stderr: String::new(), truncated: false })
+    }
+
+    /// Risponde con successo e uno stdout tagliato al tetto dell'output.
+    pub fn on_truncated(self, prefix: &[&str], stdout: &str) -> Self {
+        self.reply(prefix, GitOut { ok: true, stdout: stdout.to_string(), stderr: String::new(), truncated: true })
     }
 
     /// Risponde con un errore di git.
     pub fn on_fail(self, prefix: &[&str], stderr: &str) -> Self {
-        self.reply(prefix, GitOut { ok: false, stdout: String::new(), stderr: stderr.to_string() })
+        self.reply(prefix, GitOut { ok: false, stdout: String::new(), stderr: stderr.to_string(), truncated: false })
     }
 
     pub fn without_dir(mut self) -> Self {

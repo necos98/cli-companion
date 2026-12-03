@@ -49,7 +49,7 @@ fn command_exits(h: &FakeHost, ok: bool, stdout: &str) {
     h.hook_rules
         .lock()
         .unwrap()
-        .push((COMMAND.to_string(), GitOut { ok, stdout: stdout.into(), stderr: String::new() }));
+        .push((COMMAND.to_string(), GitOut { ok, stdout: stdout.into(), stderr: String::new(), truncated: false }));
 }
 
 /// Un worker con il task `a` marcato E2E e il repository configurato; il

@@ -94,7 +94,8 @@ pub async fn git_commit_detail(
     .await
 }
 
-/// Diff unificato di un file in un commit, troncato se enorme.
+/// Diff unificato di un file in un commit, troncato se enorme. `old_path`: il
+/// percorso di origine di un file rinominato (`GitFileChange::old_path`).
 #[tauri::command]
 pub async fn git_file_diff(
     app: AppHandle,
@@ -102,10 +103,11 @@ pub async fn git_file_diff(
     repo: Option<String>,
     hash: String,
     path: String,
+    old_path: Option<String>,
 ) -> Result<GitFileDiff, String> {
     crate::blocking(move || {
         let target = Target::resolve(&app, &workspace_id, repo.as_deref())?;
-        commit::file_diff(&target.runner(), &hash, &path)
+        commit::file_diff(&target.runner(), &hash, &path, old_path.as_deref())
     })
     .await
 }

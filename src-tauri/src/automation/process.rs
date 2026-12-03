@@ -80,9 +80,7 @@ pub enum KeepEnd {
     Head,
 }
 
-/// Tetto dell'output catturato di uno stream. Con `KeepEnd::Head` si tiene un
-/// byte in piu' di `bytes`: la sua presenza dice al chiamante che l'output e'
-/// stato troncato.
+/// Tetto dell'output catturato di uno stream (`GitOut::truncated` dice se lo stdout l'ha superato).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutputCap {
     pub bytes: usize,
@@ -93,29 +91,34 @@ impl OutputCap {
     /// Tetto dei comandi dell'automazione: gli ultimi `OUTPUT_KEEP_BYTES`.
     pub const DEFAULT: OutputCap = OutputCap { bytes: OUTPUT_KEEP_BYTES, keep: KeepEnd::Tail };
 
-    /// I primi `bytes` byte (piu' il byte sentinella del troncamento).
+    /// I primi `bytes` byte.
     pub const fn head(bytes: usize) -> OutputCap {
         OutputCap { bytes, keep: KeepEnd::Head }
     }
+}
 
-    /// Byte che `Drain::collect` puo' restituire al massimo.
-    const fn kept(self) -> usize {
-        match self.keep {
-            KeepEnd::Tail => self.bytes,
-            KeepEnd::Head => self.bytes + 1,
-        }
-    }
+/// Byte letti da uno stream e se se ne sono scartati.
+#[derive(Default)]
+struct Captured {
+    bytes: Vec<u8>,
+    cut: bool,
+}
+
+/// Uno stream raccolto: il testo (lossy) e se i byte grezzi superavano il tetto.
+struct Collected {
+    text: String,
+    truncated: bool,
 }
 
 /// Parte tenuta (secondo `OutputCap`) di uno stream, letto da un thread.
 struct Drain {
-    buf: Arc<Mutex<Vec<u8>>>,
+    buf: Arc<Mutex<Captured>>,
     done: mpsc::Receiver<()>,
     cap: OutputCap,
 }
 
 fn drain<R: Read + Send + 'static>(pipe: Option<R>, cap: OutputCap) -> Drain {
-    let buf = Arc::new(Mutex::new(Vec::new()));
+    let buf = Arc::new(Mutex::new(Captured::default()));
     let (tx, done) = mpsc::channel();
     let shared = buf.clone();
     std::thread::spawn(move || {
@@ -125,20 +128,22 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>, cap: OutputCap) -> Drain {
                 if n == 0 {
                     break;
                 }
-                let mut b = lock(&shared);
+                let mut c = lock(&shared);
                 match cap.keep {
                     KeepEnd::Tail => {
-                        b.extend_from_slice(&chunk[..n]);
+                        c.bytes.extend_from_slice(&chunk[..n]);
                         // Si taglia a blocchi: memoria limitata a ~2x il tetto.
-                        if b.len() > 2 * cap.bytes {
-                            let cut = b.len() - cap.bytes;
-                            b.drain(..cut);
+                        if c.bytes.len() > 2 * cap.bytes {
+                            let cut = c.bytes.len() - cap.bytes;
+                            c.bytes.drain(..cut);
+                            c.cut = true;
                         }
                     }
                     KeepEnd::Head => {
                         // Il resto si legge comunque (la pipe non deve riempirsi) ma si scarta.
-                        let room = cap.kept().saturating_sub(b.len());
-                        b.extend_from_slice(&chunk[..n.min(room)]);
+                        let room = cap.bytes.saturating_sub(c.bytes.len());
+                        c.bytes.extend_from_slice(&chunk[..n.min(room)]);
+                        c.cut |= n > room;
                     }
                 }
             }
@@ -150,16 +155,19 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>, cap: OutputCap) -> Drain {
 
 impl Drain {
     /// Aspetta la fine della lettura fino a `deadline`, poi ritorna quanto
-    /// raccolto (lossy: un taglio dentro una sequenza UTF-8 non fa panico).
-    fn collect(&self, deadline: Instant) -> String {
+    /// raccolto (lossy: un taglio dentro una sequenza UTF-8 non fa panico). Il
+    /// troncamento si decide sui byte grezzi: la conversione lossy allunga il
+    /// testo (ogni byte non UTF-8 diventa U+FFFD, 3 byte).
+    fn collect(&self, deadline: Instant) -> Collected {
         let _ = self.done.recv_timeout(deadline.saturating_duration_since(Instant::now()));
-        let b = lock(&self.buf);
-        let kept = self.cap.kept();
+        let c = lock(&self.buf);
+        let len = c.bytes.len();
         let range = match self.cap.keep {
-            KeepEnd::Tail => b.len().saturating_sub(kept)..b.len(),
-            KeepEnd::Head => 0..b.len().min(kept),
+            KeepEnd::Tail => len.saturating_sub(self.cap.bytes)..len,
+            KeepEnd::Head => 0..len.min(self.cap.bytes),
         };
-        String::from_utf8_lossy(&b[range]).into_owned()
+        let truncated = c.cut || range.len() < len;
+        Collected { text: String::from_utf8_lossy(&c.bytes[range]).into_owned(), truncated }
     }
 }
 
@@ -240,7 +248,8 @@ pub(super) fn run_command_capped(
     let start = Instant::now();
     let finish = |ok: bool| {
         let deadline = Instant::now() + DRAIN_WAIT;
-        GitOut { ok, stdout: out.collect(deadline), stderr: err.collect(deadline) }
+        let stdout = out.collect(deadline);
+        GitOut { ok, stdout: stdout.text, stderr: err.collect(deadline).text, truncated: stdout.truncated }
     };
     loop {
         match child.try_wait() {
@@ -323,7 +332,7 @@ mod tests {
         assert!(a.chars().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || c == '-'));
     }
 
-    fn drained(data: &[u8], cap: OutputCap) -> String {
+    fn drained(data: &[u8], cap: OutputCap) -> Collected {
         let d = drain(Some(std::io::Cursor::new(data.to_vec())), cap);
         d.collect(Instant::now() + Duration::from_secs(5))
     }
@@ -332,20 +341,41 @@ mod tests {
     fn tail_cap_keeps_the_end_of_the_output() {
         let data = "0123456789".repeat(5_000);
         let out = drained(data.as_bytes(), OutputCap { bytes: 100, keep: KeepEnd::Tail });
-        assert_eq!(out, data[data.len() - 100..]);
+        assert_eq!(out.text, data[data.len() - 100..]);
+        assert!(out.truncated);
     }
 
     #[test]
-    fn head_cap_keeps_the_start_and_one_sentinel_byte() {
+    fn tail_cap_cut_only_at_collect_time_is_still_truncated() {
+        let out = drained(&[b'x'; 150], OutputCap { bytes: 100, keep: KeepEnd::Tail });
+        assert_eq!((out.text.len(), out.truncated), (100, true));
+    }
+
+    #[test]
+    fn head_cap_keeps_the_start_and_says_it_cut() {
         let data = "abcdefghij".repeat(5_000);
         let out = drained(data.as_bytes(), OutputCap::head(100));
-        assert_eq!(out.len(), 101, "the extra byte tells the caller the output was cut");
-        assert!(data.starts_with(&out));
+        assert_eq!(out.text, data[..100]);
+        assert!(out.truncated);
+    }
+
+    #[test]
+    fn output_exactly_at_the_cap_is_not_truncated() {
+        let out = drained(&[b'x'; 100], OutputCap::head(100));
+        assert_eq!((out.text.len(), out.truncated), (100, false));
     }
 
     #[test]
     fn head_cap_leaves_short_output_untouched() {
-        assert_eq!(drained(b"short", OutputCap::head(100)), "short");
+        let out = drained(b"short", OutputCap::head(100));
+        assert_eq!((out.text.as_str(), out.truncated), ("short", false));
+    }
+
+    #[test]
+    fn non_utf8_output_under_the_cap_is_not_truncated() {
+        // 80 byte non UTF-8: 240 byte di testo lossy, ma 80 byte grezzi sotto il tetto di 100.
+        let out = drained(&[0xE9; 80], OutputCap::head(100));
+        assert!(out.text.len() > 100 && !out.truncated, "{}", out.text.len());
     }
 
     #[test]

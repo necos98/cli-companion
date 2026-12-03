@@ -108,7 +108,7 @@ mod tests {
     const JUNIT_EMPTY: &str = r#"<testsuites><testsuite name="s" tests="0"/></testsuites>"#;
 
     fn out(ok: bool) -> GitOut {
-        GitOut { ok, stdout: "out line".into(), stderr: "err line".into() }
+        GitOut { ok, stdout: "out line".into(), stderr: "err line".into(), truncated: false }
     }
 
     fn eval(run: Result<GitOut, String>, junit: Result<Option<String>, String>) -> E2eOutcome {
@@ -191,19 +191,27 @@ mod tests {
 
     #[test]
     fn the_output_tail_keeps_the_end_and_is_bounded() {
-        let big =
-            GitOut { ok: true, stdout: format!("{}END", "x".repeat(E2E_OUTPUT_TAIL_MAX * 2)), stderr: String::new() };
+        let big = GitOut {
+            ok: true,
+            stdout: format!("{}END", "x".repeat(E2E_OUTPUT_TAIL_MAX * 2)),
+            stderr: String::new(),
+            truncated: false,
+        };
         let o = eval(Ok(big), Ok(None));
         let t = o.output_tail.unwrap();
         assert!(t.ends_with("END") && t.starts_with("...") && t.chars().count() <= E2E_OUTPUT_TAIL_MAX + 3);
-        let quiet = GitOut { ok: true, stdout: String::new(), stderr: String::new() };
+        let quiet = GitOut { ok: true, stdout: String::new(), stderr: String::new(), truncated: false };
         assert!(eval(Ok(quiet), Ok(None)).output_tail.is_none());
     }
 
     #[test]
     fn the_output_tail_has_no_ansi_escapes() {
-        let noisy =
-            GitOut { ok: true, stdout: "\u{1b}[1A\u{1b}[2Krunning".into(), stderr: "\u{1b}[31mboom\u{1b}[0m".into() };
+        let noisy = GitOut {
+            ok: true,
+            stdout: "\u{1b}[1A\u{1b}[2Krunning".into(),
+            stderr: "\u{1b}[31mboom\u{1b}[0m".into(),
+            truncated: false,
+        };
         assert_eq!(eval(Ok(noisy), Ok(None)).output_tail.as_deref(), Some("running\nboom"));
     }
 

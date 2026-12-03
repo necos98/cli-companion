@@ -22,13 +22,7 @@ pub(in crate::automation) fn run_git(ws: &Workspace, dir: &str, args: &[&str]) -
 /// Come `run_git` con timeout e tetto dell'output scelti dal chiamante (le
 /// letture dell'interfaccia hanno un timeout piu' corto e vogliono l'inizio
 /// dell'output, non la coda).
-pub(crate) fn run_git_with(
-    ws: &Workspace,
-    dir: &str,
-    args: &[&str],
-    limit: Duration,
-    cap: OutputCap,
-) -> Result<GitOut, String> {
+fn run_git_with(ws: &Workspace, dir: &str, args: &[&str], limit: Duration, cap: OutputCap) -> Result<GitOut, String> {
     run_program_with(ws, dir, "git", args, limit, cap)
 }
 
@@ -42,17 +36,49 @@ pub(crate) fn run_program_with(
     limit: Duration,
     cap: OutputCap,
 ) -> Result<GitOut, String> {
+    run_program_env(ws, dir, program, args, &[], limit, cap)
+}
+
+/// Come `run_program_with`, con le variabili `env` (nome, valore) in piu'
+/// nell'ambiente del processo.
+pub(crate) fn run_program_env(
+    ws: &Workspace,
+    dir: &str,
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    limit: Duration,
+    cap: OutputCap,
+) -> Result<GitOut, String> {
     let out = match ws.target()? {
         Target::Wsl { distro } => {
-            let mut argv = vec![program];
-            argv.extend_from_slice(args);
+            let argv = wsl_argv(program, args, env);
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
             run_wsl_capped(&distro, dir, &argv, limit, cap)
         }
         target @ Target::Windows => {
-            run_command_capped(target.program_command(dir, program, args), limit, None, &KillTree::Native, cap)
+            let mut cmd = target.program_command(dir, program, args);
+            cmd.envs(env.iter().copied());
+            run_command_capped(cmd, limit, None, &KillTree::Native, cap)
         }
     };
     out.map_err(|e| format!("{program} {}: {e}", args.join(" ")))
+}
+
+/// Argv WSL di `program <args>` con `env`: le variabili passano a un `env`
+/// annidato come argomenti `NOME=valore` (nessuna shell). Annidato, e non
+/// accodato all'`env` che porta il marcatore dell'esecuzione, perche' anche il
+/// suo errore "programma non trovato" segua le variabili (per esempio la
+/// lingua): `env` legge la lingua all'avvio, non dalle assegnazioni.
+fn wsl_argv(program: &str, args: &[&str], env: &[(&str, &str)]) -> Vec<String> {
+    let mut argv = Vec::with_capacity(args.len() + env.len() + 2);
+    if !env.is_empty() {
+        argv.push("env".to_string());
+        argv.extend(env.iter().map(|(name, value)| format!("{name}={value}")));
+    }
+    argv.push(program.to_string());
+    argv.extend(args.iter().map(|a| a.to_string()));
+    argv
 }
 
 /// Elenco dei repository da un elenco di nomi (uno per riga): normalizzati,
@@ -124,4 +150,20 @@ pub(in crate::automation) fn append_exclude_line(ws: &Workspace, file: &str, lin
     next.push_str(line);
     next.push('\n');
     std::fs::write(path, next).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wsl_argv_without_env_is_the_bare_command() {
+        assert_eq!(wsl_argv("git", &["status", "a b"], &[]), ["git", "status", "a b"]);
+    }
+
+    #[test]
+    fn wsl_argv_passes_env_to_a_nested_env_as_separate_items() {
+        let argv = wsl_argv("gh", &["pr", "list"], &[("LC_ALL", "C"), ("LANGUAGE", "C")]);
+        assert_eq!(argv, ["env", "LC_ALL=C", "LANGUAGE=C", "gh", "pr", "list"]);
+    }
 }

@@ -31,7 +31,7 @@ fn root_planner() -> (AutomationState, FakeHost, String, String) {
 
 /// Da ora `git status` del repository `repo` risponde `status`.
 fn repo_status_becomes(h: &FakeHost, repo: &str, status: &str) {
-    let out = GitOut { ok: true, stdout: status.to_string(), stderr: String::new() };
+    let out = GitOut { ok: true, stdout: status.to_string(), stderr: String::new(), truncated: false };
     h.git_rules.lock().unwrap().insert(0, (format!("C:\\p\\{repo}|status --porcelain"), out));
 }
 
@@ -164,7 +164,10 @@ fn an_untouched_or_unreadable_repository_gives_no_note() {
     call(&st, &h, &p, "get_task", json!({})).unwrap();
     h.git_rules.lock().unwrap().insert(
         0,
-        ("status --porcelain".to_string(), GitOut { ok: false, stdout: String::new(), stderr: "boom".into() }),
+        (
+            "status --porcelain".to_string(),
+            GitOut { ok: false, stdout: String::new(), stderr: "boom".into(), truncated: false },
+        ),
     );
     call(&st, &h, &p, "complete_task", json!({"status": "completed", "summary": "proposed"})).unwrap();
     tab_closed(&st, &h, &p);

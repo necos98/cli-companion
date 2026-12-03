@@ -113,4 +113,10 @@ describe("contratto invoke frontend <-> comandi Rust", () => {
     }
     assert.deepEqual(problems, [], problems.join("\n"));
   });
+
+  it("git_file_diff riceve il percorso di origine dei file rinominati", () => {
+    const args = ["hash", "oldPath", "path", "repo", "workspaceId"];
+    assert.deepEqual(rustCommands().get("git_file_diff"), args);
+    assert.deepEqual(frontendInvokes().get("git_file_diff"), args);
+  });
 });

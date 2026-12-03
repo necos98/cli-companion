@@ -8,7 +8,8 @@ pub const MAX_LOG_LIMIT: u32 = 200;
 /// Commit saltabili (oltre, la paginazione non ha piu' senso).
 const MAX_LOG_SKIP: u32 = 1_000_000;
 const MIN_HASH_LEN: usize = 4;
-const MAX_HASH_LEN: usize = 40;
+/// SHA-256 (repository con `objectFormat = sha256`); SHA-1 ne ha 40.
+const MAX_HASH_LEN: usize = 64;
 const MAX_REF_LEN: usize = 255;
 const MAX_PATH_LEN: usize = 4096;
 /// Caratteri che git vieta nei nomi di riferimento (oltre ai controlli e allo spazio).
@@ -45,7 +46,7 @@ pub fn ref_name(name: &str) -> Result<&str, String> {
     }
 }
 
-/// Hash di un commit: esadecimale, 4-40 cifre; ritorna la forma minuscola.
+/// Hash di un commit: esadecimale, 4-64 cifre (SHA-1 o SHA-256); ritorna la forma minuscola.
 pub fn commit_hash(hash: &str) -> Result<String, String> {
     let valid = (MIN_HASH_LEN..=MAX_HASH_LEN).contains(&hash.len()) && hash.chars().all(|c| c.is_ascii_hexdigit());
     if valid {
@@ -126,8 +127,10 @@ mod tests {
     }
 
     #[test]
-    fn hashes_are_hex_of_4_to_40_digits() {
+    fn hashes_are_hex_of_4_to_64_digits() {
         assert_eq!(commit_hash("ABCD1234").unwrap(), "abcd1234");
+        assert!(commit_hash(&"a".repeat(40)).is_ok(), "SHA-1");
+        assert!(commit_hash(&"b".repeat(64)).is_ok(), "SHA-256");
         assert!(commit_hash(&"a".repeat(MAX_HASH_LEN)).is_ok());
         for bad in ["", "abc", "xyz1", "abcd 12", "--all", "HEAD", "abcd\n", &"a".repeat(MAX_HASH_LEN + 1)] {
             assert!(commit_hash(bad).is_err(), "{bad:?}");

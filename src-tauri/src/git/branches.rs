@@ -3,7 +3,7 @@
 
 use super::dto::{GitBranch, GitBranchList};
 use super::input;
-use super::runner::{list_cap, run_ok, GitRunner};
+use super::runner::{list_cap, run_ok, GitRunner, NOT_A_REPO_MARKER};
 use crate::automation::OutputCap;
 use std::collections::HashMap;
 
@@ -201,7 +201,7 @@ pub fn branches(runner: &dyn GitRunner, configured_base: Option<&str>) -> Result
     }
     let out = runner.run(&["for-each-ref", REF_FORMAT, LOCAL_PREFIX, REMOTE_PREFIX], list_cap())?;
     if !out.ok {
-        return if out.stderr.contains("not a git repository") {
+        return if out.stderr.contains(NOT_A_REPO_MARKER) {
             Ok(empty)
         } else {
             Err(super::runner::failure("git for-each-ref", &out))

@@ -36,8 +36,8 @@ function FileDiff(props: FileDiffProps) {
 
 function TextFileDiff({ workspaceId, repo, hash, file }: FileDiffProps) {
   const load = useCallback(
-    () => api.gitFileDiff(workspaceId, repo, hash, file.path),
-    [workspaceId, repo, hash, file.path],
+    () => api.gitFileDiff(workspaceId, repo, hash, file.path, file.old_path),
+    [workspaceId, repo, hash, file.path, file.old_path],
   );
   const diff = useLoaded("diff del file", load);
   if (diff.status === "loading") return <GitLoading label="Caricamento del diff…" />;

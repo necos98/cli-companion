@@ -248,8 +248,9 @@ export const api = {
     invoke<GitBranchList>("git_branches", { workspaceId, repo }),
   gitCommitDetail: (workspaceId: string, repo: string, hash: string) =>
     invoke<GitCommitDetail>("git_commit_detail", { workspaceId, repo, hash }),
-  gitFileDiff: (workspaceId: string, repo: string, hash: string, path: string) =>
-    invoke<GitFileDiff>("git_file_diff", { workspaceId, repo, hash, path }),
+  // `oldPath`: percorso di origine di un file rinominato (`GitFileChange.old_path`), altrimenti null.
+  gitFileDiff: (workspaceId: string, repo: string, hash: string, path: string, oldPath: string | null) =>
+    invoke<GitFileDiff>("git_file_diff", { workspaceId, repo, hash, path, oldPath }),
   // Pull request via GitHub CLI; in cache ~60 s, `refresh` forza la rilettura.
   gitPullRequests: (workspaceId: string, repo: string, state: GitPullRequestFilter, refresh: boolean = false) =>
     invoke<GitPullRequestsResult>("git_pull_requests", { workspaceId, repo, state, refresh }),

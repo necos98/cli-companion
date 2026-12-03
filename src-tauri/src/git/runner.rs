@@ -1,7 +1,7 @@
 //! Esecuzione di `git` in sola lettura. `GitRunner` e' il confine con il
 //! processo: il codice di ogni query lo usa, i test mettono un runner finto.
 
-use crate::automation::{repo_dir, run_git_with, run_program_with, GitOut, OutputCap};
+use crate::automation::{repo_dir, run_program_env, GitOut, OutputCap};
 use crate::platform::TargetKind;
 use crate::workspaces::Workspace;
 use std::time::Duration;
@@ -9,7 +9,15 @@ use std::time::Duration;
 /// Tetto di una lettura: l'interfaccia non deve restare appesa su un repository lento.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Messaggio di git quando la cartella non e' (dentro) un repository: non e' un errore per chi lo interroga.
+/// Sempre in inglese: ogni processo parte con `ENGLISH_MESSAGES`.
 pub const NOT_A_REPO_MARKER: &str = "not a git repository";
+/// Messaggi in inglese qualunque sia la lingua dell'utente (Git for Windows
+/// localizzato, una distro con `LANG=it_IT`): il codice riconosce alcuni esiti
+/// (cartella non git, nessun remote) dal testo dello stderr. Vale anche per i
+/// git lanciati da `gh`, che ereditano l'ambiente.
+const ENGLISH_MESSAGES: [(&str, &str); 2] = [("LC_ALL", "C"), ("LANGUAGE", "C")];
+/// Programma delle letture.
+const GIT_PROGRAM: &str = "git";
 /// Tetto dell'output delle query a elenco (storia, branch, file di un commit).
 pub const LIST_OUTPUT_BYTES: usize = 1024 * 1024;
 
@@ -63,14 +71,13 @@ impl RepoRunner {
 impl RepoRunner {
     /// Esegue `program <args>` nel repository (stesso timeout e stesso ambiente delle letture git).
     pub fn run_program(&self, program: &str, args: &[&str], cap: OutputCap) -> Result<GitOut, String> {
-        run_program_with(&self.ws, &self.dir, program, args, READ_TIMEOUT, cap)
+        run_program_env(&self.ws, &self.dir, program, args, &ENGLISH_MESSAGES, READ_TIMEOUT, cap)
     }
 }
 
 impl GitRunner for RepoRunner {
     fn run(&self, args: &[&str], cap: OutputCap) -> Result<GitOut, String> {
-        let full = read_only_args(args);
-        run_git_with(&self.ws, &self.dir, &full, READ_TIMEOUT, cap)
+        self.run_program(GIT_PROGRAM, &read_only_args(args), cap)
     }
 
     fn dir_exists(&self) -> bool {
@@ -126,9 +133,9 @@ mod tests {
 
     #[test]
     fn failure_prefers_stderr_and_falls_back_to_stdout() {
-        let out = GitOut { ok: false, stdout: "out".into(), stderr: " boom \n".into() };
+        let out = GitOut { ok: false, stdout: "out".into(), stderr: " boom \n".into(), truncated: false };
         assert_eq!(failure("git log", &out), "git log: boom");
-        let out = GitOut { ok: false, stdout: "only out".into(), stderr: String::new() };
+        let out = GitOut { ok: false, stdout: "only out".into(), stderr: String::new(), truncated: false };
         assert_eq!(failure("git log", &out), "git log: only out");
     }
 }

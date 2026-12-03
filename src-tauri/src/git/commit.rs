@@ -136,20 +136,28 @@ fn limit_lines(diff: &str) -> (String, bool) {
 }
 
 /// Diff unificato di `path` nel commit `hash`, troncato a `MAX_DIFF_BYTES` / `MAX_DIFF_LINES`.
-pub fn file_diff(runner: &dyn GitRunner, hash: &str, path: &str) -> Result<GitFileDiff, String> {
+/// Per un file rinominato `old_path` e' l'origine: con entrambi i percorsi git
+/// riconosce il rename e mostra solo le righe cambiate, non il file tutto aggiunto.
+pub fn file_diff(
+    runner: &dyn GitRunner,
+    hash: &str,
+    path: &str,
+    old_path: Option<&str>,
+) -> Result<GitFileDiff, String> {
     let hash = input::commit_hash(hash)?;
     let path = input::repo_path(path)?;
+    let old_path = old_path.map(input::repo_path).transpose()?;
     // `--literal-pathspecs`: un percorso come `:(top)x` o `*.rs` e' un nome di file, non un filtro.
     let mut args = vec!["--literal-pathspecs"];
     args.extend(DIFF_BASE_ARGS);
     args.extend(["--no-textconv", "--patch", &hash, "--", path]);
+    args.extend(old_path);
     let out = runner.run(&args, OutputCap::head(MAX_DIFF_BYTES))?;
     if !out.ok {
         return Err(failure("git show", &out));
     }
-    let byte_truncated = out.stdout.len() > MAX_DIFF_BYTES;
-    let (diff, line_truncated) = limit_lines(&cut_at_line_end(&out.stdout, byte_truncated));
-    Ok(GitFileDiff { diff, truncated: byte_truncated || line_truncated })
+    let (diff, line_truncated) = limit_lines(&cut_at_line_end(&out.stdout, out.truncated));
+    Ok(GitFileDiff { diff, truncated: out.truncated || line_truncated })
 }
 
 /// Con il troncamento per byte l'ultima riga e' parziale: si scarta.
@@ -287,7 +295,7 @@ mod tests {
     #[test]
     fn file_diff_passes_the_path_literally_after_the_separator() {
         let runner = FakeRunner::new().on(&["--literal-pathspecs", "show"], "diff --git a/x b/x\n");
-        let diff = file_diff(&runner, HASH, ":(top)dir with space/é.rs").unwrap();
+        let diff = file_diff(&runner, HASH, ":(top)dir with space/é.rs", None).unwrap();
         assert_eq!(diff, GitFileDiff { diff: "diff --git a/x b/x\n".into(), truncated: false });
         let call = &runner.calls()[0];
         assert_eq!(&call[call.len() - 3..], [HASH, "--", ":(top)dir with space/é.rs"]);
@@ -296,9 +304,9 @@ mod tests {
     #[test]
     fn file_diff_rejects_unsafe_input_without_running_git() {
         let runner = FakeRunner::new();
-        assert!(file_diff(&runner, "nothex!", "a.txt").is_err());
+        assert!(file_diff(&runner, "nothex!", "a.txt", None).is_err());
         for path in ["", "../secret", "/etc/passwd", "a/../../b", "a\0b"] {
-            assert!(file_diff(&runner, HASH, path).is_err(), "{path:?}");
+            assert!(file_diff(&runner, HASH, path, None).is_err(), "{path:?}");
         }
         assert!(runner.calls().is_empty());
     }
@@ -307,7 +315,7 @@ mod tests {
     fn diffs_over_the_line_limit_are_cut_on_a_line_boundary() {
         let diff = "+line\n".repeat(MAX_DIFF_LINES + 10);
         let runner = FakeRunner::new().on(&["--literal-pathspecs"], &diff);
-        let result = file_diff(&runner, HASH, "a.txt").unwrap();
+        let result = file_diff(&runner, HASH, "a.txt", None).unwrap();
         assert!(result.truncated);
         assert_eq!(result.diff.lines().count(), MAX_DIFF_LINES);
         assert!(result.diff.ends_with('\n'));
@@ -317,7 +325,7 @@ mod tests {
     fn a_diff_of_exactly_the_line_limit_is_not_truncated() {
         let diff = "+line\n".repeat(MAX_DIFF_LINES);
         let runner = FakeRunner::new().on(&["--literal-pathspecs"], &diff);
-        let result = file_diff(&runner, HASH, "a.txt").unwrap();
+        let result = file_diff(&runner, HASH, "a.txt", None).unwrap();
         assert!(!result.truncated);
         assert_eq!(result.diff, diff);
     }
@@ -326,16 +334,42 @@ mod tests {
     fn diffs_over_the_byte_limit_drop_the_partial_last_line() {
         let line = format!("+{}\n", "x".repeat(99));
         let diff = line.repeat(MAX_DIFF_BYTES / line.len() + 5);
-        let sentinel_view = &diff[..MAX_DIFF_BYTES + 1];
-        let runner = FakeRunner::new().on(&["--literal-pathspecs"], sentinel_view);
-        let result = file_diff(&runner, HASH, "a.txt").unwrap();
+        let runner = FakeRunner::new().on_truncated(&["--literal-pathspecs"], &diff[..MAX_DIFF_BYTES]);
+        let result = file_diff(&runner, HASH, "a.txt", None).unwrap();
         assert!(result.truncated);
         assert!(result.diff.ends_with('\n') && result.diff.len() <= MAX_DIFF_BYTES);
     }
 
     #[test]
+    fn truncation_follows_the_raw_bytes_not_the_text_length() {
+        // Testo lossy di un diff non UTF-8: piu' lungo del tetto, ma i byte grezzi ci stavano.
+        let diff = format!("+{}\n", "\u{FFFD}".repeat(MAX_DIFF_BYTES / 2));
+        let runner = FakeRunner::new().on(&["--literal-pathspecs"], &diff);
+        let result = file_diff(&runner, HASH, "a.txt", None).unwrap();
+        assert!(!result.truncated);
+        assert_eq!(result.diff, diff);
+    }
+
+    #[test]
+    fn a_renamed_file_passes_both_paths_literally() {
+        let runner = FakeRunner::new().on(&["--literal-pathspecs"], "");
+        file_diff(&runner, HASH, "new name.rs", Some(":(top)old.rs")).unwrap();
+        let call = &runner.calls()[0];
+        assert_eq!(&call[call.len() - 3..], ["--", "new name.rs", ":(top)old.rs"]);
+    }
+
+    #[test]
+    fn an_unsafe_old_path_is_rejected_without_running_git() {
+        let runner = FakeRunner::new();
+        for old in ["", "../secret", "/etc/passwd", "a\0b"] {
+            assert!(file_diff(&runner, HASH, "a.txt", Some(old)).is_err(), "{old:?}");
+        }
+        assert!(runner.calls().is_empty());
+    }
+
+    #[test]
     fn a_failing_diff_is_an_error() {
         let runner = FakeRunner::new().on_fail(&["--literal-pathspecs"], "fatal: bad object");
-        assert!(file_diff(&runner, HASH, "a.txt").is_err());
+        assert!(file_diff(&runner, HASH, "a.txt", None).is_err());
     }
 }

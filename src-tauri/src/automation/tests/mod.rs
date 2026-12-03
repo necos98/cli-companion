@@ -190,7 +190,7 @@ impl FakeHost {
         log
     }
     fn git_rule(&self, needle: &str, ok: bool, stdout: &str, stderr: &str) {
-        let out = GitOut { ok, stdout: stdout.to_string(), stderr: stderr.to_string() };
+        let out = GitOut { ok, stdout: stdout.to_string(), stderr: stderr.to_string(), truncated: false };
         self.git_rules.lock().unwrap().push((needle.to_string(), out));
     }
     /// Variabili preparate per il tab `tab_id` (vuote se nessuna).
@@ -376,8 +376,8 @@ impl Host for FakeHost {
         if let Some((_, out)) = self.git_rules.lock().unwrap().iter().find(|(n, _)| line.contains(n.as_str())) {
             return Ok(out.clone());
         }
-        let ok = |s: &str| GitOut { ok: true, stdout: s.to_string(), stderr: String::new() };
-        let fail = || GitOut { ok: false, stdout: String::new(), stderr: String::new() };
+        let ok = |s: &str| GitOut { ok: true, stdout: s.to_string(), stderr: String::new(), truncated: false };
+        let fail = || GitOut { ok: false, stdout: String::new(), stderr: String::new(), truncated: false };
         let a = args.join(" ");
         Ok(match a.as_str() {
             "rev-parse --is-inside-work-tree" => ok("true\n"),
@@ -435,7 +435,7 @@ impl Host for FakeHost {
         if let Some((_, out)) = self.hook_rules.lock().unwrap().iter().find(|(n, _)| line.contains(n.as_str())) {
             return Ok(out.clone());
         }
-        Ok(GitOut { ok: true, stdout: String::new(), stderr: String::new() })
+        Ok(GitOut { ok: true, stdout: String::new(), stderr: String::new(), truncated: false })
     }
     fn read_text_file(&self, _ws: &Workspace, path: &str, max_bytes: u64) -> Result<Option<String>, String> {
         match self.text_files.lock().unwrap().get(path) {

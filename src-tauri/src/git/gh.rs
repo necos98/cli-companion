@@ -16,8 +16,10 @@ const PR_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 /// Errore di avvio per "programma non trovato" (ENOENT / ERROR_FILE_NOT_FOUND).
 const SPAWN_NOT_FOUND: &str = "(os error 2)";
-/// `wsl.exe -e gh` quando `gh` non e' nella distro, e la shell quando manca.
-const MISSING_IN_DISTRO: [&str; 3] = ["execvpe(gh) failed", "gh: command not found", "gh: not found"];
+/// `gh` assente nella distro. In WSL ogni programma parte da `env` (gia' con i
+/// messaggi in inglese): GNU `env: 'gh': No such file or directory`, BusyBox
+/// `env: can't execute 'gh': No such file or directory`; poi le shell.
+const MISSING_IN_DISTRO: [&str; 3] = ["'gh': no such file or directory", "gh: command not found", "gh: not found"];
 /// Nessun remote che punti a un host GitHub (da controllare prima dell'autenticazione:
 /// il messaggio suggerisce anch'esso `gh auth login`).
 const NO_REMOTE: [&str; 3] = ["none of the git remotes", "no git remotes found", "not a git repository"];
@@ -104,11 +106,11 @@ mod tests {
         }
 
         fn stdout(stdout: &str) -> Self {
-            Self::replying(Ok(GitOut { ok: true, stdout: stdout.into(), stderr: String::new() }))
+            Self::replying(Ok(GitOut { ok: true, stdout: stdout.into(), stderr: String::new(), truncated: false }))
         }
 
         fn failing(stderr: &str) -> Self {
-            Self::replying(Ok(GitOut { ok: false, stdout: String::new(), stderr: stderr.into() }))
+            Self::replying(Ok(GitOut { ok: false, stdout: String::new(), stderr: stderr.into(), truncated: false }))
         }
     }
 
@@ -173,8 +175,11 @@ mod tests {
     fn gh_not_installed_is_gh_missing_on_windows_and_in_wsl() {
         let spawn = FakeGh::replying(Err("gh pr list: Impossibile trovare il file specificato. (os error 2)".into()));
         assert_eq!(list(&spawn).unwrap(), GitPullRequestsResult::GhMissing);
-        let wsl = FakeGh::failing("wsl: execvpe(gh) failed: No such file or directory");
+        // Il messaggio reale di GNU `env` (exit 127) quando `gh` non e' nella distro.
+        let wsl = FakeGh::failing("env: 'gh': No such file or directory\n");
         assert_eq!(list(&wsl).unwrap(), GitPullRequestsResult::GhMissing);
+        let busybox = FakeGh::failing("env: can't execute 'gh': No such file or directory");
+        assert_eq!(list(&busybox).unwrap(), GitPullRequestsResult::GhMissing);
         let shell = FakeGh::failing("bash: gh: command not found");
         assert_eq!(list(&shell).unwrap(), GitPullRequestsResult::GhMissing);
     }

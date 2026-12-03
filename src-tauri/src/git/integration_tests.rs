@@ -2,19 +2,27 @@
 //! verificano che i formati che il codice si aspetta siano quelli che git scrive.
 
 use super::dto::{GitFileStatus, GitLogFilter, GitRefKind};
-use super::runner::RepoRunner;
+use super::runner::{list_cap, GitRunner, RepoRunner};
 use super::{branches, commit, log, status};
 use crate::platform::TargetKind;
 use crate::workspaces::Workspace;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 
 static NEXT_DIR: AtomicU32 = AtomicU32::new(0);
+/// Orologio dei commit di test (secondi Unix): ogni invocazione di git lo fa
+/// avanzare, cosi' due commit consecutivi non cadono mai nello stesso secondo
+/// e l'ordine per data della storia e' stabile.
+static COMMIT_CLOCK: AtomicI64 = AtomicI64::new(1_700_000_000);
 
-/// `git <args>` in `dir`, con un'identita' fissa e senza firme: stdout, o panico con lo stderr.
+/// `git <args>` in `dir`, con un'identita' fissa, date crescenti e senza firme:
+/// stdout, o panico con lo stderr.
 fn git_in(dir: &Path, args: &[&str]) -> String {
+    let date = format!("@{} +0000", COMMIT_CLOCK.fetch_add(1, Ordering::Relaxed));
     let out = Command::new("git")
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date)
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.autocrlf=false"])
         .args(["-c", "commit.gpgsign=false"])
         .args(args)
@@ -81,6 +89,15 @@ fn a_plain_folder_is_not_a_repository() {
     let folder = TempRepo::folder("plain");
     let s = status::status_summary(&folder.runner()).unwrap();
     assert!(!s.is_repo);
+}
+
+#[test]
+fn git_runs_with_english_messages_whatever_the_user_locale() {
+    let folder = TempRepo::folder("locale");
+    let alias = "alias.locale=!echo \"$LC_ALL/$LANGUAGE\"";
+    let out = folder.runner().run(&["-c", alias, "locale"], list_cap()).unwrap();
+    assert!(out.ok, "{}", out.stderr);
+    assert_eq!(out.stdout.trim(), "C/C");
 }
 
 #[test]
@@ -280,9 +297,35 @@ fn file_diff_returns_the_patch_of_that_file_only() {
     repo.write("a.txt", b"one\ntwo\n");
     repo.write("b.txt", b"changed\n");
     let hash = repo.commit_all("second");
-    let diff = commit::file_diff(&repo.runner(), &hash, "a.txt").unwrap();
+    let diff = commit::file_diff(&repo.runner(), &hash, "a.txt", None).unwrap();
     assert!(!diff.truncated);
     assert!(diff.diff.contains("+two") && !diff.diff.contains("changed"), "{}", diff.diff);
+}
+
+#[test]
+fn file_diff_of_a_renamed_file_shows_only_the_changed_lines() {
+    let repo = TempRepo::init("diff-rename");
+    let body: String = (0..20).map(|i| format!("line {i}\n")).collect();
+    repo.write("old.txt", body.as_bytes());
+    repo.commit_all("first");
+    std::fs::remove_file(repo.dir.join("old.txt")).unwrap();
+    repo.write("new.txt", format!("{body}added\n").as_bytes());
+    let hash = repo.commit_all("rename");
+    let diff = commit::file_diff(&repo.runner(), &hash, "new.txt", Some("old.txt")).unwrap();
+    assert!(diff.diff.contains("rename from old.txt") && diff.diff.contains("rename to new.txt"), "{}", diff.diff);
+    assert!(diff.diff.contains("+added") && !diff.diff.contains("+line 0"), "{}", diff.diff);
+}
+
+#[test]
+fn a_non_utf8_diff_under_the_byte_limit_is_not_truncated() {
+    let repo = TempRepo::init("diff-latin1");
+    // Latin-1: ogni `0xE9` diventa U+FFFD (3 byte) nel testo, ma i byte grezzi stanno sotto il tetto.
+    let line = [vec![0xE9u8; 99], vec![b'\n']].concat();
+    repo.write("latin1.txt", &line.repeat(commit::MAX_DIFF_BYTES / 2 / line.len()));
+    let hash = repo.commit_all("latin1");
+    let diff = commit::file_diff(&repo.runner(), &hash, "latin1.txt", None).unwrap();
+    assert!(diff.diff.len() > commit::MAX_DIFF_BYTES, "il testo lossy deve superare il tetto");
+    assert!(!diff.truncated);
 }
 
 #[test]
@@ -291,7 +334,7 @@ fn file_diff_treats_pathspec_magic_as_a_literal_name() {
     repo.write("a.txt", b"one\n");
     repo.write("b.txt", b"two\n");
     let hash = repo.commit_all("first");
-    let diff = commit::file_diff(&repo.runner(), &hash, "*.txt").unwrap();
+    let diff = commit::file_diff(&repo.runner(), &hash, "*.txt", None).unwrap();
     assert!(diff.diff.is_empty(), "il glob non deve espandersi: {}", diff.diff);
 }
 
@@ -301,7 +344,7 @@ fn a_huge_diff_is_truncated() {
     let big: String = (0..commit::MAX_DIFF_LINES * 2).map(|i| format!("line {i}\n")).collect();
     repo.write("big.txt", big.as_bytes());
     let hash = repo.commit_all("big");
-    let diff = commit::file_diff(&repo.runner(), &hash, "big.txt").unwrap();
+    let diff = commit::file_diff(&repo.runner(), &hash, "big.txt", None).unwrap();
     assert!(diff.truncated);
     assert!(diff.diff.lines().count() <= commit::MAX_DIFF_LINES && diff.diff.ends_with('\n'));
 }
@@ -311,7 +354,7 @@ fn a_huge_single_line_diff_is_truncated_by_bytes() {
     let repo = TempRepo::init("diff-bytes");
     repo.write("wide.txt", "x".repeat(commit::MAX_DIFF_BYTES * 2).as_bytes());
     let hash = repo.commit_all("wide");
-    let diff = commit::file_diff(&repo.runner(), &hash, "wide.txt").unwrap();
+    let diff = commit::file_diff(&repo.runner(), &hash, "wide.txt", None).unwrap();
     assert!(diff.truncated);
     assert!(diff.diff.len() <= commit::MAX_DIFF_BYTES);
 }

@@ -419,10 +419,10 @@ fn repo_setup_runs_after_the_worktree_and_a_failed_setup_is_redone_on_retry() {
     );
     h.git_rule("check-ignore", true, "", "");
     h.files.lock().unwrap().push("C:\\p\\.env".to_string());
-    h.hook_rules
-        .lock()
-        .unwrap()
-        .push(("npm ci".into(), GitOut { ok: false, stdout: String::new(), stderr: "ERR! network".into() }));
+    h.hook_rules.lock().unwrap().push((
+        "npm ci".into(),
+        GitOut { ok: false, stdout: String::new(), stderr: "ERR! network".into(), truncated: false },
+    ));
     queue(&st, &h, vec![spec("a", &[])]);
     let a = task(&st, &h, "a");
     assert_eq!(a["status"], "failed");
