@@ -1,0 +1,62 @@
+//! Runner finto per i test: risposte preparate in base all'inizio degli argomenti.
+
+use super::runner::GitRunner;
+use crate::automation::{GitOut, OutputCap};
+use std::cell::RefCell;
+
+struct Reply {
+    prefix: Vec<String>,
+    out: GitOut,
+}
+
+pub(super) struct FakeRunner {
+    replies: Vec<Reply>,
+    calls: RefCell<Vec<Vec<String>>>,
+    dir_exists: bool,
+}
+
+impl FakeRunner {
+    pub fn new() -> Self {
+        Self { replies: Vec::new(), calls: RefCell::new(Vec::new()), dir_exists: true }
+    }
+
+    fn reply(mut self, prefix: &[&str], out: GitOut) -> Self {
+        self.replies.push(Reply { prefix: prefix.iter().map(|a| a.to_string()).collect(), out });
+        self
+    }
+
+    /// Risponde con successo a ogni chiamata che inizia con `prefix`.
+    pub fn on(self, prefix: &[&str], stdout: &str) -> Self {
+        self.reply(prefix, GitOut { ok: true, stdout: stdout.to_string(), stderr: String::new() })
+    }
+
+    /// Risponde con un errore di git.
+    pub fn on_fail(self, prefix: &[&str], stderr: &str) -> Self {
+        self.reply(prefix, GitOut { ok: false, stdout: String::new(), stderr: stderr.to_string() })
+    }
+
+    pub fn without_dir(mut self) -> Self {
+        self.dir_exists = false;
+        self
+    }
+
+    /// Gli argomenti di ogni chiamata, in ordine.
+    pub fn calls(&self) -> Vec<Vec<String>> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl GitRunner for FakeRunner {
+    fn run(&self, args: &[&str], _cap: OutputCap) -> Result<GitOut, String> {
+        self.calls.borrow_mut().push(args.iter().map(|a| a.to_string()).collect());
+        self.replies
+            .iter()
+            .find(|r| args.len() >= r.prefix.len() && args.iter().zip(&r.prefix).all(|(a, p)| a == p))
+            .map(|r| r.out.clone())
+            .ok_or_else(|| format!("chiamata git inattesa: {args:?}"))
+    }
+
+    fn dir_exists(&self) -> bool {
+        self.dir_exists
+    }
+}

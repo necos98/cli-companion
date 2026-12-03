@@ -37,6 +37,7 @@ pub(crate) use model::Launch;
 pub use model::Workspace;
 pub use repo_config::RepoConfig;
 pub use settings_patch::{apply_settings_patch, SettingsPatch, MAX_PATCH_AGENTS, MAX_PATCH_LAUNCHES, MAX_PATCH_REPOS};
+pub(crate) use store::WORKSPACE_NOT_FOUND;
 pub use store::{load_from_disk, WorkspaceStore};
 pub use validate::{
     MAX_COMMAND_LEN, MAX_LAUNCH_NAME_LEN, MAX_REPO_COMMANDS, MAX_REPO_COMMAND_LEN, MAX_REPO_PATH_LEN, MAX_RULES_LEN,

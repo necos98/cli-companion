@@ -4,10 +4,11 @@
 //! terminazione dell'intero albero di processi (in WSL anche i processi Linux).
 
 use super::{GitOut, FETCH_TIMEOUT, GIT_TIMEOUT};
-use crate::automation::process::{run_command, run_wsl, KillTree};
+use crate::automation::process::{run_command_capped, run_wsl, run_wsl_capped, KillTree, OutputCap};
 use crate::automation::{clip_chars, Workspace};
 use crate::platform::Target;
 use crate::validate::normalize_repo;
+use std::time::Duration;
 
 /// Limite dei repository elencati (il resto si ignora).
 const MAX_REPOS: usize = 200;
@@ -15,13 +16,28 @@ const MAX_REPOS: usize = 200;
 /// Esegue `git <args>` in `dir`. `Err` solo se git non parte o scade.
 pub(in crate::automation) fn run_git(ws: &Workspace, dir: &str, args: &[&str]) -> Result<GitOut, String> {
     let limit = if args.first() == Some(&"fetch") { FETCH_TIMEOUT } else { GIT_TIMEOUT };
+    run_git_with(ws, dir, args, limit, OutputCap::DEFAULT)
+}
+
+/// Come `run_git` con timeout e tetto dell'output scelti dal chiamante (le
+/// letture dell'interfaccia hanno un timeout piu' corto e vogliono l'inizio
+/// dell'output, non la coda).
+pub(crate) fn run_git_with(
+    ws: &Workspace,
+    dir: &str,
+    args: &[&str],
+    limit: Duration,
+    cap: OutputCap,
+) -> Result<GitOut, String> {
     let out = match ws.target()? {
         Target::Wsl { distro } => {
             let mut argv = vec!["git"];
             argv.extend_from_slice(args);
-            run_wsl(&distro, dir, &argv, limit)
+            run_wsl_capped(&distro, dir, &argv, limit, cap)
         }
-        target @ Target::Windows => run_command(target.git_command(dir, args), limit, None, &KillTree::Native),
+        target @ Target::Windows => {
+            run_command_capped(target.git_command(dir, args), limit, None, &KillTree::Native, cap)
+        }
     };
     out.map_err(|e| format!("git {}: {e}", args.join(" ")))
 }

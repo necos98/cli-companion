@@ -12,6 +12,12 @@ import type { BotSettings } from "../bindings/BotSettings.ts";
 import type { BotSkillOption } from "../bindings/BotSkillOption.ts";
 import type { BotTabLaunch } from "../bindings/BotTabLaunch.ts";
 import type { BotTabRestore } from "../bindings/BotTabRestore.ts";
+import type { GitBranchList } from "../bindings/GitBranchList.ts";
+import type { GitCommit } from "../bindings/GitCommit.ts";
+import type { GitCommitDetail } from "../bindings/GitCommitDetail.ts";
+import type { GitFileDiff } from "../bindings/GitFileDiff.ts";
+import type { GitLogFilter } from "../bindings/GitLogFilter.ts";
+import type { GitStatusSummary } from "../bindings/GitStatusSummary.ts";
 import type { HeadroomSettings } from "../bindings/HeadroomSettings.ts";
 import type { HeadroomStatus } from "../bindings/HeadroomStatus.ts";
 import type { BuiltinLaunch } from "../bindings/BuiltinLaunch.ts";
@@ -225,6 +231,18 @@ export const api = {
     invoke<Workspace>("remove_launch", { workspaceId, launchId }),
 
   openWorkspaceFolder: (id: string) => invoke<void>("open_workspace_folder", { id }),
+
+  // Git in sola lettura (backend: src-tauri/src/git). `repo`: cartella del repository ("." = root).
+  gitStatusSummary: (workspaceId: string, repo: string = ".") =>
+    invoke<GitStatusSummary>("git_status_summary", { workspaceId, repo }),
+  gitLog: (workspaceId: string, repo: string, filter: GitLogFilter, skip: number, limit: number) =>
+    invoke<GitCommit[]>("git_log", { workspaceId, repo, filter, skip, limit }),
+  gitBranches: (workspaceId: string, repo: string = ".") =>
+    invoke<GitBranchList>("git_branches", { workspaceId, repo }),
+  gitCommitDetail: (workspaceId: string, repo: string, hash: string) =>
+    invoke<GitCommitDetail>("git_commit_detail", { workspaceId, repo, hash }),
+  gitFileDiff: (workspaceId: string, repo: string, hash: string, path: string) =>
+    invoke<GitFileDiff>("git_file_diff", { workspaceId, repo, hash, path }),
 
   listWslDistros: () => invoke<string[]>("list_wsl_distros"),
 

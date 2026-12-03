@@ -88,8 +88,10 @@ pub use bridge::{
     IpcBridge,
 };
 pub use commands::*;
+pub(crate) use hooks::path_exists_real;
 pub use host::{Host, TauriHost};
 pub use planner::{create_plan_task, PlanRequest};
+pub(crate) use process::OutputCap;
 pub use questions::ASK_USER_SENT;
 #[cfg(test)]
 use registry::MAX_TRACKED_WORKERS;
@@ -100,6 +102,7 @@ pub use state::AutomationState;
 use worker::Worker;
 pub(crate) use worker::WorkerEnv;
 pub use worker::{AutomationTabInfo, HookEvent, NewWorker, SpawnEvent, TabEvent, BOOTSTRAP_PROMPT, STOP_BLOCK_REASON};
+pub(crate) use worktrees::{repo_dir, run_git_with};
 pub use worktrees::{CleanupTarget, GitOut, StartJob};
 
 /// Dopo `complete_task` il tab resta aperto il tempo di vedere l'esito.

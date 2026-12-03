@@ -71,13 +71,50 @@ fn wsl_kill_command(distro: &str, marker: &str) -> Command {
     wsl_run_command(distro, "/", &["sh", "-c", WSL_KILL_SCRIPT, "sh", marker])
 }
 
-/// Ultimi `OUTPUT_KEEP_BYTES` di uno stream, letto da un thread.
+/// Quale estremita' dell'output si conserva oltre il tetto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepEnd {
+    /// Gli ultimi byte (log di un comando: conta come e' finito).
+    Tail,
+    /// I primi byte (dati da leggere dall'inizio, es. un diff).
+    Head,
+}
+
+/// Tetto dell'output catturato di uno stream. Con `KeepEnd::Head` si tiene un
+/// byte in piu' di `bytes`: la sua presenza dice al chiamante che l'output e'
+/// stato troncato.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutputCap {
+    pub bytes: usize,
+    pub keep: KeepEnd,
+}
+
+impl OutputCap {
+    /// Tetto dei comandi dell'automazione: gli ultimi `OUTPUT_KEEP_BYTES`.
+    pub const DEFAULT: OutputCap = OutputCap { bytes: OUTPUT_KEEP_BYTES, keep: KeepEnd::Tail };
+
+    /// I primi `bytes` byte (piu' il byte sentinella del troncamento).
+    pub const fn head(bytes: usize) -> OutputCap {
+        OutputCap { bytes, keep: KeepEnd::Head }
+    }
+
+    /// Byte che `Drain::collect` puo' restituire al massimo.
+    const fn kept(self) -> usize {
+        match self.keep {
+            KeepEnd::Tail => self.bytes,
+            KeepEnd::Head => self.bytes + 1,
+        }
+    }
+}
+
+/// Parte tenuta (secondo `OutputCap`) di uno stream, letto da un thread.
 struct Drain {
     buf: Arc<Mutex<Vec<u8>>>,
     done: mpsc::Receiver<()>,
+    cap: OutputCap,
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Drain {
+fn drain<R: Read + Send + 'static>(pipe: Option<R>, cap: OutputCap) -> Drain {
     let buf = Arc::new(Mutex::new(Vec::new()));
     let (tx, done) = mpsc::channel();
     let shared = buf.clone();
@@ -89,17 +126,26 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Drain {
                     break;
                 }
                 let mut b = lock(&shared);
-                b.extend_from_slice(&chunk[..n]);
-                // Si taglia a blocchi: memoria limitata a ~2x il tetto.
-                if b.len() > 2 * OUTPUT_KEEP_BYTES {
-                    let cut = b.len() - OUTPUT_KEEP_BYTES;
-                    b.drain(..cut);
+                match cap.keep {
+                    KeepEnd::Tail => {
+                        b.extend_from_slice(&chunk[..n]);
+                        // Si taglia a blocchi: memoria limitata a ~2x il tetto.
+                        if b.len() > 2 * cap.bytes {
+                            let cut = b.len() - cap.bytes;
+                            b.drain(..cut);
+                        }
+                    }
+                    KeepEnd::Head => {
+                        // Il resto si legge comunque (la pipe non deve riempirsi) ma si scarta.
+                        let room = cap.kept().saturating_sub(b.len());
+                        b.extend_from_slice(&chunk[..n.min(room)]);
+                    }
                 }
             }
         }
         let _ = tx.send(());
     });
-    Drain { buf, done }
+    Drain { buf, done, cap }
 }
 
 impl Drain {
@@ -108,7 +154,12 @@ impl Drain {
     fn collect(&self, deadline: Instant) -> String {
         let _ = self.done.recv_timeout(deadline.saturating_duration_since(Instant::now()));
         let b = lock(&self.buf);
-        String::from_utf8_lossy(&b[b.len().saturating_sub(OUTPUT_KEEP_BYTES)..]).into_owned()
+        let kept = self.cap.kept();
+        let range = match self.cap.keep {
+            KeepEnd::Tail => b.len().saturating_sub(kept)..b.len(),
+            KeepEnd::Head => 0..b.len().min(kept),
+        };
+        String::from_utf8_lossy(&b[range]).into_owned()
     }
 }
 
@@ -163,10 +214,21 @@ fn error_with_tail(msg: String, out: &GitOut) -> String {
 /// questi ultimi due casi uccide l'albero di processi e ritorna `Err`
 /// ("timed out after N s" / "cancelled", con la coda dell'output).
 pub(super) fn run_command(
+    cmd: Command,
+    timeout: Duration,
+    cancel: Option<&CancelFlag>,
+    how: &KillTree,
+) -> Result<GitOut, String> {
+    run_command_capped(cmd, timeout, cancel, how, OutputCap::DEFAULT)
+}
+
+/// Come `run_command` con un tetto d'output scelto dal chiamante.
+pub(super) fn run_command_capped(
     mut cmd: Command,
     timeout: Duration,
     cancel: Option<&CancelFlag>,
     how: &KillTree,
+    cap: OutputCap,
 ) -> Result<GitOut, String> {
     let cancelled = || cancel.is_some_and(CancelFlag::is_cancelled);
     if cancelled() {
@@ -174,7 +236,7 @@ pub(super) fn run_command(
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let (out, err) = (drain(child.stdout.take(), cap), drain(child.stderr.take(), cap));
     let start = Instant::now();
     let finish = |ok: bool| {
         let deadline = Instant::now() + DRAIN_WAIT;
@@ -207,9 +269,20 @@ pub(super) fn run_command(
 /// (`env CLI_COMPANION_RUN=...`): a timeout si uccidono anche loro, non solo
 /// `wsl.exe`.
 pub(super) fn run_wsl(distro: &str, dir: &str, argv: &[&str], timeout: Duration) -> Result<GitOut, String> {
+    run_wsl_capped(distro, dir, argv, timeout, OutputCap::DEFAULT)
+}
+
+/// Come `run_wsl` con un tetto d'output scelto dal chiamante.
+pub(super) fn run_wsl_capped(
+    distro: &str,
+    dir: &str,
+    argv: &[&str],
+    timeout: Duration,
+    cap: OutputCap,
+) -> Result<GitOut, String> {
     let marker = new_run_marker();
     let cmd = marked_wsl_command(distro, dir, argv, &marker);
-    run_command(cmd, timeout, None, &KillTree::Wsl { distro: distro.to_string(), marker })
+    run_command_capped(cmd, timeout, None, &KillTree::Wsl { distro: distro.to_string(), marker }, cap)
 }
 
 fn marked_wsl_command(distro: &str, dir: &str, argv: &[&str], marker: &str) -> Command {
@@ -248,6 +321,31 @@ mod tests {
         let (a, b) = (new_run_marker(), new_run_marker());
         assert_ne!(a, b);
         assert!(a.chars().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || c == '-'));
+    }
+
+    fn drained(data: &[u8], cap: OutputCap) -> String {
+        let d = drain(Some(std::io::Cursor::new(data.to_vec())), cap);
+        d.collect(Instant::now() + Duration::from_secs(5))
+    }
+
+    #[test]
+    fn tail_cap_keeps_the_end_of_the_output() {
+        let data = "0123456789".repeat(5_000);
+        let out = drained(data.as_bytes(), OutputCap { bytes: 100, keep: KeepEnd::Tail });
+        assert_eq!(out, data[data.len() - 100..]);
+    }
+
+    #[test]
+    fn head_cap_keeps_the_start_and_one_sentinel_byte() {
+        let data = "abcdefghij".repeat(5_000);
+        let out = drained(data.as_bytes(), OutputCap::head(100));
+        assert_eq!(out.len(), 101, "the extra byte tells the caller the output was cut");
+        assert!(data.starts_with(&out));
+    }
+
+    #[test]
+    fn head_cap_leaves_short_output_untouched() {
+        assert_eq!(drained(b"short", OutputCap::head(100)), "short");
     }
 
     #[test]

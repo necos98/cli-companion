@@ -22,6 +22,7 @@ function rustCommands() {
     "workspaces/explorer.rs",
     "workspaces/location.rs",
     "wsl.rs",
+    "git/commands.rs",
     "updater.rs",
     "ipc/server.rs",
     "toast.rs",

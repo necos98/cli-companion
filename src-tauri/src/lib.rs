@@ -4,6 +4,7 @@ mod awake;
 pub mod board;
 mod bots;
 mod connectors;
+mod git;
 mod headroom;
 mod hub;
 pub mod ipc;
@@ -204,6 +205,11 @@ pub fn run() {
             hub::engine::status::hub_secretary_status,
             agents::builtin_launches,
             workspaces::open_workspace_folder,
+            git::git_status_summary,
+            git::git_log,
+            git::git_branches,
+            git::git_commit_detail,
+            git::git_file_diff,
             wsl::list_wsl_distros,
             wsl::check_wsl_path,
             pty::pty_spawn,

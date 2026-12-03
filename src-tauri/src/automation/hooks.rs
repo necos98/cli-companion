@@ -172,7 +172,7 @@ pub(super) fn remove_file_real(ws: &Workspace, path: &str) -> Result<(), String>
 }
 
 /// Il percorso (file o cartella) esiste? Se WSL non risponde vale "no".
-pub(super) fn path_exists_real(ws: &Workspace, path: &str) -> bool {
+pub(crate) fn path_exists_real(ws: &Workspace, path: &str) -> bool {
     match ws.target() {
         Ok(Target::Wsl { distro }) => {
             run_wsl(&distro, "/", &["test", "-e", path], PATH_CHECK_TIMEOUT).is_ok_and(|out| out.ok)

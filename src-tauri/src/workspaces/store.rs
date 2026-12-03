@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
 /// Errore di un id che non corrisponde a nessun workspace.
-pub(super) const WORKSPACE_NOT_FOUND: &str = "workspace non trovato";
+pub(crate) const WORKSPACE_NOT_FOUND: &str = "workspace non trovato";
 
 /// Prefissi degli id generati.
 pub(super) const WORKSPACE_ID_PREFIX: &str = "ws";
