@@ -142,3 +142,83 @@ pub struct GitFileDiff {
     /// Il diff e' stato accorciato (troppi byte o troppe righe).
     pub truncated: bool,
 }
+
+/// Quali pull request elencare (`--state` di `gh pr list`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitPullRequestFilter {
+    Open,
+    Merged,
+    Closed,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitPullRequestState {
+    Open,
+    Merged,
+    Closed,
+}
+
+/// Decisione di revisione della pull request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitReviewDecision {
+    Approved,
+    ChangesRequested,
+    ReviewRequired,
+    /// Nessuna revisione richiesta o nessuna decisione.
+    None,
+}
+
+/// Esito dei controlli (CI) dell'ultimo commit di una pull request.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct GitChecks {
+    pub passed: u32,
+    pub failed: u32,
+    pub pending: u32,
+    pub total: u32,
+}
+
+/// Una pull request GitHub, letta con `gh`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct GitPullRequest {
+    pub number: u32,
+    pub title: String,
+    pub state: GitPullRequestState,
+    pub draft: bool,
+    pub url: String,
+    /// Branch della pull request.
+    pub head: String,
+    /// Branch di destinazione.
+    pub base: String,
+    pub author: String,
+    /// Millisecondi da epoch.
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub merged_at: Option<i64>,
+    pub closed_at: Option<i64>,
+    pub review: GitReviewDecision,
+    pub checks: GitChecks,
+    /// Il task che l'ha aperta: branch `task/<id>` o link uguale al `pr_url` del suo report.
+    pub task_id: Option<String>,
+}
+
+/// Esito dell'elenco delle pull request: le condizioni che l'utente deve
+/// risolvere (GitHub CLI assente, non autenticato, nessun remote GitHub) sono
+/// risposte tipizzate, non errori, cosi' l'interfaccia mostra l'avviso giusto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitPullRequestsResult {
+    Ok { pull_requests: Vec<GitPullRequest> },
+    GhMissing,
+    GhNotAuthenticated,
+    NoGithubRemote,
+}

@@ -16,8 +16,8 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 pub(crate) const WSL_EXE: &str = "wsl.exe";
 /// Timeout predefinito di `Target::run`.
 const DEFAULT_RUN_TIMEOUT: Duration = Duration::from_secs(120);
-/// Impedisce a git di chiedere credenziali su un terminale che non c'e'.
-const GIT_NO_PROMPT_ENV: (&str, &str) = ("GIT_TERMINAL_PROMPT", "0");
+/// Impedisce a git e a `gh` di chiedere credenziali o conferme su un terminale che non c'e'.
+const NO_PROMPT_ENV: [(&str, &str); 2] = [("GIT_TERMINAL_PROMPT", "0"), ("GH_PROMPT_DISABLED", "1")];
 
 /// Niente finestra console per i processi figli: la build release e' una app
 /// GUI (windows_subsystem) e un figlio console aprirebbe un terminale
@@ -88,18 +88,19 @@ impl Target {
         }
     }
 
-    /// `git <args>` in `dir` (path nel formato del target), senza prompt di
-    /// credenziali.
-    pub fn git_command(&self, dir: &str, args: &[&str]) -> Command {
+    /// `program <args>` in `dir` (path nel formato del target), senza prompt.
+    /// Spawn diretto, senza `cmd /c`: per gli eseguibili veri (`git`, `gh`),
+    /// cosi' un programma assente si distingue da uno che esce con errore.
+    pub fn program_command(&self, dir: &str, program: &str, args: &[&str]) -> Command {
         match self {
             Target::Windows => {
-                let mut cmd = Command::new("git");
-                cmd.args(args).current_dir(dir).env(GIT_NO_PROMPT_ENV.0, GIT_NO_PROMPT_ENV.1);
+                let mut cmd = Command::new(program);
+                cmd.args(args).current_dir(dir).envs(NO_PROMPT_ENV);
                 hide_window(&mut cmd);
                 cmd
             }
             Target::Wsl { distro } => {
-                let mut argv = vec!["git"];
+                let mut argv = vec![program];
                 argv.extend_from_slice(args);
                 wsl_run_command(distro, dir, &argv)
             }
@@ -172,19 +173,30 @@ mod tests {
     fn run_and_git_use_exec_so_argv_skips_the_distro_shell() {
         let c = wsl_run_command("Ubuntu", "/p q", &["sh", "-c", "echo $1", "sh", "a b;c"]);
         assert_eq!(args(&c), ["-d", "Ubuntu", "--cd", "/p q", "-e", "sh", "-c", "echo $1", "sh", "a b;c"]);
-        let g = wsl("Ubuntu").git_command("/p", &["worktree", "add", "/p/.worktrees/a b"]);
+        let g = wsl("Ubuntu").program_command("/p", "git", &["worktree", "add", "/p/.worktrees/a b"]);
         assert_eq!(g.get_program(), WSL_EXE);
         assert_eq!(args(&g), ["-d", "Ubuntu", "--cd", "/p", "-e", "git", "worktree", "add", "/p/.worktrees/a b"]);
     }
 
     #[test]
     fn windows_git_runs_in_dir_without_credential_prompts() {
-        let g = Target::Windows.git_command("C:\\p", &["status"]);
+        let g = Target::Windows.program_command("C:\\p", "git", &["status"]);
         assert_eq!(g.get_program(), "git");
         assert_eq!(args(&g), ["status"]);
         assert_eq!(g.get_current_dir(), Some(std::path::Path::new("C:\\p")));
         let env: Vec<_> = g.get_envs().collect();
         assert!(env.iter().any(|(k, v)| *k == "GIT_TERMINAL_PROMPT" && *v == Some(std::ffi::OsStr::new("0"))));
+        assert!(env.iter().any(|(k, v)| *k == "GH_PROMPT_DISABLED" && *v == Some(std::ffi::OsStr::new("1"))));
+    }
+
+    #[test]
+    fn program_command_runs_the_program_in_dir_on_both_targets() {
+        let w = Target::Windows.program_command("C:\\p", "gh", &["pr", "list"]);
+        assert_eq!(w.get_program(), "gh");
+        assert_eq!(args(&w), ["pr", "list"]);
+        assert_eq!(w.get_current_dir(), Some(std::path::Path::new("C:\\p")));
+        let l = wsl("Ubuntu").program_command("/p q", "gh", &["pr", "list"]);
+        assert_eq!(args(&l), ["-d", "Ubuntu", "--cd", "/p q", "-e", "gh", "pr", "list"]);
     }
 
     #[test]

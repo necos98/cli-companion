@@ -29,17 +29,30 @@ pub(crate) fn run_git_with(
     limit: Duration,
     cap: OutputCap,
 ) -> Result<GitOut, String> {
+    run_program_with(ws, dir, "git", args, limit, cap)
+}
+
+/// Esegue `program <args>` in `dir` nell'ambiente del workspace. `Err` solo se
+/// il programma non parte o scade.
+pub(crate) fn run_program_with(
+    ws: &Workspace,
+    dir: &str,
+    program: &str,
+    args: &[&str],
+    limit: Duration,
+    cap: OutputCap,
+) -> Result<GitOut, String> {
     let out = match ws.target()? {
         Target::Wsl { distro } => {
-            let mut argv = vec!["git"];
+            let mut argv = vec![program];
             argv.extend_from_slice(args);
             run_wsl_capped(&distro, dir, &argv, limit, cap)
         }
         target @ Target::Windows => {
-            run_command_capped(target.git_command(dir, args), limit, None, &KillTree::Native, cap)
+            run_command_capped(target.program_command(dir, program, args), limit, None, &KillTree::Native, cap)
         }
     };
-    out.map_err(|e| format!("git {}: {e}", args.join(" ")))
+    out.map_err(|e| format!("{program} {}: {e}", args.join(" ")))
 }
 
 /// Elenco dei repository da un elenco di nomi (uno per riga): normalizzati,

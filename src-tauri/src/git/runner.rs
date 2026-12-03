@@ -1,7 +1,7 @@
 //! Esecuzione di `git` in sola lettura. `GitRunner` e' il confine con il
 //! processo: il codice di ogni query lo usa, i test mettono un runner finto.
 
-use crate::automation::{repo_dir, run_git_with, GitOut, OutputCap};
+use crate::automation::{repo_dir, run_git_with, run_program_with, GitOut, OutputCap};
 use crate::platform::TargetKind;
 use crate::workspaces::Workspace;
 use std::time::Duration;
@@ -50,6 +50,13 @@ impl RepoRunner {
     pub fn new(ws: Workspace, repo: Option<&str>) -> Self {
         let dir = repo_dir(&ws, repo);
         Self { ws, dir }
+    }
+}
+
+impl RepoRunner {
+    /// Esegue `program <args>` nel repository (stesso timeout e stesso ambiente delle letture git).
+    pub fn run_program(&self, program: &str, args: &[&str], cap: OutputCap) -> Result<GitOut, String> {
+        run_program_with(&self.ws, &self.dir, program, args, READ_TIMEOUT, cap)
     }
 }
 

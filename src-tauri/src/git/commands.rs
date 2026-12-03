@@ -1,8 +1,14 @@
 //! Comandi Tauri di sola lettura sullo stato Git dei repository di un workspace.
 
-use super::dto::{GitBranchList, GitCommit, GitCommitDetail, GitFileDiff, GitLogFilter, GitStatusSummary};
+use super::dto::{
+    GitBranchList, GitCommit, GitCommitDetail, GitFileDiff, GitLogFilter, GitPullRequestFilter, GitPullRequestsResult,
+    GitStatusSummary,
+};
+use super::pr_cache::{cached_or_fetch, shared_cache};
+use super::pull_requests::{link_tasks, TaskPrLink};
 use super::runner::RepoRunner;
-use super::{branches, commit, log, status};
+use super::{branches, commit, gh, log, status};
+use crate::automation::AutomationState;
 use crate::validate::normalize_repo;
 use crate::workspaces::{Workspace, WorkspaceStore, WORKSPACE_NOT_FOUND};
 use tauri::{AppHandle, Manager};
@@ -102,4 +108,40 @@ pub async fn git_file_diff(
         commit::file_diff(&target.runner(), &hash, &path)
     })
     .await
+}
+
+/// Pull request del repository (aperte, unite, chiuse) lette con GitHub CLI,
+/// ciascuna collegata al task che l'ha aperta. `gh` assente, non autenticato o
+/// un repository senza remote GitHub sono risposte tipizzate, non errori. Il
+/// risultato resta in cache per poco: `refresh` forza la rilettura.
+#[tauri::command]
+pub async fn git_pull_requests(
+    app: AppHandle,
+    workspace_id: String,
+    repo: Option<String>,
+    state: GitPullRequestFilter,
+    refresh: bool,
+) -> Result<GitPullRequestsResult, String> {
+    crate::blocking(move || {
+        let target = Target::resolve(&app, &workspace_id, repo.as_deref())?;
+        let key = (target.ws.id.clone(), crate::board::repo_key(target.repo.as_deref()), state);
+        let listed = cached_or_fetch(shared_cache(), key, refresh, || gh::pull_requests(&target.runner(), state))?;
+        Ok(with_task_links(&app, &workspace_id, listed))
+    })
+    .await
+}
+
+/// Collega le pull request ai task del workspace. Si fa a ogni risposta, non
+/// nella cache: i task cambiano piu' in fretta dell'elenco.
+fn with_task_links(app: &AppHandle, workspace_id: &str, mut listed: GitPullRequestsResult) -> GitPullRequestsResult {
+    if let GitPullRequestsResult::Ok { pull_requests } = &mut listed {
+        let links = app.state::<AutomationState>().with_board_tasks(workspace_id, |tasks| {
+            tasks
+                .iter()
+                .filter_map(|t| Some(TaskPrLink { task_id: t.id.clone(), pr_url: t.report()?.pr_url.clone()? }))
+                .collect::<Vec<_>>()
+        });
+        link_tasks(pull_requests, &links);
+    }
+    listed
 }

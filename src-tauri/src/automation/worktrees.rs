@@ -22,8 +22,8 @@ mod tests;
 pub(super) use cleanup::run_cleanup;
 #[cfg(test)]
 pub(super) use real::parse_repo_list;
-pub(crate) use real::run_git_with;
 pub(super) use real::{append_exclude_line, detect_repos, run_git};
+pub(crate) use real::{run_git_with, run_program_with};
 #[cfg(test)]
 pub(super) use reconcile::ReconcileReport;
 pub(super) use reconcile::Reconciler;

@@ -12,7 +12,7 @@ const LOCAL_PREFIX: &str = "refs/heads/";
 const REMOTE_PREFIX: &str = "refs/remotes/";
 const REMOTE_HEAD_SUFFIX: &str = "/HEAD";
 /// Prefisso dei branch dei task (`task/<id>`), come in `automation::worktrees`.
-const TASK_BRANCH_PREFIX: &str = "task/";
+pub(super) const TASK_BRANCH_PREFIX: &str = "task/";
 const MILLIS_PER_SECOND: i64 = 1000;
 /// Il marcatore di `%(HEAD)` sul branch corrente.
 const HEAD_MARKER: &str = "*";

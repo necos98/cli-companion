@@ -17,6 +17,8 @@ import type { GitCommit } from "../bindings/GitCommit.ts";
 import type { GitCommitDetail } from "../bindings/GitCommitDetail.ts";
 import type { GitFileDiff } from "../bindings/GitFileDiff.ts";
 import type { GitLogFilter } from "../bindings/GitLogFilter.ts";
+import type { GitPullRequestFilter } from "../bindings/GitPullRequestFilter.ts";
+import type { GitPullRequestsResult } from "../bindings/GitPullRequestsResult.ts";
 import type { GitStatusSummary } from "../bindings/GitStatusSummary.ts";
 import type { HeadroomSettings } from "../bindings/HeadroomSettings.ts";
 import type { HeadroomStatus } from "../bindings/HeadroomStatus.ts";
@@ -243,6 +245,9 @@ export const api = {
     invoke<GitCommitDetail>("git_commit_detail", { workspaceId, repo, hash }),
   gitFileDiff: (workspaceId: string, repo: string, hash: string, path: string) =>
     invoke<GitFileDiff>("git_file_diff", { workspaceId, repo, hash, path }),
+  // Pull request via GitHub CLI; in cache ~60 s, `refresh` forza la rilettura.
+  gitPullRequests: (workspaceId: string, repo: string, state: GitPullRequestFilter, refresh: boolean = false) =>
+    invoke<GitPullRequestsResult>("git_pull_requests", { workspaceId, repo, state, refresh }),
 
   listWslDistros: () => invoke<string[]>("list_wsl_distros"),
 

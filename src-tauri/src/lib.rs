@@ -210,6 +210,7 @@ pub fn run() {
             git::git_branches,
             git::git_commit_detail,
             git::git_file_diff,
+            git::git_pull_requests,
             wsl::list_wsl_distros,
             wsl::check_wsl_path,
             pty::pty_spawn,
