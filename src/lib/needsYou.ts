@@ -2,7 +2,7 @@
 // intervento dell'utente, nell'ordine in cui il pannello lo mostra. Funzioni
 // pure a zero dipendenze, importabili sia dall'app sia dai test `node --test`.
 
-import { displayStatus } from "./board.ts";
+import { displayStatus, shortReport } from "./board.ts";
 import type { BoardView, Proposal, SettingsProposalView, Task } from "./board.ts";
 import { failureReason } from "./taskPanel.ts";
 
@@ -61,4 +61,32 @@ export function needsYouKey(item: NeedsYouItem): string {
     default:
       return `${item.kind}:${item.task.id}`;
   }
+}
+
+export interface AttentionInfo {
+  /** Tipo della richiesta, in maiuscolo per l'intestazione della card. */
+  label: string;
+  /** Testo disponibile nella vista: la domanda, o l'ultimo report del worker. Null se non c'e'. */
+  text: string | null;
+  /** Risposte suggerite dal worker (solo per le domande). */
+  options: string[];
+}
+
+/** Quanti caratteri dell'ultimo report mostra la card di attenzione. */
+const ATTENTION_REPORT_MAX = 160;
+
+/**
+ * Cosa mostra la card di un task che aspetta l'utente. Una domanda porta il suo
+ * testo; per il resto (`needs_input` e' una richiesta di permesso, `idle` un worker
+ * fermo) la vista non espone il comando richiesto: si mostra l'ultimo report.
+ */
+export function attentionInfo(task: Pick<Task, "question" | "worker_status" | "last_report">): AttentionInfo {
+  if (task.question)
+    return { label: "DOMANDA", text: task.question.text.trim() || null, options: task.question.options ?? [] };
+  const report = shortReport(task, ATTENTION_REPORT_MAX);
+  return {
+    label: task.worker_status === "needs_input" ? "PERMESSO" : "IN ATTESA",
+    text: report || null,
+    options: [],
+  };
 }

@@ -153,7 +153,7 @@ export const DONE_RECENT_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 /** Istante di fine (o ultimo aggiornamento) di un task concluso. */
-function finishedAt(t: Pick<Task, "finished_at" | "updated_at">): number {
+export function finishedAt(t: Pick<Task, "finished_at" | "updated_at">): number {
   return t.finished_at ?? t.updated_at;
 }
 

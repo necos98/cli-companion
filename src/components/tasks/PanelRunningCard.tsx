@@ -1,7 +1,7 @@
-import { AlertTriangle, Loader2, MessageCircleQuestion } from "lucide-react";
+import { AlertTriangle, GitBranch, Loader2, MessageCircleQuestion } from "lucide-react";
 import { PREPARING_LABEL, displayStatus, statusLabel } from "../../lib/board";
 import type { Task } from "../../lib/board";
-import { runningMeta } from "../../lib/taskPanel";
+import { runningElapsed } from "../../lib/taskPanel";
 import { cn } from "@/lib/utils";
 import AgentBadge from "./AgentBadge";
 import { ReviewBadge } from "./ReviewBadges";
@@ -46,7 +46,10 @@ export default function PanelRunningCard({
   const attention = shown === "attention";
   const question = shown === "question";
   const preparing = Boolean(task.preparing);
-  const meta = attention || question ? statusLabel(shown) : preparing ? PREPARING_LABEL : runningMeta(task, now);
+  const elapsed = runningElapsed(task, now);
+  const status = attention || question ? statusLabel(shown) : preparing ? PREPARING_LABEL : "";
+  const meta = [status, elapsed].filter(Boolean).join(" · ");
+  const branch = task.worktree?.branch;
   return (
     <button
       type="button"
@@ -70,10 +73,15 @@ export default function PanelRunningCard({
         />
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-        {bot && (
+        {(bot || task.model) && (
           <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-text-secondary">
-            <BotAvatar name={bot} size={14} image={botImage} />
-            <span className="truncate">{bot}</span>
+            {bot && <BotAvatar name={bot} size={14} image={botImage} />}
+            {bot && <span className="truncate">{bot}</span>}
+            {task.model && (
+              <span className={cn("truncate font-normal text-faint", !bot && "text-muted-foreground")}>
+                {bot ? `· ${task.model}` : task.model}
+              </span>
+            )}
           </span>
         )}
         <span className="line-clamp-2 break-words text-[13px] font-medium">
@@ -84,16 +92,29 @@ export default function PanelRunningCard({
           <TaskE2eBadge task={task} className="ml-1.5 align-middle text-[10px]" />
           <AgentBadge name={agent} className="ml-1.5 align-middle text-[10px]" />
         </span>
-        {meta && (
-          <span
-            className={cn(
-              "truncate text-[11px]",
-              attention && "text-status-attention",
-              question && "text-primary",
-              !attention && !question && "text-muted-foreground",
+        {(meta || branch) && (
+          <span className="flex min-w-0 items-center gap-1.5 text-[11px]">
+            {meta && (
+              <span
+                className={cn(
+                  "flex-shrink-0",
+                  attention && "text-status-attention",
+                  question && "text-primary",
+                  !attention && !question && "text-muted-foreground",
+                )}
+              >
+                {meta}
+              </span>
             )}
-          >
-            {meta}
+            {branch && (
+              <span
+                title={`Branch del worktree: ${branch}`}
+                className="flex min-w-0 items-center gap-1 rounded bg-surface-2 px-1.5 py-px font-mono text-[10px] text-text-secondary"
+              >
+                <GitBranch className="h-2.5 w-2.5 flex-shrink-0" aria-hidden="true" />
+                <span className="truncate">{branch}</span>
+              </span>
+            )}
           </span>
         )}
       </span>

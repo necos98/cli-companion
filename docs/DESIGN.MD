@@ -1468,7 +1468,8 @@ src/
   passano la `BoardView` restituita a `storeBoard` (`app/boards.ts`, che scrive in `boardsStore`: una `rev` più vecchia
   non sostituisce quella nota). Le azioni sui task mostrano i pulsanti da `allowed_actions`, `can_edit` e `can_reorder`
   della vista: il frontend non ha una tabella delle transizioni propria. `TaskPanel` / `GlobalTaskPanel` stanno a sinistra della griglia
-  dei terminali (compresso/espanso per workspace in localStorage, `lib/taskPanelPrefs.ts`); `TasksManager`
+  dei terminali (compresso/espanso per workspace in localStorage, `lib/taskPanelPrefs.ts`; tab attiva e larghezza per
+  workspace e tab, `lib/taskPanelView.ts`; le tab si registrano in `components/tasks/panelTabRegistry.ts`); `TasksManager`
   (Ctrl+Maiusc+B o pulsante "Tasks" della sidebar) copre pannello e griglia: i `TerminalView` restano
   montati (regola del DOM sopra); la Vista Ufficio (z-30) sta sopra di lui, e aprire il manager con
   l'Ufficio aperto chiude l'Ufficio. `DependencyGraph` = React Flow (`@xyflow/react`) + auto-layout con
@@ -1485,7 +1486,8 @@ src/
 - `components/ui/dropdown-menu.tsx`: wrapper shadcn di Radix, usato dal menu
   "⋯" della card workspace.
 - `lib/launch.ts`: pure functions zero-dep (sanitizza, trigger, input pty
-  con , costanti di timing, `defaultLaunch`), coperte da
+  con 
+, costanti di timing, `defaultLaunch`), coperte da
   `tests/launch.test.mjs`.
 - `components/TerminalView.tsx`: un'istanza xterm per tab, con la sua cornice
   (posizione assoluta da `rect`, intestazione, bordo evidenziato se attivo).

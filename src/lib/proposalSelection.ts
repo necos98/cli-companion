@@ -48,3 +48,8 @@ export function toggleProposalTask(
 export function selectedTaskIds(tasks: readonly ProposalTask[], selected: ReadonlySet<string>): string[] {
   return tasks.filter((t) => selected.has(t.id)).map((t) => t.id);
 }
+
+/** Testo del pulsante di accettazione: "Accetta" se sono tutti, altrimenti "Accetta N di M". */
+export function acceptLabel(selected: number, total: number): string {
+  return selected >= total ? "Accetta" : `Accetta ${selected} di ${total}`;
+}

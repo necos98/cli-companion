@@ -1,18 +1,20 @@
 import { useMemo, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { api } from "../../lib/tauri";
-import type { BoardView, Proposal, TaskSpec } from "../../lib/board";
-import BotBadge from "./BotBadge";
+import type { BoardView, Proposal } from "../../lib/board";
 import { ReviewBadge } from "./ReviewBadges";
 import { SpecE2eBadge } from "./E2eBadges";
 import { isReview, proposalHeading } from "../../lib/review";
-import { dependencyLabels, dependsOnText, specExcerpt } from "../../lib/taskPanel";
-import { proposalAgentLabel } from "../../lib/taskAgent";
+import { acceptLabel, allTaskIds, selectedTaskIds, toggleProposalTask } from "../../lib/proposalSelection";
+import { specExcerpt } from "../../lib/taskPanel";
 import type { TaskAgents } from "../../lib/taskAgent";
+import ProposalSpecMeta from "./ProposalSpecMeta";
+import ProposalTaskRow from "./ProposalTaskRow";
 
 /**
  * Props della card "Proposta da Task Intake" / "Proposta dal reviewer" (pannello Task e Tasks Manager):
- * titoli, estratto della specifica, dipendenze, agente, modello e Scarta / Accetta.
+ * titoli, estratto della specifica, dipendenze, agente, modello e Scarta / Accetta. Con piu' task
+ * ognuno ha la sua checkbox: si accetta solo la parte scelta (le dipendenze interne seguono la selezione).
  * La card chiama `api.proposalDecide` e passa a `onBoard` la board restituita;
  * se la validazione fallisce (es. id nel frattempo occupato) mostra l'errore.
  */
@@ -24,43 +26,28 @@ export interface ProposalCardProps {
   /** Agenti del workspace: nome dell'agente proposto per ogni task. */
   agents: TaskAgents;
   onBoard: (board: BoardView) => void;
+  /** Apre il Tasks Manager, dove le specifiche si leggono per intero (assente: nel Manager stesso). */
+  onOpenAll?: () => void;
 }
 
-interface SpecMetaProps {
-  spec: TaskSpec;
-  board: BoardView;
-  agents: TaskAgents;
-  siblings: TaskSpec[];
-}
-
-/** "Bot · Dipende da A, B · agente · modello" (le parti assenti si omettono). */
-function SpecMeta({ spec, board, agents, siblings }: SpecMetaProps) {
-  const deps = dependsOnText(dependencyLabels(spec.depends_on, board.tasks, siblings));
-  const rest = [proposalAgentLabel(agents, spec.agent), spec.model].filter(Boolean).join(" · ");
-  if (!deps && !rest && !spec.bot) return null;
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
-      <BotBadge bots={agents.bots} id={spec.bot} />
-      {deps && <span className="break-words text-text-secondary">{deps}</span>}
-      {deps && rest && " · "}
-      {rest}
-    </div>
-  );
-}
-
-export default function ProposalCard({ workspaceId, proposal, board, agents, onBoard }: ProposalCardProps) {
+export default function ProposalCard({ workspaceId, proposal, board, agents, onBoard, onOpenAll }: ProposalCardProps) {
   const [pending, setPending] = useState<"accept" | "discard" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const specs = proposal.tasks;
   const heading = useMemo(() => proposalHeading(proposal, board.tasks), [proposal, board.tasks]);
   const single = specs.length === 1 ? specs[0] : null;
   const excerpt = useMemo(() => (single ? specExcerpt(single.task) : ""), [single]);
+  const [selected, setSelected] = useState(() => allTaskIds(specs));
+  const chosen = useMemo(() => selectedTaskIds(specs, selected), [specs, selected]);
+  const everyTask = chosen.length === specs.length;
 
   const decide = async (accept: boolean) => {
     setError(null);
     setPending(accept ? "accept" : "discard");
     try {
-      onBoard(await api.proposalDecide(workspaceId, proposal.id, accept));
+      // Tutti i task: nessun elenco, come prima della selezione parziale.
+      const taskIds = accept && !everyTask ? chosen : undefined;
+      onBoard(await api.proposalDecide(workspaceId, proposal.id, accept, taskIds));
     } catch (e) {
       setError(String(e));
       setPending(null);
@@ -90,21 +77,24 @@ export default function ProposalCard({ workspaceId, proposal, board, agents, onB
             <SpecE2eBadge spec={single} className="ml-2 align-middle text-[10px]" />
           </div>
           {excerpt && <p className="line-clamp-3 break-words text-xs leading-normal text-text-secondary">{excerpt}</p>}
-          <SpecMeta spec={single} board={board} agents={agents} siblings={specs} />
+          <ProposalSpecMeta spec={single} board={board} agents={agents} siblings={specs} />
         </>
       ) : (
         <>
           <div className="text-sm font-semibold">{specs.length} task</div>
-          <ul className="flex min-w-0 flex-col gap-1.5">
-            {specs.map((s) => (
-              <li key={s.id} className="flex min-w-0 flex-col gap-0.5">
-                <span className="break-words text-xs font-medium">
-                  {s.title}
-                  {isReview(s) && <ReviewBadge className="ml-1.5 align-middle text-[10px]" />}
-                  <SpecE2eBadge spec={s} className="ml-1.5 align-middle text-[10px]" />
-                </span>
-                <SpecMeta spec={s} board={board} agents={agents} siblings={specs} />
-              </li>
+          <ul className="flex min-w-0 flex-col gap-2">
+            {specs.map((spec) => (
+              <ProposalTaskRow
+                key={spec.id}
+                spec={spec}
+                siblings={specs}
+                board={board}
+                agents={agents}
+                checked={selected.has(spec.id)}
+                disabled={pending !== null}
+                onToggle={(checked) => setSelected((prev) => toggleProposalTask(specs, prev, spec.id, checked))}
+                onOpenAll={onOpenAll}
+              />
             ))}
           </ul>
         </>
@@ -126,18 +116,18 @@ export default function ProposalCard({ workspaceId, proposal, board, agents, onB
           {pending === "discard" && (
             <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           )}
-          Scarta
+          {single ? "Scarta" : "Scarta tutto"}
         </button>
         <button
           type="button"
-          disabled={pending !== null}
+          disabled={pending !== null || chosen.length === 0}
           onClick={() => void decide(true)}
           className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
         >
           {pending === "accept" && (
             <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           )}
-          Accetta
+          {acceptLabel(chosen.length, specs.length)}
         </button>
       </div>
     </article>

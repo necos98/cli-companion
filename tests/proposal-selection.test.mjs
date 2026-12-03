@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { allTaskIds, selectedTaskIds, toggleProposalTask } from "../src/lib/proposalSelection.ts";
+import { acceptLabel, allTaskIds, selectedTaskIds, toggleProposalTask } from "../src/lib/proposalSelection.ts";
 
 const task = (id, depends_on = []) => ({ id, depends_on });
 // a <- b <- c, d indipendente, e dipende da un task gia' in coda.
@@ -46,5 +46,15 @@ describe("proposalSelection", () => {
 
   it("lists the selected ids in proposal order", () => {
     assert.deepEqual(selectedTaskIds(tasks, new Set(["d", "a"])), ["a", "d"]);
+  });
+});
+
+describe("acceptLabel", () => {
+  it("tutti i task: solo Accetta", () => {
+    assert.equal(acceptLabel(5, 5), "Accetta");
+  });
+  it("una parte: Accetta N di M", () => {
+    assert.equal(acceptLabel(4, 5), "Accetta 4 di 5");
+    assert.equal(acceptLabel(0, 2), "Accetta 0 di 2");
   });
 });

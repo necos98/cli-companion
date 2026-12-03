@@ -11,7 +11,9 @@ import {
   moveBeforeId,
   proposalsText,
   queueSubtitle,
-  runningMeta,
+  queueDeleteQuestion,
+  queueQuickActions,
+  runningElapsed,
   specExcerpt,
   stripMarkdown,
 } from "../src/lib/taskPanel.ts";
@@ -56,7 +58,7 @@ describe("dependencyLabels", () => {
   });
 });
 
-describe("failureReason / runningMeta / queueSubtitle", () => {
+describe("failureReason / runningElapsed / queueSubtitle", () => {
   it("preferisce la nota, poi il riassunto, su una riga", () => {
     assert.equal(failureReason({ note: " stopped\nby the user ", report: { summary: "x" } }), "stopped by the user");
     assert.equal(failureReason({ note: null, report: { status: "failed", summary: "Test falliti" } }), "Test falliti");
@@ -70,10 +72,10 @@ describe("failureReason / runningMeta / queueSubtitle", () => {
       "Avvio fallito · git: boom",
     );
   });
-  it("runningMeta: modello e tempo", () => {
-    assert.equal(runningMeta({ model: "sonnet", started_at: 1000 }, 1000 + 12 * 60_000), "sonnet · 12m");
-    assert.equal(runningMeta({ model: null, started_at: 1000 }, 31_000), "30s");
-    assert.equal(runningMeta({ model: "opus", started_at: null }, 5), "opus");
+  it("runningElapsed: tempo dall'avvio, vuoto se non e' partito", () => {
+    assert.equal(runningElapsed({ started_at: 1000 }, 1000 + 12 * 60_000), "12m");
+    assert.equal(runningElapsed({ started_at: 1000 }, 31_000), "30s");
+    assert.equal(runningElapsed({ started_at: null }, 5), "");
   });
   it("queueSubtitle", () => {
     assert.equal(queueSubtitle({ model: "opus" }, "attende X"), "attende X");
@@ -172,5 +174,32 @@ describe("vista Globale", () => {
   it("proposalsText", () => {
     assert.equal(proposalsText(1), "1 proposta in attesa");
     assert.equal(proposalsText(3), "3 proposte in attesa");
+  });
+});
+
+describe("azioni rapide della coda", () => {
+  const cascade = { dependents: [], running: [] };
+  it("in cima solo se non e' gia' il primo e il backend lo consente", () => {
+    const t = { allowed_actions: ["to_top", "delete"], cascade };
+    assert.equal(queueQuickActions(t, 0).toTop, false);
+    assert.equal(queueQuickActions(t, 2).toTop, true);
+    assert.equal(queueQuickActions({ allowed_actions: ["delete"], cascade }, 2).toTop, false);
+  });
+  it("elimina: semplice, a cascata o assente", () => {
+    assert.equal(queueQuickActions({ allowed_actions: ["delete"], cascade }, 1).remove, "delete");
+    assert.equal(
+      queueQuickActions({ allowed_actions: ["delete", "delete_cascade"], cascade }, 1).remove,
+      "delete_cascade",
+    );
+    assert.equal(queueQuickActions({ allowed_actions: [], cascade }, 1).remove, null);
+  });
+  it("elimina bloccato da un dipendente in corso: nessuna azione rapida", () => {
+    const blocked = { allowed_actions: [], cascade: { dependents: ["x"], running: ["x"] } };
+    assert.equal(queueQuickActions(blocked, 1).remove, null);
+  });
+  it("testo di conferma", () => {
+    assert.equal(queueDeleteQuestion("delete", 0), "Eliminare?");
+    assert.equal(queueDeleteQuestion("delete_cascade", 1), "Eliminare con 1 dipendente?");
+    assert.equal(queueDeleteQuestion("delete_cascade", 3), "Eliminare con 3 dipendenti?");
   });
 });

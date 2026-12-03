@@ -1506,21 +1506,36 @@ Testi in italiano.
 ### Pannello Task (accanto ai terminali)
 
 - Nella vista di un workspace, a sinistra della griglia dei terminali (sotto la barra dei tab
-  dei workspace), largo ~284 px. **Sempre presente**, comprimibile a una barra di 48 px con i
+  dei workspace). **Sempre presente**, comprimibile a una barra di 48 px con i
   soli contatori (proposte, in corso, attenzione, in coda, falliti); stato compresso/espanso
   ricordato per workspace (`localStorage`, con try/catch).
-- Intestazione: "Task", pausa/riprendi la coda, "Apri Tasks Manager" (Ctrl+Maiusc+B), comprimi.
+- **Tab e larghezza.** L'intestazione è una barra di tab (`role=tablist`, frecce sinistra/destra, Home e End): oggi c'è
+  solo **Task**, con un badge arancio col numero di voci di "Serve a te" (visibile anche da un'altra tab). Una nuova tab
+  si registra in `components/tasks/panelTabRegistry.ts` (`EXTRA_PANEL_TABS`): tab attiva e larghezza si ricordano da soli.
+  Il pannello è **stretto** (300 px) o **largo** (`min(640px, 45vw)`: la griglia dei terminali si restringe ma resta
+  visibile); il pulsante ↔ dell'intestazione e `Esc` (col fuoco nel pannello) tornano stretti. Tab attiva per workspace e
+  larghezza per (workspace, tab) stanno in `localStorage` (`lib/taskPanelView.ts`); la tab Task parte stretta.
+  La vista Globale non ha tab.
+- Intestazione: tab, pausa/riprendi la coda, "Apri Tasks Manager" (Ctrl+Maiusc+B), ↔, comprimi.
   Con la coda in pausa: banner "Coda in pausa…"; con la fascia chiusa: "Fuori fascia oraria".
+- **Riepilogo** in cima alla tab Task (`lib/taskSummary.ts`): in corso (x/max se la consegna è parallela), in coda,
+  proposte, fatti oggi; ogni contatore scorre alla sua sezione.
 - Sezioni: **Serve a te** (solo se non vuota; sostituisce "Proposte" e "Falliti"), nell'ordine:
   proposte di task e di impostazioni (card "Proposta di impostazioni", vedi "Proposte di impostazioni"), task che
-  aspettano l'utente (domanda del worker, poi attenzione; clic → tab del worker) e task falliti (motivo,
-  "Blocca: …" coi task in coda che bloccano, Riprova). Le azioni sono quelle di
-  prima (Accetta/Scarta, Applica/Scarta, Riprova). La voce è calcolata da `needsYou` (`src/lib/needsYou.ts`).
-  Poi **In corso N/M** (card: titolo, modello · tempo
-  trascorso oppure "Richiede attenzione"; clic → mette a fuoco il tab del worker nella griglia; i task
-  con attenzione compaiono anche in "Serve a te") e
-  **In coda N** (numerata, trascinabile per riordinare, "attende X" se aspetta dipendenze, "bloccato da X" se una è fallita; clic
-  → dettaglio). Piede: "+ Nuovo task" e "Task
+  aspettano l'utente (domanda del worker, poi attenzione) e task falliti (motivo,
+  "Blocca: …" coi task in coda che bloccano, Riprova). La voce è calcolata da `needsYou` (`src/lib/needsYou.ts`).
+  - **Proposte**: ogni task ha la sua checkbox (tutti spuntati) e ▸ per leggerne l'estratto della specifica in linea
+    ("apri tutto" porta al Tasks Manager); "Scarta tutto" e "Accetta N di M" (con N = M, "Accetta"). Spuntare o togliere
+    segue le dipendenze interne alla proposta (`lib/proposalSelection.ts`); l'accettazione parziale chiama
+    `proposal_decide` con `task_ids`.
+  - **Attenzione / domanda**: tipo (permesso, domanda, in attesa), bot, titolo, il testo che la vista espone (la domanda
+    del worker, altrimenti l'ultimo report: il comando di un permesso non è nel `TaskView`) e "Vai al terminale".
+  Poi **In corso N/M** (card: avatar e nome del bot · modello, titolo, stato e tempo trascorso, branch del worktree come
+  chip; clic → mette a fuoco il tab del worker nella griglia; i task con attenzione compaiono anche in "Serve a te") e
+  **In coda N** (numerata, maniglia di trascinamento per riordinare, "attende X" se aspetta dipendenze, "bloccato da X"
+  se una è fallita; clic → dettaglio; al passaggio del mouse o col fuoco le azioni rapide "in cima", "apri", "elimina" con
+  conferma in linea, secondo `allowed_actions`). Infine **Fatti di recente** (comprimibile): gli ultimi 3 task fatti negli
+  ultimi 7 giorni, con l'esito della consegna ("unito", "pubblicato", "commit" o "PR #n" col link). Piede: "+ Nuovo task" e "Task
   Intake" (apre il primo Bot abilitato con la skill `task-intake`).
 - Barra compressa: stessi contatori di prima. La vista Globale non cambia.
 - Da vuoto: "Nessun task" + pulsante "Apri Task Intake".

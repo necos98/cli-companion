@@ -1,32 +1,24 @@
-import { useCallback, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  ExternalLink,
-  ListOrdered,
-  Loader2,
-  Pause,
-  MessageCircleQuestion,
-  Play,
-  Plus,
-  Sparkles,
-  XCircle,
-  ChevronsLeft,
-} from "lucide-react";
+import { useCallback, useId, useMemo, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { AlertTriangle, ListOrdered, Loader2, MessageCircleQuestion, Sparkles, XCircle } from "lucide-react";
 import { useTaskAgents } from "../../hooks/useTaskAgents";
-import { agentBadge } from "../../lib/taskAgent";
 import { api } from "../../lib/tauri";
 import type { Workspace } from "../../lib/tauri";
 import type { BotImage } from "../../lib/bots";
-import { isParallel, queuedTasks, runningTasks, taskCounts } from "../../lib/board";
-import type { BoardView } from "../../lib/board";
-import NeedsYouSection from "./NeedsYouSection";
-import PanelHeaderButton from "./PanelHeaderButton";
-import PanelQueue from "./PanelQueue";
+import { runningTasks, taskCounts } from "../../lib/board";
+import type { BoardView, TaskAction } from "../../lib/board";
+import { needsYou } from "../../lib/needsYou";
+import { PANEL_WIDTH_CSS, TASK_TAB_ID } from "../../lib/taskPanelView";
+import type { PanelWidthMode } from "../../lib/taskPanelView";
+import { EXTRA_PANEL_TABS } from "./panelTabRegistry";
+import { panelTabIds } from "./PanelTabs";
+import type { PanelTabItem } from "./PanelTabs";
 import PanelRail from "./PanelRail";
 import type { PanelRailItem } from "./PanelRail";
-import PanelRunningCard from "./PanelRunningCard";
-import PanelSection from "./PanelSection";
+import TaskPanelHeader from "./TaskPanelHeader";
+import TaskTab from "./TaskTab";
 import { usePanelNow } from "./usePanelNow";
+import { useTaskPanelView } from "./useTaskPanelView";
 
 /**
  * Props del pannello Task di un workspace (accanto alla griglia dei terminali).
@@ -42,7 +34,7 @@ export interface TaskPanelProps {
   board: BoardView | null;
   /** Errore del caricamento iniziale della board, se c'è. */
   loadError?: string | null;
-  /** Compresso (barra di 48 px con i soli contatori) o espanso (~284 px). Ricordato da App per workspace. */
+  /** Compresso (barra di 48 px con i soli contatori) o espanso (stretto o largo, vedi `useTaskPanelView`). Ricordato da App per workspace. */
   collapsed: boolean;
   onToggleCollapsed: () => void;
   /** Aggiorna la board in App con la risposta di un comando. */
@@ -61,10 +53,14 @@ export interface TaskPanelProps {
   botImageOf?: (tabId: string) => BotImage | undefined;
 }
 
-const FOOTER_BUTTON =
-  "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border-strong text-[13px] transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+/** Larghezza di partenza di una tab: quella dichiarata dalla tab registrata (la tab Task e' stretta). */
+function defaultWidthOf(tabId: string): PanelWidthMode {
+  return EXTRA_PANEL_TABS.find((t) => t.id === tabId)?.defaultWidth ?? "narrow";
+}
 
-/** Pannello Task del workspace: serve a te, in corso, in coda trascinabile. */
+const TAB_IDS = [TASK_TAB_ID, ...EXTRA_PANEL_TABS.map((t) => t.id)];
+
+/** Pannello del workspace a tab: Task (serve a te, in corso, in coda trascinabile, fatti) e le tab registrate. */
 export default function TaskPanel({
   workspace,
   board,
@@ -83,10 +79,12 @@ export default function TaskPanel({
   const [error, setError] = useState<string | null>(null);
   const [pausing, setPausing] = useState(false);
   const agents = useTaskAgents(workspace);
+  const view = useTaskPanelView(workspaceId, TAB_IDS, defaultWidthOf);
+  const idPrefix = useId();
 
   const counts = useMemo(() => taskCounts(board), [board]);
   const running = useMemo(() => (board ? runningTasks(board) : []), [board]);
-  const queued = useMemo(() => (board ? queuedTasks(board) : []), [board]);
+  const needsYouItems = useMemo(() => (board ? needsYou(board) : []), [board]);
   const now = usePanelNow(!collapsed && running.length > 0);
 
   /** Esegue un comando sulla board: la risposta va ad App, un errore resta in linea. */
@@ -117,6 +115,25 @@ export default function TaskPanel({
       void run(() => api.taskMove(workspaceId, taskId, beforeId ?? undefined));
     },
     [run, workspaceId],
+  );
+  const taskAction = useCallback(
+    (taskId: string, action: TaskAction) => {
+      void run(() => api.taskAction(workspaceId, taskId, action));
+    },
+    [run, workspaceId],
+  );
+
+  const tabs = useMemo<PanelTabItem[]>(
+    () => [
+      {
+        id: TASK_TAB_ID,
+        label: "Task",
+        badge: needsYouItems.length,
+        badgeLabel: `${needsYouItems.length} in attesa di te`,
+      },
+      ...EXTRA_PANEL_TABS.map((t) => ({ id: t.id, label: t.label })),
+    ],
+    [needsYouItems.length],
   );
 
   if (collapsed) {
@@ -167,134 +184,67 @@ export default function TaskPanel({
     );
   }
 
-  const parallel = board ? isParallel(board.delivery ?? { mode: "commit", parallel: false }) : false;
-  const hasActive = running.length + queued.length + counts.failed + counts.proposals > 0;
+  // Esc riporta il pannello largo alla larghezza stretta (non tocca i terminali: sono fuori dal pannello).
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Escape" || view.width !== "wide" || e.defaultPrevented) return;
+    e.preventDefault();
+    view.setWidth("narrow");
+  };
+
+  const extraTab = EXTRA_PANEL_TABS.find((t) => t.id === view.tab);
+  const ids = panelTabIds(idPrefix, view.tab);
 
   return (
     <aside
       aria-label="Task del workspace"
-      className="flex min-h-0 w-[284px] flex-shrink-0 flex-col overflow-hidden rounded-[10px] border bg-base"
+      onKeyDown={onKeyDown}
+      style={{ width: PANEL_WIDTH_CSS[view.width] }}
+      className="flex min-h-0 flex-shrink-0 flex-col overflow-hidden rounded-[10px] border bg-base"
     >
-      <header className="flex h-10 flex-shrink-0 items-center gap-1.5 border-b bg-pane-header pl-3 pr-2">
-        <span className="flex-1 text-[13px] font-semibold">Task</span>
-        {board && (
-          <PanelHeaderButton
-            icon={board.paused ? Play : Pause}
-            label={board.paused ? "Riprendi la coda" : "Metti in pausa la coda"}
-            onClick={() => void togglePause()}
-            disabled={pausing}
-            iconClassName={board.paused ? "fill-status-running text-status-running" : undefined}
-          />
-        )}
-        <PanelHeaderButton
-          icon={ExternalLink}
-          label="Apri Tasks Manager"
-          title="Apri Tasks Manager (Ctrl+Maiusc+B)"
-          onClick={() => onOpenManager()}
-        />
-        <PanelHeaderButton icon={ChevronsLeft} label="Comprimi il pannello Task" onClick={onToggleCollapsed} />
-      </header>
-
-      {board?.paused && (
-        <div className="mx-2.5 mt-2.5 rounded-lg bg-status-running/10 px-2.5 py-2 text-xs text-status-running">
-          Coda in pausa: i task in corso finiscono, nessuno nuovo parte.
-        </div>
-      )}
-      {board?.schedule_blocked && (
-        <div className="mx-2.5 mt-2.5 rounded-lg bg-status-running/10 px-2.5 py-2 text-xs text-status-running">
-          Fuori fascia oraria: nessun task parte finché la fascia non si apre.
-        </div>
-      )}
-
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden p-2.5">
-        {!board ? (
-          <p className="px-1 text-xs text-muted-foreground" role={loadError ? "alert" : "status"}>
-            {loadError ? <span className="break-words text-destructive">{loadError}</span> : "Caricamento…"}
-          </p>
-        ) : (
-          <>
-            <NeedsYouSection
-              workspaceId={workspaceId}
-              board={board}
-              agents={agents}
-              onBoard={onBoard}
-              onRetry={retry}
-              onOpenManager={onOpenManager}
-              onFocusTab={onFocusTab}
-            />
-
-            {running.length > 0 && (
-              <PanelSection
-                title="IN CORSO"
-                count={parallel ? `${running.length}/${board.max_parallel}` : running.length}
-              >
-                {running.map((t) => (
-                  <PanelRunningCard
-                    key={t.id}
-                    task={t}
-                    now={now}
-                    bots={agents.bots}
-                    agent={agentBadge(agents, t.agent)}
-                    bot={t.session ? botOf?.(t.session) : undefined}
-                    botImage={t.session ? botImageOf?.(t.session) : undefined}
-                    onClick={() => (t.session ? onFocusTab(t.session) : onOpenManager(t.id))}
-                  />
-                ))}
-              </PanelSection>
-            )}
-
-            {queued.length > 0 && (
-              <PanelSection title="IN CODA" count={queued.length}>
-                <PanelQueue
-                  queue={queued}
-                  allTasks={board.tasks}
-                  bots={agents.bots}
-                  onOpen={onOpenManager}
-                  onMove={move}
-                />
-              </PanelSection>
-            )}
-
-            {!hasActive && (
-              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center">
-                <p className="text-[13px] font-medium">{counts.total === 0 ? "Nessun task" : "Nessun task attivo"}</p>
-                {counts.total > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    {counts.done === 1 ? "1 task fatto" : `${counts.done} task fatti`}
-                  </p>
-                )}
-                {counts.total === 0 && (
-                  <button
-                    type="button"
-                    onClick={onOpenIntake}
-                    className="mt-1 flex h-8 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 text-[13px] transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                    Apri Task Intake
-                  </button>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      <TaskPanelHeader
+        tabs={tabs}
+        activeTab={view.tab}
+        idPrefix={idPrefix}
+        onSelectTab={view.selectTab}
+        width={view.width}
+        onToggleWidth={view.toggleWidth}
+        paused={board ? board.paused : null}
+        pausing={pausing}
+        onTogglePause={() => void togglePause()}
+        onOpenManager={() => onOpenManager()}
+        onCollapse={onToggleCollapsed}
+      />
 
       {error && (
-        <p role="alert" className="flex-shrink-0 break-words border-t px-2.5 py-2 text-[11px] text-destructive">
+        <p role="alert" className="flex-shrink-0 break-words border-b px-2.5 py-2 text-[11px] text-destructive">
           {error}
         </p>
       )}
 
-      <footer className="flex flex-shrink-0 gap-1.5 border-t p-2.5">
-        <button type="button" onClick={onNewTask} className={`${FOOTER_BUTTON} text-text-secondary`}>
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          Nuovo task
-        </button>
-        <button type="button" onClick={onOpenIntake} className={`${FOOTER_BUTTON} bg-surface`}>
-          <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-          Task Intake
-        </button>
-      </footer>
+      <div role="tabpanel" id={ids.panel} aria-labelledby={ids.tab} className="flex min-h-0 flex-1 flex-col">
+        {extraTab ? (
+          extraTab.render({ workspace, wide: view.width === "wide" })
+        ) : (
+          <TaskTab
+            workspaceId={workspaceId}
+            board={board}
+            loadError={loadError}
+            needsYouItems={needsYouItems}
+            agents={agents}
+            now={now}
+            onBoard={onBoard}
+            onRetry={retry}
+            onMove={move}
+            onTaskAction={taskAction}
+            onOpenManager={onOpenManager}
+            onOpenIntake={onOpenIntake}
+            onNewTask={onNewTask}
+            onFocusTab={onFocusTab}
+            botOf={botOf}
+            botImageOf={botImageOf}
+          />
+        )}
+      </div>
     </aside>
   );
 }

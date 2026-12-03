@@ -11,6 +11,7 @@ import {
   runningTasks,
 } from "./board.ts";
 import type { BoardView, Task, TaskSpec } from "./board.ts";
+import { canDo, deleteControl } from "./taskActions.ts";
 
 // ---------------------------------------------------------------- testi
 
@@ -51,12 +52,28 @@ export function failureReason(task: Pick<Task, "status" | "fail_reason" | "note"
   return [failReasonLabel(task), raw.replace(/\s+/g, " ")].filter(Boolean).join(" · ");
 }
 
-/** Meta di un task in corso: "modello · tempo trascorso" (le parti assenti si omettono). */
-export function runningMeta(task: Pick<Task, "model" | "started_at">, now: number): string {
-  const parts: string[] = [];
-  if (task.model) parts.push(task.model);
-  if (task.started_at) parts.push(formatDuration(now - task.started_at));
-  return parts.join(" · ");
+/** Tempo trascorso di un task in corso ("12m"); stringa vuota se non e' ancora partito. */
+export function runningElapsed(task: Pick<Task, "started_at">, now: number): string {
+  return task.started_at ? formatDuration(now - task.started_at) : "";
+}
+
+/** Azioni rapide della riga in coda, secondo quanto il backend consente adesso. */
+export function queueQuickActions(
+  task: Pick<Task, "allowed_actions" | "cascade">,
+  index: number,
+): { toTop: boolean; remove: "delete" | "delete_cascade" | null } {
+  const remove = deleteControl(task);
+  return {
+    // Il primo della coda e' gia' in cima.
+    toTop: index > 0 && canDo(task, "to_top"),
+    remove: remove?.kind === "delete" || remove?.kind === "delete_cascade" ? remove.kind : null,
+  };
+}
+
+/** Domanda di conferma di "Elimina" nella riga della coda. */
+export function queueDeleteQuestion(remove: "delete" | "delete_cascade", dependents: number): string {
+  if (remove === "delete") return "Eliminare?";
+  return dependents === 1 ? "Eliminare con 1 dipendente?" : `Eliminare con ${dependents} dipendenti?`;
 }
 
 /** Sottotitolo di un task in coda: "attende X" (titolo o numero) altrimenti il modello. */

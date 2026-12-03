@@ -1,16 +1,11 @@
 import { useCallback, useState } from "react";
 import type { DragEvent } from "react";
 import { GripVertical } from "lucide-react";
-import { queueHoldLabel } from "../../lib/board";
-import type { Task } from "../../lib/board";
-import { dropSlot, moveBeforeId, queueSubtitle } from "../../lib/taskPanel";
+import type { Task, TaskAction } from "../../lib/board";
+import { dropSlot, moveBeforeId } from "../../lib/taskPanel";
 import { cn } from "@/lib/utils";
-import { ReviewBadge } from "./ReviewBadges";
-import { isReview } from "../../lib/review";
-import { isPlan } from "../../lib/plan";
-import { PlanBadge } from "./PlanBadge";
-import BotBadge from "./BotBadge";
 import type { AgentBot } from "../../bindings/AgentBot";
+import PanelQueueRow from "./PanelQueueRow";
 
 interface PanelQueueProps {
   /** Task Da fare nell'ordine della coda. */
@@ -22,12 +17,14 @@ interface PanelQueueProps {
   onOpen: (taskId: string) => void;
   /** Sposta `taskId` prima di `beforeId` (null = in fondo). */
   onMove: (taskId: string, beforeId: string | null) => void;
+  /** Azione rapida di un task (in cima, elimina). */
+  onAction: (taskId: string, action: TaskAction) => void;
 }
 
 const DRAG_TYPE = "text/plain";
 
 /** Coda numerata, riordinabile con il drag & drop HTML5 (linea di rilascio in primo piano). */
-export default function PanelQueue({ queue, allTasks, bots, onOpen, onMove }: PanelQueueProps) {
+export default function PanelQueue({ queue, allTasks, bots, onOpen, onMove, onAction }: PanelQueueProps) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [slot, setSlot] = useState<number | null>(null);
 
@@ -90,45 +87,16 @@ export default function PanelQueue({ queue, allTasks, bots, onOpen, onMove }: Pa
             onDragOver={(e) => onDragOver(e, i)}
             onDrop={onDrop}
             className={cn(
-              "flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-[7px] transition-colors hover:bg-surface-2",
+              "group relative flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-[7px] transition-colors hover:bg-surface-2",
               dragId === t.id && "opacity-40",
             )}
           >
             <GripVertical className="h-3 w-3 flex-shrink-0 cursor-grab text-faint" aria-hidden="true" />
-            <span className="w-3 flex-shrink-0 font-mono text-[11px] text-muted-foreground">{i + 1}</span>
-            <QueueRowButton task={t} allTasks={allTasks} bots={bots} onOpen={onOpen} />
+            <PanelQueueRow task={t} index={i} allTasks={allTasks} bots={bots} onOpen={onOpen} onAction={onAction} />
           </div>
           {indicator === queue.length && i === queue.length - 1 && line("bottom")}
         </li>
       ))}
     </ul>
-  );
-}
-
-interface QueueRowButtonProps {
-  task: Task;
-  allTasks: Task[];
-  bots: readonly AgentBot[];
-  onOpen: (id: string) => void;
-}
-
-function QueueRowButton({ task, allTasks, bots, onOpen }: QueueRowButtonProps) {
-  const waiting = queueHoldLabel(task, allTasks);
-  const sub = queueSubtitle(task, waiting);
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(task.id)}
-      title={sub ? `${task.title}\n${sub}` : task.title}
-      className="flex min-w-0 flex-1 flex-col gap-0.5 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-    >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate text-[13px] text-text-secondary">{task.title}</span>
-        {isReview(task) && <ReviewBadge className="text-[10px]" />}
-        {isPlan(task) && <PlanBadge className="text-[10px]" />}
-        <BotBadge bots={bots} id={task.bot} className="text-[10px]" />
-      </span>
-      {sub && <span className="truncate text-[11px] text-muted-foreground">{sub}</span>}
-    </button>
   );
 }
