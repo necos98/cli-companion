@@ -8,6 +8,7 @@ import Workbench from "./components/workbench/Workbench";
 import { useAppEvents } from "./hooks/useAppEvents";
 import { useBackgroundChecks } from "./hooks/useBackgroundChecks";
 import { useBoardsSync, useTaskNotify } from "./hooks/useBoards";
+import { useGitSync } from "./hooks/useGitSync";
 import { useFrontendReady } from "./hooks/useFrontendReady";
 import { useConnectorsSync } from "./hooks/useConnectorsSync";
 import { useHubSync } from "./hooks/useHubSync";
@@ -32,6 +33,7 @@ export default function App() {
   useLaunchesSync();
   useStoreWarnings();
   useBoardsSync();
+  useGitSync();
   useTaskNotify();
   useHubSync();
   useConnectorsSync();

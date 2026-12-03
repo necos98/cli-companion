@@ -17,6 +17,7 @@ import { cn } from "../lib/utils";
 import PaneHeader from "./PaneHeader";
 import type { PtyEvent } from "../lib/tauri";
 import type { BotImage } from "../lib/bots";
+import type { BranchLabel } from "../lib/gitInfo";
 import { clipboardKeyAction, createBusyTracker, resolvePasteAction, sanitizeTerminalTitle } from "../lib/terminal";
 import { TERMINAL_THEME } from "../lib/terminalTheme";
 import { LAUNCH_AFTER_OUTPUT_MS, LAUNCH_FALLBACK_MS, buildLaunchInput, shouldInjectLaunch } from "../lib/launch";
@@ -84,6 +85,8 @@ interface Props {
   botImage?: BotImage;
   /** Utilizzo di token della sessione dell'agente (intestazione). */
   usage?: { text: string; title: string };
+  /** Branch del terminale (intestazione). */
+  branch?: BranchLabel | null;
 }
 
 function TerminalView({
@@ -121,6 +124,7 @@ function TerminalView({
   intake,
   bot,
   botImage,
+  branch,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const onExitRef = useRef(onExit);
@@ -528,6 +532,7 @@ function TerminalView({
           bot={bot}
           botImage={botImage}
           usage={usage}
+          branch={branch}
           maximized={maximized}
           pinned={pinned}
           onTogglePin={() => onTogglePin(tabId)}

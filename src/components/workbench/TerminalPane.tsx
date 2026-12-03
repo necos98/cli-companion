@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import { useStore } from "../../hooks/useStore";
+import { useTerminalBranch } from "../../hooks/useTerminalBranch";
 import { useOverlayShown } from "../../hooks/useView";
 import {
   activatePane,
@@ -49,6 +50,7 @@ function TerminalPane({ tabId }: Props) {
   const bots = useStore(configStore, (s) => s.botSettings);
   const builtins = useStore(configStore, (s) => s.builtinLaunches);
   const profiles = useStore(configStore, (s) => s.agentProfiles);
+  const branch = useTerminalBranch(tabId, tab?.workspaceId ?? "");
 
   const agent = rt?.agent;
   const busy = rt?.busy === true;
@@ -99,6 +101,7 @@ function TerminalPane({ tabId }: Props) {
       cwd={tab.cwd}
       intake={isIntakeLaunch(tab.launchId, bots.agents)}
       usage={usage}
+      branch={branch}
       automation={automationInfo}
       maximized={pane?.maximized ?? false}
       pinned={pane?.pinned ?? false}

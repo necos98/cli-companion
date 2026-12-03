@@ -2,12 +2,20 @@ import { memo } from "react";
 import { Pin } from "lucide-react";
 import StatusIcon from "../StatusIcon";
 import BotAvatar from "../BotAvatar";
+import BranchChip from "../BranchChip";
 import { cn } from "../../lib/utils";
+import { useTerminalBranch } from "../../hooks/useTerminalBranch";
 import { focusTerminal } from "../../app/actions/view";
 import type { SidebarTerminal } from "../../stores/selectors";
 
+/** Branch del terminale, a destra della riga: del task per un worker, altrimenti del checkout principale. */
+function TerminalBranch({ tabKey, workspaceId }: { tabKey: string; workspaceId: string }) {
+  const branch = useTerminalBranch(tabKey, workspaceId);
+  return branch ? <BranchChip branch={branch} short className="max-w-24" /> : null;
+}
+
 /** Terminali aperti del workspace; un click porta il terminale in primo piano. */
-function TerminalList({ terminals }: { terminals: SidebarTerminal[] }) {
+function TerminalList({ workspaceId, terminals }: { workspaceId: string; terminals: SidebarTerminal[] }) {
   if (terminals.length === 0) return null;
   return (
     <ul className="mt-0.5 flex flex-col">
@@ -30,6 +38,7 @@ function TerminalList({ terminals }: { terminals: SidebarTerminal[] }) {
             <span className="min-w-0 flex-1 truncate font-mono text-xs">
               {t.bot ? `${t.bot} · ${t.label}` : t.label}
             </span>
+            <TerminalBranch tabKey={t.key} workspaceId={workspaceId} />
             {t.pinned && (
               <Pin role="img" aria-label="Fissato nella vista globale" className="h-3 w-3 flex-shrink-0 text-primary" />
             )}

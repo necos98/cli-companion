@@ -2,8 +2,10 @@ import { Maximize2, Minimize2, Pin, PinOff, X } from "lucide-react";
 import type { TabStatus } from "../lib/agents";
 import { tabBadge, statusWord as workerStatusWord } from "../lib/automation";
 import type { BotImage } from "../lib/bots";
+import type { BranchLabel } from "../lib/gitInfo";
 import { cn } from "../lib/utils";
 import BotAvatar from "./BotAvatar";
+import BranchChip from "./BranchChip";
 import StatusIcon from "./StatusIcon";
 
 interface Props {
@@ -21,6 +23,8 @@ interface Props {
   intake?: boolean;
   /** Utilizzo di token della sessione dell'agente (testo compatto e tooltip). */
   usage?: { text: string; title: string };
+  /** Branch del terminale (del task per un worker, altrimenti del checkout principale); assente = non è un repository. */
+  branch?: BranchLabel | null;
   /** Il pannello riceve la tastiera. */
   focused?: boolean;
   maximized: boolean;
@@ -53,6 +57,7 @@ export default function PaneHeader({
   automation,
   intake,
   usage,
+  branch,
   focused = false,
   maximized,
   pinned,
@@ -117,6 +122,7 @@ export default function PaneHeader({
       )}
       {word && <span className={cn("flex-shrink-0 whitespace-nowrap text-[11px]", word.className)}>{word.text}</span>}
       <span className="flex-1" />
+      {branch && <BranchChip branch={branch} className="max-w-[40%]" />}
       {usage && (
         <span
           title={usage.title}

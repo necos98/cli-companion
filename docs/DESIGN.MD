@@ -202,7 +202,8 @@ domanda (`hub/direct_answer.rs`, senza passare dal modello) e il tool `relay_ans
    lancia il thread del timer, che aspetta `frontend_ready`), il ripristino in background delle skill utente
    e infine `ipc::start_listener` (apre il socket in modo sincrono: la porta è nota prima del primo terminale).
 3. Il frontend (`App.tsx`) avvia gli hook di fondo: `useInitialData` legge workspace, profili degli agenti, avvii
-   integrati e impostazioni; `useBoardsSync` carica le board e ascolta `board-update`; `useSessionPersistence`
+   integrati e impostazioni; `useBoardsSync` carica le board e ascolta `board-update`; `useGitSync` tiene in `gitStore` lo stato Git dei
+   workspace visibili (ogni 15 s, al focus e dopo un `board-update`; le PR aperte ogni 2 minuti); `useSessionPersistence`
    ripristina i tab quando workspace e profili sono pronti; `useAppEvents` registra i listener degli eventi.
 4. Quando sessione ripristinata e listener sono pronti, `useFrontendReady` chiama `frontend_ready`. Solo allora
    il timer di `automation::auto` fa il primo giro (con un tetto di 30 s se il frontend non risponde): rivaluta

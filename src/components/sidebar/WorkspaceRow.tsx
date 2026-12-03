@@ -66,7 +66,7 @@ function WorkspaceRow({ ws }: { ws: Workspace }) {
       {view.archiving && <ArchiveConfirm id={ws.id} name={ws.name} terminals={terminals.length} busy={view.busy} />}
       {view.expanded && (
         <>
-          <TerminalList terminals={terminals} />
+          <TerminalList workspaceId={ws.id} terminals={terminals} />
           <TasksButton id={ws.id} shown={managerShown} counts={counts} />
           <SpawnSplitButton ws={ws} def={def} />
         </>
