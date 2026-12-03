@@ -119,7 +119,7 @@ pub(super) fn git<H: Host>(host: &H, ws: &Workspace, dir: &str, args: &[&str]) -
 
 /// Unisce un path relativo (con `/`) al path della root nell'ambiente del
 /// workspace: `\` su Windows, `/` su WSL.
-pub(super) fn join_path(kind: TargetKind, root: &str, rel: &str) -> String {
+pub(crate) fn join_path(kind: TargetKind, root: &str, rel: &str) -> String {
     let sep = if kind == TargetKind::Wsl { '/' } else { '\\' };
     let root = root.trim_end_matches(['/', '\\']);
     let rel: String = rel.chars().map(|c| if c == '/' { sep } else { c }).collect();

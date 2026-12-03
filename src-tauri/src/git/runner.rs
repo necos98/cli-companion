@@ -8,6 +8,8 @@ use std::time::Duration;
 
 /// Tetto di una lettura: l'interfaccia non deve restare appesa su un repository lento.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Messaggio di git quando la cartella non e' (dentro) un repository: non e' un errore per chi lo interroga.
+pub const NOT_A_REPO_MARKER: &str = "not a git repository";
 /// Tetto dell'output delle query a elenco (storia, branch, file di un commit).
 pub const LIST_OUTPUT_BYTES: usize = 1024 * 1024;
 
@@ -49,6 +51,11 @@ pub struct RepoRunner {
 impl RepoRunner {
     pub fn new(ws: Workspace, repo: Option<&str>) -> Self {
         let dir = repo_dir(&ws, repo);
+        Self { ws, dir }
+    }
+
+    /// Una cartella qualsiasi nell'ambiente del workspace (per esempio il worktree di un task).
+    pub fn at(ws: Workspace, dir: String) -> Self {
         Self { ws, dir }
     }
 }

@@ -9,7 +9,7 @@ struct Reply {
     out: GitOut,
 }
 
-pub(super) struct FakeRunner {
+pub(crate) struct FakeRunner {
     replies: Vec<Reply>,
     calls: RefCell<Vec<Vec<String>>>,
     dir_exists: bool,

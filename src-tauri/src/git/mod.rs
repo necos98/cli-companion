@@ -22,9 +22,9 @@ mod integration_tests;
 mod log;
 mod pr_cache;
 mod pull_requests;
-mod runner;
+pub(crate) mod runner;
 mod status;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 pub use commands::*;

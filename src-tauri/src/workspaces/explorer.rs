@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 
 /// Percorso UNC di una cartella WSL visibile da Windows:
 /// (`Ubuntu`, `/home/me/proj`) -> `\\wsl.localhost\Ubuntu\home\me\proj`.
-fn wsl_unc_path(distro: &str, path: &str) -> String {
+pub(crate) fn wsl_unc_path(distro: &str, path: &str) -> String {
     let rest = path.trim_matches('/').replace('/', "\\");
     if rest.is_empty() {
         format!("\\\\wsl.localhost\\{distro}")

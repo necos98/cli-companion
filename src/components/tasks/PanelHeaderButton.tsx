@@ -9,6 +9,8 @@ interface PanelHeaderButtonProps {
   title?: string;
   disabled?: boolean;
   iconClassName?: string;
+  /** Pulsante a due stati (`aria-pressed`): acceso o spento. Assente = e' un'azione. */
+  pressed?: boolean;
 }
 
 /** Pulsante a sola icona 28x28 dell'intestazione dei pannelli Task. */
@@ -19,6 +21,7 @@ export default function PanelHeaderButton({
   title,
   disabled,
   iconClassName,
+  pressed,
 }: PanelHeaderButtonProps) {
   return (
     <button
@@ -27,7 +30,11 @@ export default function PanelHeaderButton({
       disabled={disabled}
       title={title ?? label}
       aria-label={label}
-      className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+      aria-pressed={pressed}
+      className={cn(
+        "flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+        pressed && "bg-surface-2 text-foreground",
+      )}
     >
       <Icon className={cn("h-3.5 w-3.5", iconClassName)} aria-hidden="true" />
     </button>

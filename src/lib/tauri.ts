@@ -12,6 +12,11 @@ import type { BotSettings } from "../bindings/BotSettings.ts";
 import type { BotSkillOption } from "../bindings/BotSkillOption.ts";
 import type { BotTabLaunch } from "../bindings/BotTabLaunch.ts";
 import type { BotTabRestore } from "../bindings/BotTabRestore.ts";
+import type { FilesContent } from "../bindings/FilesContent.ts";
+import type { FilesGitStatus } from "../bindings/FilesGitStatus.ts";
+import type { FilesListing } from "../bindings/FilesListing.ts";
+import type { FilesOpenAction } from "../bindings/FilesOpenAction.ts";
+import type { FilesRoot } from "../bindings/FilesRoot.ts";
 import type { GitBranchList } from "../bindings/GitBranchList.ts";
 import type { GitCommit } from "../bindings/GitCommit.ts";
 import type { GitCommitDetail } from "../bindings/GitCommitDetail.ts";
@@ -248,6 +253,16 @@ export const api = {
   // Pull request via GitHub CLI; in cache ~60 s, `refresh` forza la rilettura.
   gitPullRequests: (workspaceId: string, repo: string, state: GitPullRequestFilter, refresh: boolean = false) =>
     invoke<GitPullRequestsResult>("git_pull_requests", { workspaceId, repo, state, refresh }),
+
+  // Esplora risorse di sola lettura (backend: src-tauri/src/files). `relDir`/`relPath`: relativi alla radice, con "/".
+  filesList: (workspaceId: string, root: FilesRoot, relDir: string, showIgnored: boolean) =>
+    invoke<FilesListing>("files_list", { workspaceId, root, relDir, showIgnored }),
+  filesRead: (workspaceId: string, root: FilesRoot, relPath: string) =>
+    invoke<FilesContent>("files_read", { workspaceId, root, relPath }),
+  filesGitStatus: (workspaceId: string, root: FilesRoot) =>
+    invoke<FilesGitStatus>("files_git_status", { workspaceId, root }),
+  filesOpen: (workspaceId: string, root: FilesRoot, relPath: string, action: FilesOpenAction) =>
+    invoke<void>("files_open", { workspaceId, root, relPath, action }),
 
   listWslDistros: () => invoke<string[]>("list_wsl_distros"),
 

@@ -102,7 +102,7 @@ pub use state::AutomationState;
 use worker::Worker;
 pub(crate) use worker::WorkerEnv;
 pub use worker::{AutomationTabInfo, HookEvent, NewWorker, SpawnEvent, TabEvent, BOOTSTRAP_PROMPT, STOP_BLOCK_REASON};
-pub(crate) use worktrees::{repo_dir, run_git_with, run_program_with};
+pub(crate) use worktrees::{join_path, repo_dir, run_git_with, run_program_with};
 pub use worktrees::{CleanupTarget, GitOut, StartJob};
 
 /// Dopo `complete_task` il tab resta aperto il tempo di vedere l'esito.

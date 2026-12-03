@@ -2,7 +2,7 @@
 //! che dice branch, upstream, scarto e quanti file sono cambiati.
 
 use super::dto::GitStatusSummary;
-use super::runner::{failure, GitRunner};
+use super::runner::{failure, GitRunner, NOT_A_REPO_MARKER};
 use crate::automation::OutputCap;
 
 const SHORT_HASH_LEN: usize = 7;
@@ -10,7 +10,6 @@ const SHORT_HASH_LEN: usize = 7;
 const INITIAL_OID: &str = "(initial)";
 /// `branch.head` con HEAD staccato.
 const DETACHED_HEAD: &str = "(detached)";
-const NOT_A_REPO_MARKER: &str = "not a git repository";
 /// L'output e' fatto di intestazioni e di una riga per file: oltre questo tetto
 /// il conteggio non cambierebbe in modo utile per l'interfaccia.
 const STATUS_OUTPUT_BYTES: usize = 4 * 1024 * 1024;

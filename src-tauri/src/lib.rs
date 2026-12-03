@@ -4,6 +4,7 @@ mod awake;
 pub mod board;
 mod bots;
 mod connectors;
+mod files;
 mod git;
 mod headroom;
 mod hub;
@@ -205,6 +206,10 @@ pub fn run() {
             hub::engine::status::hub_secretary_status,
             agents::builtin_launches,
             workspaces::open_workspace_folder,
+            files::files_list,
+            files::files_read,
+            files::files_git_status,
+            files::files_open,
             git::git_status_summary,
             git::git_log,
             git::git_branches,
