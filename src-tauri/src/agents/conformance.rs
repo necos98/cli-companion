@@ -497,12 +497,20 @@ fn exploration_delegation(delegation: &dyn ExplorationDelegation) -> Vec<String>
     v
 }
 
-/// `features()` e' stabile; la chat richiede `hook-events`, da cui il frontend
-/// riconosce l'agente del tab.
+/// Stdin che un hook non dovrebbe mai mandare: `hook_frame` li tollera.
+const MALFORMED_HOOK_STDIN: [&str; 3] = ["", "not json", "[1]"];
+
+/// `features()` e' stabile; `hook_frame` tollera lo stdin malformato (nessun
+/// panico); la chat richiede `hook-events`, da cui il frontend riconosce
+/// l'agente del tab.
 fn chat_bridge(i: &dyn AgentIntegration, bridge: &dyn ChatBridge) -> Vec<String> {
     let mut v = Vec::new();
     if bridge.features() != bridge.features() {
         v.push("chat-bridge: features() non stabile".to_string());
+    }
+    for raw in MALFORMED_HOOK_STDIN {
+        // Un panico fa fallire la suite: l'esito (frame o `None`) e' libero.
+        let _ = bridge.hook_frame(raw);
     }
     if i.capabilities().hook_events.is_none() {
         v.push(

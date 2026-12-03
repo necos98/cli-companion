@@ -26,19 +26,25 @@ pub const PORT_ENV: &str = "CLI_COMPANION_PORT";
 
 /// Eventi accettati sul socket e in --notify: `test` e' il self-test, gli
 /// altri arrivano dagli hook dei coding agent (vedi `agents/`).
-pub(super) const KNOWN_EVENTS: [&str; 6] =
-    ["test", "session-start", "session-end", "finished", "needs-input", "permission-request"];
+pub(super) const KNOWN_EVENTS: [&str; 7] =
+    ["test", "session-start", "session-end", "finished", "needs-input", "permission-request", EVENT_CHAT];
 pub(super) const EVENT_FINISHED: &str = "finished";
 pub(super) const EVENT_NEEDS_INPUT: &str = "needs-input";
 /// Evento di richiesta di un permesso: il backend lo converte in `needs-input`
 /// con il dettaglio di cosa aspetta il permesso.
 pub(super) const EVENT_PERMISSION_REQUEST: &str = "permission-request";
+/// Frame della chat di un tab (`ChatBridge::hook_frame`): va solo al core, mai
+/// al frontend e mai all'automazione. Non e' un `HookEventKind`.
+pub(crate) const EVENT_CHAT: &str = "chat";
 
 /// Tetto di una riga RPC in ingresso e di una risposta letta dal client.
 pub(super) const RPC_MAX_BYTES: u64 = 1024 * 1024;
 pub(super) const RPC_RESPONSE_MAX_BYTES: u64 = 8 * 1024 * 1024;
-/// Tetto di una notifica sul socket e della sua risposta.
-pub(super) const WIRE_MAX_BYTES: u64 = 64 * 1024;
+/// Tetto di una notifica sul socket: abbastanza per un frame della chat, sotto
+/// `RPC_MAX_BYTES` che e' quanto `read_wire` legge.
+pub(super) const WIRE_MAX_BYTES: u64 = 512 * 1024;
+/// Tetto della risposta a una notifica (`{}` o un motivo di blocco).
+pub(super) const NOTIFY_REPLY_MAX_BYTES: u64 = 64 * 1024;
 /// Timeout di lettura della riga di richiesta (non della risposta).
 pub(super) const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const TAB_ID_MAX: usize = 64;
@@ -89,6 +95,11 @@ pub struct NotifyPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tool_name: Option<String>,
+    /// Solo `chat`: frame opaco prodotto da `ChatBridge::hook_frame`, per la
+    /// sessione chat del tab. Non va mai al frontend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub chat: Option<Value>,
 }
 
 /// Nomi sul filo (`notification_type`) dei tipi di attesa neutri: li sceglie
@@ -226,23 +237,30 @@ pub fn is_valid_tab_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= TAB_ID_MAX && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-pub(super) fn build_line(payload: &NotifyPayload) -> Result<String, String> {
+/// Evento noto e, solo per `chat`, frame presente (e viceversa).
+fn check_event(payload: &NotifyPayload) -> Result<(), String> {
     if !is_known_event(&payload.event) {
         return Err(format!("evento sconosciuto: {}", payload.event));
     }
+    if (payload.event == EVENT_CHAT) != payload.chat.is_some() {
+        return Err("frame della chat non coerente con l'evento".to_string());
+    }
+    Ok(())
+}
+
+pub(super) fn build_line(payload: &NotifyPayload) -> Result<String, String> {
+    check_event(payload)?;
     serde_json::to_string(payload).map_err(|e| e.to_string())
 }
 
 pub(super) fn parse_line(line: &str) -> Result<NotifyPayload, String> {
     let payload: NotifyPayload = serde_json::from_str(line.trim()).map_err(|_| "payload non valido".to_string())?;
-    if !is_known_event(&payload.event) {
-        return Err(format!("evento sconosciuto: {}", payload.event));
-    }
+    check_event(&payload)?;
     Ok(payload)
 }
 
 /// Distingue una riga RPC (chiave `rpc`) da una notifica. Le notifiche
-/// restano limitate a 64 KB, le RPC a 1 MB (gia' garantito dalla lettura).
+/// restano limitate a `WIRE_MAX_BYTES`, le RPC a 1 MB (gia' garantito dalla lettura).
 pub(super) fn parse_wire(line: &str) -> Result<Wire, String> {
     let v: Value = serde_json::from_str(line.trim()).map_err(|_| "payload non valido".to_string())?;
     if v.get("rpc").is_some() {
@@ -284,6 +302,7 @@ mod tests {
             reason: None,
             transcript_path: None,
             tool_name: None,
+            chat: None,
         }
     }
 
@@ -322,9 +341,16 @@ mod tests {
     #[test]
     fn optional_fields_are_not_serialized_when_absent() {
         let ser = serde_json::to_string(&sample("finished")).unwrap();
-        for key in
-            ["token", "stop_hook_active", "background_work", "\"source\"", "\"reason\"", "transcript_path", "tool_name"]
-        {
+        for key in [
+            "token",
+            "stop_hook_active",
+            "background_work",
+            "\"source\"",
+            "\"reason\"",
+            "transcript_path",
+            "tool_name",
+            "\"chat\"",
+        ] {
             assert!(!ser.contains(key), "{key} in {ser}");
         }
         // Payload di un client vecchio, senza i campi opzionali: valido.
@@ -360,6 +386,31 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_event_needs_its_frame_and_only_a_chat_event_may_carry_one() {
+        let frame = serde_json::json!({"kind": "tool", "name": "Edit"});
+        let mut chat = sample(EVENT_CHAT);
+        chat.chat = Some(frame.clone());
+        assert_eq!(parse_line(&build_line(&chat).unwrap()).unwrap().chat, Some(frame.clone()));
+        assert!(build_line(&sample(EVENT_CHAT)).is_err());
+        assert!(parse_line(r#"{"event":"chat","agent":"x"}"#).is_err());
+        let mut stray = sample("finished");
+        stray.chat = Some(frame);
+        assert!(build_line(&stray).is_err());
+        assert!(parse_line(r#"{"event":"finished","agent":"x","chat":{"a":1}}"#).is_err());
+        assert_eq!(hook_kind(EVENT_CHAT), None);
+    }
+
+    #[test]
+    fn a_chat_frame_fits_the_notify_cap_but_not_a_bigger_one() {
+        let fits = "x".repeat(WIRE_MAX_BYTES as usize - 256);
+        let line = format!(r#"{{"event":"chat","agent":"x","chat":{{"t":"{fits}"}}}}"#);
+        assert!(matches!(parse_wire(&line), Ok(Wire::Notify(_))));
+        let big = "x".repeat(WIRE_MAX_BYTES as usize);
+        let line = format!(r#"{{"event":"chat","agent":"x","chat":{{"t":"{big}"}}}}"#);
+        assert!(parse_wire(&line).is_err());
+    }
+
+    #[test]
     fn wire_classifies_rpc_and_notify() {
         let rpc = r#"{"rpc":1,"token":"t","session":"tab-1","method":"whoami","params":{}}"#;
         match parse_wire(rpc).unwrap() {
@@ -377,7 +428,7 @@ mod tests {
         assert!(matches!(parse_wire(r#"{"event":"finished","agent":"x"}"#).unwrap(), Wire::Notify(_)));
         assert!(parse_wire(r#"{"rpc":1}"#).is_err()); // manca method
         assert!(parse_wire("non json").is_err());
-        // Le notifiche hanno il tetto di 64 KB, le RPC no.
+        // Le notifiche hanno il tetto di `WIRE_MAX_BYTES`, le RPC no.
         let big = "x".repeat(WIRE_MAX_BYTES as usize);
         let notify = format!(r#"{{"event":"finished","agent":"{big}"}}"#);
         assert!(parse_wire(&notify).is_err());
@@ -414,14 +465,14 @@ mod tests {
     }
 
     #[test]
-    fn every_known_event_but_test_maps_to_a_hook_kind() {
+    fn every_known_event_but_test_and_chat_maps_to_a_hook_kind() {
         assert_eq!(hook_kind("test"), None);
         assert_eq!(hook_kind("stop"), None);
-        for event in KNOWN_EVENTS.into_iter().filter(|e| *e != "test") {
+        for event in KNOWN_EVENTS.into_iter().filter(|e| !["test", EVENT_CHAT].contains(e)) {
             let kind = hook_kind(event).unwrap_or_else(|| panic!("{event}"));
             // Il nome sul filo coincide con quello serializzato del tipo.
             assert_eq!(serde_json::to_value(kind).unwrap(), event);
         }
-        assert_eq!(KNOWN_EVENTS.len() - 1, HookEventKind::ALL.len());
+        assert_eq!(KNOWN_EVENTS.len() - 2, HookEventKind::ALL.len());
     }
 }

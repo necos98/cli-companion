@@ -1,10 +1,12 @@
 use super::*;
 use crate::agents::testing::FakeIntegration;
-use crate::agents::ChatContext;
+use crate::agents::{ChatContext, TerminalInput};
 use crate::chat::hub::{ChatHub, ChatOutput};
-use crate::chat::limits::MAX_SEND_BYTES;
+use crate::chat::limits::{MAX_SEND_BYTES, MAX_TRANSCRIPT_HINTS, MAX_TRANSCRIPT_PATH_BYTES};
 use crate::platform::Target;
+use serde_json::json;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use PermissionDecision::{Always, Once, Reject};
 
@@ -26,8 +28,24 @@ impl Received {
     }
 }
 
+/// Terminale che non scrive da nessuna parte: l'hub non lo usa.
+struct NoTerminal;
+
+impl TerminalInput for NoTerminal {
+    fn write(&self, _: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn write_after(&self, _: Duration, _: Vec<u8>) {}
+}
+
 fn ctx(tab: &str) -> ChatContext {
-    ChatContext { tab_id: tab.to_string(), target: Target::Windows }
+    ChatContext {
+        tab_id: tab.to_string(),
+        target: Target::Windows,
+        transcript_path: None,
+        terminal: Arc::new(NoTerminal),
+    }
 }
 
 fn fake() -> FakeIntegration {
@@ -235,4 +253,91 @@ fn a_failing_snapshot_closes_the_session_and_leaves_no_chat() {
     assert_eq!(fake.chat.close_count(), 1);
     assert!(received.events().is_empty());
     assert!(hub.send(TAB, "ciao").is_err());
+}
+
+#[test]
+fn a_frame_reaches_the_open_session_of_the_tab() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    hub.frame(TAB, AGENT, &json!({"n": 1}));
+    hub.frame(TAB, AGENT, &json!({"n": 2}));
+    assert_eq!(fake.chat.received_frames(), vec![json!({"n": 1}), json!({"n": 2})]);
+}
+
+#[test]
+fn a_frame_without_a_matching_open_chat_is_dropped() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    hub.frame(TAB, AGENT, &json!({"n": 0}));
+    open(&hub, &fake, &received).unwrap();
+    hub.frame("tab-2", AGENT, &json!({"n": 1}));
+    hub.frame(TAB, "altro", &json!({"n": 2}));
+    assert!(fake.chat.received_frames().is_empty());
+    fake.chat.emit(ChatEvent::Closed { reason: None });
+    hub.frame(TAB, AGENT, &json!({"n": 3}));
+    hub.close(TAB);
+    hub.frame(TAB, AGENT, &json!({"n": 4}));
+    assert!(fake.chat.received_frames().is_empty());
+}
+
+#[test]
+fn the_transcript_hint_is_per_tab_and_agent_and_the_newest_wins() {
+    let hub = ChatHub::default();
+    assert_eq!(hub.transcript_hint(TAB, AGENT), None);
+    hub.remember_transcript(TAB, AGENT, "/t/old.jsonl");
+    hub.remember_transcript("tab-2", AGENT, "/t/other.jsonl");
+    assert_eq!(hub.transcript_hint(TAB, AGENT).as_deref(), Some("/t/old.jsonl"));
+    assert_eq!(hub.transcript_hint(TAB, "altro"), None);
+    hub.remember_transcript(TAB, AGENT, "/t/new.jsonl");
+    assert_eq!(hub.transcript_hint(TAB, AGENT).as_deref(), Some("/t/new.jsonl"));
+    assert_eq!(hub.transcript_hint("tab-2", AGENT).as_deref(), Some("/t/other.jsonl"));
+    hub.remember_transcript(TAB, "altro", "/t/altro.jsonl");
+    assert_eq!(hub.transcript_hint(TAB, AGENT), None);
+    assert_eq!(hub.transcript_hint(TAB, "altro").as_deref(), Some("/t/altro.jsonl"));
+}
+
+#[test]
+fn empty_and_oversized_transcript_paths_are_not_remembered() {
+    let hub = ChatHub::default();
+    hub.remember_transcript(TAB, AGENT, "/t/a.jsonl");
+    hub.remember_transcript(TAB, AGENT, "");
+    hub.remember_transcript(TAB, AGENT, &"x".repeat(MAX_TRANSCRIPT_PATH_BYTES + 1));
+    assert_eq!(hub.transcript_hint(TAB, AGENT).as_deref(), Some("/t/a.jsonl"));
+}
+
+#[test]
+fn the_transcript_hints_are_bounded() {
+    let hub = ChatHub::default();
+    for i in 0..MAX_TRANSCRIPT_HINTS {
+        hub.remember_transcript(&format!("t{i}"), AGENT, "/t/a.jsonl");
+    }
+    // Un tab gia' noto si aggiorna senza svuotare nulla.
+    hub.remember_transcript("t0", AGENT, "/t/b.jsonl");
+    assert_eq!(hub.transcript_hint("t1", AGENT).as_deref(), Some("/t/a.jsonl"));
+    // Uno nuovo a memoria piena la svuota e riparte da se'.
+    hub.remember_transcript("nuovo", AGENT, "/t/c.jsonl");
+    assert_eq!(hub.transcript_hint("t1", AGENT), None);
+    assert_eq!(hub.transcript_hint("nuovo", AGENT).as_deref(), Some("/t/c.jsonl"));
+}
+
+#[test]
+fn the_hint_survives_a_chat_close_but_not_the_end_of_the_terminal() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    hub.remember_transcript(TAB, AGENT, "/t/a.jsonl");
+    open(&hub, &fake, &received).unwrap();
+    hub.close(TAB);
+    assert_eq!(hub.transcript_hint(TAB, AGENT).as_deref(), Some("/t/a.jsonl"));
+    open(&hub, &fake, &received).unwrap();
+    hub.forget_tab(TAB);
+    assert_eq!(fake.chat.close_count(), 2);
+    assert_eq!(hub.transcript_hint(TAB, AGENT), None);
+    hub.frame(TAB, AGENT, &json!({"n": 1}));
+    assert!(fake.chat.received_frames().is_empty());
+}
+
+#[test]
+fn the_context_of_the_open_carries_the_transcript_to_the_session() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    let ctx = ChatContext { transcript_path: Some("/t/a.jsonl".to_string()), ..ctx(TAB) };
+    hub.open(&fake, AGENT, ctx, received.output()).unwrap();
+    assert_eq!(fake.chat.opened_transcript().as_deref(), Some("/t/a.jsonl"));
 }

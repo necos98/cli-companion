@@ -9,20 +9,23 @@ interface Props {
   features: ChatFeatures | null;
   /** Sessione non pronta o terminata: non si puo' scrivere. */
   disabled: boolean;
+  /** L'agente aspetta una risposta nel terminale: si puo' solo interrompere. */
+  awaitingAnswer: boolean;
   /** Il pannello riceve la tastiera: il campo prende il focus. */
   focused: boolean;
 }
 
 /** Campo di scrittura: Invio invia, Maiusc+Invio va a capo. */
-export default function ChatComposer({ tabId, features, disabled, focused }: Props) {
+export default function ChatComposer({ tabId, features, disabled, awaitingAnswer, focused }: Props) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const canSend = !disabled && !sending && text.trim() !== "";
+  const readOnly = disabled || awaitingAnswer;
+  const canSend = !readOnly && !sending && text.trim() !== "";
 
   useEffect(() => {
-    if (focused && !disabled) inputRef.current?.focus();
-  }, [focused, disabled]);
+    if (focused && !readOnly) inputRef.current?.focus();
+  }, [focused, readOnly]);
 
   const send = async () => {
     if (!canSend) return;
@@ -40,7 +43,7 @@ export default function ChatComposer({ tabId, features, disabled, focused }: Pro
         placeholder="Scrivi all'agente…"
         rows={2}
         value={text}
-        disabled={disabled}
+        disabled={readOnly}
         // Durante l'invio il campo resta attivo (e col focus) ma non modificabile.
         readOnly={sending}
         onChange={(e) => setText(e.target.value)}

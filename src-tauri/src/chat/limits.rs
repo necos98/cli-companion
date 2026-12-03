@@ -20,5 +20,10 @@ pub const MAX_RESOURCES: usize = 100;
 pub const MAX_CHOICES: usize = 50;
 /// Byte dell'id di un elemento.
 pub const MAX_ID_BYTES: usize = 128;
+/// Tab di cui si ricorda il transcript: oltre, la memoria si svuota (i tab si
+/// dimenticano comunque alla chiusura del terminale).
+pub const MAX_TRANSCRIPT_HINTS: usize = 512;
+/// Byte del path di un transcript ricordato.
+pub const MAX_TRANSCRIPT_PATH_BYTES: usize = 4 * KIB;
 /// Byte di un messaggio scritto dall'utente nella chat.
 pub const MAX_SEND_BYTES: usize = 16 * KIB;

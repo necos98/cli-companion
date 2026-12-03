@@ -30,7 +30,7 @@ pub use automation::{
     AutomationRequest, AutomationStart, PermissionMode, WorkerAutomation,
 };
 pub use capabilities::{Capabilities, Capability};
-pub use chat_bridge::{ChatBridge, ChatContext, ChatSession, ChatSink};
+pub use chat_bridge::{ChatBridge, ChatContext, ChatSession, ChatSink, TerminalInput};
 pub use effort::{Effort, EffortLevels};
 pub use exploration_delegation::ExplorationDelegation;
 pub use hook_events::{HookEvent, HookEventKind, HookEvents, WaitKind};

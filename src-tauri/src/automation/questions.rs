@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::board::{parse_question, ANSWER_MAX};
+use crate::pty::keys;
 use serde_json::json;
 
 /// `ask_user` senza l'Agents HUB (lo legge il modello).
@@ -23,11 +24,6 @@ pub const ASK_USER_SENT: &str =
 /// Il worker della domanda non c'e' piu' (per l'interfaccia).
 const WORKER_GONE: &str =
     "Il worker del task non è più attivo (tab chiuso o lavoro finito): la domanda resta registrata.";
-
-/// Pausa fra il testo della risposta e l'invio: i TUI possono trattare un ritorno
-/// carrello arrivato nella stessa lettura del testo come parte di un incolla (un
-/// a capo) e non come un invio.
-const SUBMIT_DELAY: Duration = Duration::from_millis(150);
 
 /// `ask_user`: registra la domanda del worker sul suo task. Non notifica: l'utente
 /// viene avvisato quando il worker finisce il turno e si mette ad aspettare.
@@ -149,7 +145,7 @@ impl Registry {
 
 impl AutomationState {
     /// Consegna la risposta dell'utente a una domanda del worker: la segna sul task
-    /// e la digita nel terminale del worker (`answer_input`). Se il terminale non e'
+    /// e la digita nel terminale del worker (`pty::keys`). Se il terminale non e'
     /// raggiungibile la domanda torna in attesa. Nessun lock e' in mano mentre si scrive.
     pub fn answer_question<H: Host>(
         &self,
@@ -159,7 +155,7 @@ impl AutomationState {
         question_id: &str,
         text: &str,
     ) -> Result<(), String> {
-        let clean = answer_input::sanitize(text);
+        let clean = keys::sanitize(text);
         if clean.is_empty() {
             return Err("La risposta è vuota.".to_string());
         }
@@ -167,16 +163,16 @@ impl AutomationState {
             return Err(format!("La risposta è troppo lunga (massimo {ANSWER_MAX} caratteri)."));
         }
         let session = self.run(host, |r| r.begin_answer(ws_id, task_id, question_id, &clean, now_millis()))?;
-        let keys = answer_input::keystrokes(&clean);
-        if host.write_to_tab(&session, &keys.text).is_err() {
+        let typed = keys::keystrokes(&clean);
+        if host.write_to_tab(&session, &typed.text).is_err() {
             self.run(host, |r| r.answer_undelivered(ws_id, task_id, &session, question_id, now_millis()));
             return Err("Il terminale del worker non è raggiungibile: la domanda resta in attesa.".to_string());
         }
         let writer = host.clone();
         host.defer(
-            SUBMIT_DELAY,
+            keys::SUBMIT_DELAY,
             Box::new(move || {
-                if let Err(e) = writer.write_to_tab(&session, &keys.submit) {
+                if let Err(e) = writer.write_to_tab(&session, &typed.submit) {
                     log::error!("answer_question: invio non riuscito nel tab {session}: {e}");
                 }
             }),

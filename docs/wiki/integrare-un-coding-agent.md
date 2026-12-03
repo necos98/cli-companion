@@ -123,7 +123,8 @@ deve collegare all'agente:
 - **Canale degli hook** (`src-tauri/src/ipc/`). L'agente esegue
   `<exe> --notify <evento> <agent_id>` ogni volta che succede qualcosa. Eventi
   ammessi: `session-start`, `finished`, `session-end`, `needs-input`,
-  `permission-request` (`HookEventKind`). L'exe legge le variabili
+  `permission-request` (`HookEventKind`); a parte c'è `chat`, che porta i frame della chat (capitolo 16)
+  e non passa da `HookEvents`. L'exe legge le variabili
   `CLI_COMPANION_SESSION` (tab di appartenenza; senza, l'evento è ignorato con
   exit 0), `CLI_COMPANION_TOKEN` (il segreto di quella sessione, non un token globale dell'app) e `CLI_COMPANION_PORT`, che l'app imposta nel
   terminale (su WSL anche in `WSLENV`). Lo stdin dell'hook, se presente, passa da
@@ -793,7 +794,20 @@ il core lo normalizza, lo tiene per tab e lo inoltra al frontend. Nel pannello d
 **Firma** (`contracts/chat_bridge.rs`; i tipi di scambio sono in `chat/model.rs`).
 
 ```rust
-pub struct ChatContext { pub tab_id: String, pub target: Target }
+pub struct ChatContext {
+    pub tab_id: String,
+    pub target: Target,
+    /// Transcript della sessione (path come lo vede l'agente), se un hook del tab l'ha già indicato.
+    pub transcript_path: Option<String>,
+    /// Il terminale del tab: l'adattatore decide cosa scrivere, il core sa solo dove.
+    pub terminal: Arc<dyn TerminalInput>,
+}
+
+pub trait TerminalInput: Send + Sync {
+    fn write(&self, data: &[u8]) -> Result<(), String>;
+    /// Scrive dopo `delay`, da un altro thread (l'Invio dopo un incolla).
+    fn write_after(&self, delay: Duration, data: Vec<u8>);
+}
 
 /// Dove l'adattatore invia gli eventi (da qualunque thread; si clona).
 #[derive(Clone)]
@@ -803,6 +817,9 @@ impl ChatSink { pub fn new(f: impl Fn(ChatEvent) + Send + Sync + 'static) -> Sel
 pub trait ChatBridge: Sync {
     /// Cosa sa fare la chat di questo agente. Stabile e pura.
     fn features(&self) -> ChatFeatures;
+    /// Lato `--notify chat`: riduce lo stdin grezzo di un hook a un frame compatto e già limitato
+    /// (`None` = niente da spedire). Pura e tollerante: stdin malformato dà `None`.
+    fn hook_frame(&self, raw: &str) -> Option<serde_json::Value>;
     /// Apre la sorgente di un tab; gli eventi vanno a `sink`. Puo' bloccare.
     fn open(&self, ctx: ChatContext, sink: ChatSink) -> Result<Box<dyn ChatSession>, String>;
 }
@@ -810,6 +827,8 @@ pub trait ChatBridge: Sync {
 pub trait ChatSession: Send + Sync {
     fn snapshot(&self) -> Result<Vec<ChatItem>, String>;
     fn send(&self, command: ChatCommand) -> Result<(), String>;
+    /// Un frame di un hook del tab (da `hook_frame`), da qualunque thread e in qualunque ordine.
+    fn on_frame(&self, frame: &serde_json::Value);
     /// Idempotente.
     fn close(&self);
 }
@@ -856,11 +875,39 @@ vengono ignorati. L'adattatore non deve preoccuparsene: emette il testo completo
 La `FakeIntegration` implementa il contratto con `FakeChat` (`agents/testing_chat.rs`): i test dell'hub
 pilotano il sink e leggono i comandi ricevuti.
 
-**Stato attuale.** Nessuna integrazione lo dichiara (`chat_bridge: None` ovunque): il selettore non compare
-finché un agente non lo implementa. Dal capitolo 4.1 di `docs/analisi/chat-unificata.md` mancano di
-proposito `prepare_launch` (come lanciare l'agente perché esponga la sorgente, es. un server locale) e
-`decode_frame` (come tradurre un evento degli hook in `ChatEvent`): li aggiungono i task che li usano
-(l'avvio di OpenCode, i frame degli hook di Claude Code).
+**Frame degli hook.** Per gli agenti che parlano con hook c'è un secondo evento sul canale, `chat`
+(`<exe> --notify chat <agent_id>`): il client passa lo stdin a `ChatBridge::hook_frame` e spedisce il frame in
+`NotifyPayload.chat`, senza attendere risposta e senza mai fallire (un frame perso non deve far comparire
+"hook failed" nel TUI). Il server non lo manda né al frontend né all'automazione: l'hub lo consegna a
+`ChatSession::on_frame` della chat aperta del tab, se c'è e se l'agente coincide. L'hub ricorda anche
+l'ultimo `transcript_path` visto in un qualunque hook ammesso del tab e lo passa in
+`ChatContext.transcript_path` all'apertura (lo dimentica con il terminale).
+
+**Scrivere nel terminale.** L'adattatore pulisce il testo con `pty::keys::sanitize` (niente ESC né caratteri
+di controllo), lo incolla con `pty::keys::paste` (bracketed paste: il primo carattere non è mai una
+scorciatoia) e dà l'Invio con `write_after(SUBMIT_DELAY, ..)`, perché un TUI può leggere un `` arrivato con
+il testo come parte dell'incolla.
+
+**Stato attuale.** Claude Code dichiara il contratto (`agents/claude_code/chat/`); gli altri no
+(`chat_bridge: None`) e il selettore non compare per loro. Dal capitolo 4.1 di
+`docs/analisi/chat-unificata.md` manca di proposito `prepare_launch` (come lanciare l'agente perché esponga
+la sorgente, es. un server locale): lo aggiunge il task che lo usa (l'avvio di OpenCode).
+
+- *Come.* Il plugin aggiunge hook `--notify chat claude-code` (stessa forma exec e `timeout: 10`, senza
+  matcher) su `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop` (secondo hook nel
+  gruppo, dopo `finished`), `StopFailure`, `TaskCreated`, `TaskCompleted` e `MessageDisplay`; solo
+  quest'ultimo è `async` (scatta a ogni gruppo di righe della risposta e non deve rallentare il TUI).
+  `frame.rs` (client) limita ogni campo e converte `structuredPatch` in diff unificato; `mapping.rs` (app)
+  produce elementi con id stabili e upsert idempotenti (un Pre arrivato dopo il suo Post non fa regredire lo
+  strumento; `MessageDisplay` si ricompone per `message_id` anche fuori ordine; `Stop` ha il testo
+  definitivo). La storia si legge una volta, all'apertura, dal transcript JSONL (ultimi 32 MiB, righe
+  rotte o sconosciute saltate); non c'è una lettura continua perché `MessageDisplay` porta già il testo.
+- *Cosa si perde.* Lo streaming a token (il testo arriva per righe intere), il ragionamento dal vivo
+  (compare solo nella storia, se il transcript lo contiene), gli interni dei sotto-agenti (si vede la loro
+  chiamata Task/Agent) e le card dei permessi (`permission_reply: false`: si risponde nel terminale).
+- *WSL.* Gli hook girano via interop come gli altri e il transcript si legge da `\wsl.localhost`. Se il
+  transcript non è leggibile (percorso non valido, file assente) la chat mostra un avviso e lavora dai soli
+  hook.
 
 ## Procedura passo passo
 

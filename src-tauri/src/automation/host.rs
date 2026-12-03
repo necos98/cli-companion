@@ -224,6 +224,13 @@ mod timer {
     }
 }
 
+/// Esegue `job` dopo `delay` sul timer dell'automazione (un solo thread per
+/// tutti): per chi, fuori dall'automazione, ha bisogno di una scrittura
+/// differita e non vuole un thread suo.
+pub(super) fn defer(delay: Duration, job: Box<dyn FnOnce() + Send>) {
+    timer::schedule(delay, job);
+}
+
 #[derive(Clone)]
 pub struct TauriHost(pub AppHandle);
 
@@ -310,7 +317,7 @@ impl Host for TauriHost {
     }
 
     fn defer(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
-        timer::schedule(delay, job);
+        defer(delay, job);
     }
 
     fn workspace(&self, id: &str) -> Option<Workspace> {

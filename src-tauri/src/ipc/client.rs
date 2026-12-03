@@ -4,10 +4,10 @@
 
 use super::wire::{
     build_line, hook_kind, is_known_event, is_valid_tab_id, notification_type_of, NotifyPayload, NotifyReply,
-    DEFAULT_PORT, EVENT_FINISHED, EVENT_PERMISSION_REQUEST, PORT_ENV, RPC_RESPONSE_MAX_BYTES, SESSION_ENV, TOKEN_ENV,
-    WIRE_MAX_BYTES,
+    DEFAULT_PORT, EVENT_CHAT, EVENT_FINISHED, EVENT_PERMISSION_REQUEST, NOTIFY_REPLY_MAX_BYTES, PORT_ENV,
+    RPC_RESPONSE_MAX_BYTES, SESSION_ENV, TOKEN_ENV,
 };
-use crate::agents::{HookEvent, HookEvents};
+use crate::agents::{ChatBridge, HookEvent, HookEvents};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
@@ -82,7 +82,7 @@ pub(super) fn send_for_reply(
         return Ok(None);
     }
     let mut line = String::new();
-    let read = BufReader::new(stream.take(WIRE_MAX_BYTES)).read_line(&mut line);
+    let read = BufReader::new(stream.take(NOTIFY_REPLY_MAX_BYTES)).read_line(&mut line);
     if read.is_err() {
         return Ok(None);
     }
@@ -135,6 +135,11 @@ fn hook_events_of(agent: &str) -> Option<&'static dyn HookEvents> {
     crate::agents::registry::find(agent).ok().and_then(|i| i.capabilities().hook_events)
 }
 
+/// Contratto chat dell'agente `agent`, se l'agente e' noto e lo dichiara.
+fn chat_bridge_of(agent: &str) -> Option<&'static dyn ChatBridge> {
+    crate::agents::registry::find(agent).ok().and_then(|i| i.capabilities().chat_bridge)
+}
+
 /// Esito di `--notify`: Ok se l'evento e' stato ignorato o inviato, Err solo
 /// se l'invio di un evento da inviare fallisce. Legge solo l'ambiente reale
 /// e fissa la porta vera; la logica sta in `notify_target`.
@@ -142,18 +147,27 @@ pub fn run_notify(event: &str, agent: &str) -> Result<(), String> {
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let (tab_id, token) = (env(SESSION_ENV), env(TOKEN_ENV));
     let target = NotifyTarget { tab_id: tab_id.as_deref(), token: token.as_deref(), port: app_port() };
-    notify_target(event, agent, &target, read_stdin_capped, hook_events_of(agent), &mut std::io::stdout())
+    let contracts = AgentContracts { hooks: hook_events_of(agent), chat: chat_bridge_of(agent) };
+    notify_target(event, agent, &target, read_stdin_capped, contracts, &mut std::io::stdout())
 }
 
-/// Corpo di `--notify` con ambiente, stdin, contratto dell'agente e stdout
-/// espliciti. Senza contratto (agente sconosciuto o che non lo dichiara)
-/// l'evento parte senza dettagli e non c'e' mai un output di blocco.
+/// I contratti dell'agente che `--notify` usa; ognuno manca se l'agente e'
+/// sconosciuto o non lo dichiara.
+#[derive(Clone, Copy, Default)]
+struct AgentContracts<'a> {
+    hooks: Option<&'a dyn HookEvents>,
+    chat: Option<&'a dyn ChatBridge>,
+}
+
+/// Corpo di `--notify` con ambiente, stdin, contratti dell'agente e stdout
+/// espliciti. Senza contratto l'evento parte senza dettagli e non c'e' mai un
+/// output di blocco.
 fn notify_target(
     event: &str,
     agent: &str,
     target: &NotifyTarget,
     read_stdin: impl FnOnce() -> Option<String>,
-    hooks: Option<&dyn HookEvents>,
+    contracts: AgentContracts,
     out: &mut dyn Write,
 ) -> Result<(), String> {
     if !should_send(event, target.tab_id) {
@@ -162,6 +176,11 @@ fn notify_target(
     // La stdin si legge solo dopo la decisione: un evento ignorato non deve
     // restare appeso su una pipe che nessuno chiude.
     let raw = read_stdin();
+    if event == EVENT_CHAT {
+        send_chat_frame(agent, target, raw.as_deref(), contracts.chat);
+        return Ok(());
+    }
+    let hooks = contracts.hooks;
     let details = match (hook_kind(event), raw.as_deref(), hooks) {
         (Some(kind), Some(raw), Some(hooks)) => hooks.normalize(kind, raw),
         _ => HookEvent::default(),
@@ -169,6 +188,20 @@ fn notify_target(
     let mut payload = build_payload(event, agent, target.tab_id, details);
     payload.token = target.token.map(str::to_string);
     notify_via(target.port, &payload, hooks, REPLY_TIMEOUT, out)
+}
+
+/// Spedisce il frame della chat ricavato dallo stdin dell'hook. A best effort:
+/// niente contratto, niente stdin, niente frame o app non raggiungibile non sono
+/// errori, perche' un'uscita diversa da zero mostrerebbe "hook failed" nel TUI a
+/// ogni tool, e un frame perso non ferma la chat.
+fn send_chat_frame(agent: &str, target: &NotifyTarget, raw: Option<&str>, chat: Option<&dyn ChatBridge>) {
+    let Some(frame) = chat.zip(raw).and_then(|(chat, raw)| chat.hook_frame(raw)) else {
+        return;
+    };
+    let mut payload = build_payload(EVENT_CHAT, agent, target.tab_id, HookEvent::default());
+    payload.token = target.token.map(str::to_string);
+    payload.chat = Some(frame);
+    let _ = send_to(target.port, &payload);
 }
 
 /// Decide se `--notify` deve spedire l'evento. Gli eventi sconosciuti vanno
@@ -213,6 +246,7 @@ pub(super) fn build_payload(event: &str, agent: &str, tab_id: Option<&str>, deta
         reason: details.end_reason,
         transcript_path: details.transcript_path,
         tool_name: details.tool_name,
+        chat: None,
     }
 }
 

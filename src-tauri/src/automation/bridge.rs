@@ -2,7 +2,7 @@
 //! dell'utente, uscita dall'app, caricamento delle board all'avvio e viste
 //! correnti delle board (la base degli eventi dell'Agents HUB all'accensione),
 //! creazione dei task di pianificazione, decisione delle proposte e risposta alle
-//! domande dei worker per l'HUB.
+//! domande dei worker per l'HUB, timer condiviso.
 
 use super::*;
 
@@ -46,9 +46,21 @@ impl crate::ipc::IpcHandler for IpcBridge {
         handle_rpc(&self.0, req)
     }
 
+    /// La chat vede ogni evento ammesso (frame e path del transcript); i frame
+    /// della chat non arrivano mai all'automazione.
     fn hook_event(&self, payload: &NotifyPayload) -> Option<String> {
+        crate::chat::on_hook(&self.0, payload);
+        if payload.event == crate::ipc::EVENT_CHAT {
+            return None;
+        }
         on_hook_event(&self.0, payload)
     }
+}
+
+/// Esegue `job` dopo `delay` sul timer dell'automazione, su un thread del pool
+/// bloccante (vedi `host::defer`).
+pub fn defer(delay: Duration, job: Box<dyn FnOnce() + Send>) {
+    host::defer(delay, job);
 }
 
 /// L'utente ha premuto Invio nel terminale del tab (chiamato da `pty_write`).

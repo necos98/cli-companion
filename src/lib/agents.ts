@@ -38,6 +38,11 @@ export interface AgentTabState {
   /** Percorso del transcript della sessione (come lo vede l'agente); non si salva. */
   transcriptPath?: string;
   /**
+   * Genere dell'attesa (`notification_type`) dell'ultimo `needs-input`: c'e'
+   * solo mentre la fase e' `needs-input`.
+   */
+  waitKind?: string;
+  /**
    * `true` dopo `session-end`: l'agente e' uscito, il tab torna ad avere
    * l'euristica busy/idle ma conserva `agentSessionId` per la ripresa.
    */
@@ -46,7 +51,7 @@ export interface AgentTabState {
 
 /** Campi dell'evento `agent-event` usati dalla macchina a stati. */
 export type AgentEventLike = Pick<NotifyPayload, "event"> &
-  Partial<Pick<NotifyPayload, "agent" | "agent_session_id" | "transcript_path">>;
+  Partial<Pick<NotifyPayload, "agent" | "agent_session_id" | "transcript_path" | "notification_type">>;
 
 /**
  * Applica un evento degli hook allo stato del tab. `session-start` marca il
@@ -58,7 +63,7 @@ export type AgentEventLike = Pick<NotifyPayload, "event"> &
 export function applyAgentEvent(prev: AgentTabState | undefined, ev: AgentEventLike): AgentTabState | undefined {
   if (ev.event === "session-end") {
     if (!prev) return prev;
-    return { ...prev, phase: "idle", ended: true };
+    return { ...leavePhase(prev, "idle"), ended: true };
   }
   const phase: AgentPhase | null =
     ev.event === "session-start"
@@ -76,7 +81,15 @@ export function applyAgentEvent(prev: AgentTabState | undefined, ev: AgentEventL
   if (sid) next.agentSessionId = sid;
   if (agentId) next.agentId = agentId;
   if (transcript) next.transcriptPath = transcript;
+  const waitKind = ev.notification_type?.trim();
+  if (phase === "needs-input" && waitKind) next.waitKind = waitKind;
   return next;
+}
+
+/** Nuova fase senza il genere d'attesa, che vale solo per `needs-input`. */
+function leavePhase(prev: AgentTabState, phase: AgentPhase): AgentTabState {
+  const { waitKind: _waitKind, ...rest } = prev;
+  return { ...rest, phase };
 }
 
 /**
@@ -86,10 +99,8 @@ export function applyAgentEvent(prev: AgentTabState | undefined, ev: AgentEventL
  */
 export function applyUserInput(prev: AgentTabState | undefined, enter: boolean): AgentTabState | undefined {
   if (!prev || prev.ended) return prev;
-  if (enter) return prev.phase === "running" ? prev : { ...prev, phase: "running" };
-  if (prev.phase === "finished" || prev.phase === "needs-input") {
-    return { ...prev, phase: "idle" };
-  }
+  if (enter) return prev.phase === "running" ? prev : leavePhase(prev, "running");
+  if (prev.phase === "finished" || prev.phase === "needs-input") return leavePhase(prev, "idle");
   return prev;
 }
 

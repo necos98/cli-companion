@@ -193,7 +193,7 @@ fn validate_transcript_path(p: &str) -> Result<(), String> {
 
 /// Path del transcript leggibile dall'host: invariato su Windows, UNC (o
 /// `C:\` per `/mnt/c`) per una distro WSL.
-fn resolve_transcript_path(env: &Target, p: &str) -> Result<PathBuf, String> {
+pub(super) fn resolve_transcript_path(env: &Target, p: &str) -> Result<PathBuf, String> {
     validate_transcript_path(p)?;
     let p = p.trim();
     match env {

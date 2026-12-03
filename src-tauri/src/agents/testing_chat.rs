@@ -3,6 +3,7 @@
 
 use crate::agents::contracts::{ChatBridge, ChatContext, ChatSession, ChatSink};
 use crate::chat::{ChatCommand, ChatEvent, ChatFeatures, ChatItem};
+use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -14,6 +15,10 @@ pub struct FakeChat {
     sink: Mutex<Option<ChatSink>>,
     /// Comandi ricevuti dalle sessioni, in ordine.
     pub commands: Mutex<Vec<ChatCommand>>,
+    /// Frame degli hook ricevuti da `on_frame`, in ordine.
+    pub frames: Mutex<Vec<Value>>,
+    /// Il `transcript_path` del contesto dell'ultima apertura.
+    pub opened_transcript: Mutex<Option<String>>,
     /// Elementi restituiti da `snapshot()`.
     pub items: Mutex<Vec<ChatItem>>,
     /// Funzioni dichiarate da `features()`.
@@ -33,6 +38,8 @@ impl Default for FakeChat {
         Self {
             sink: Mutex::default(),
             commands: Mutex::default(),
+            frames: Mutex::default(),
+            opened_transcript: Mutex::default(),
             items: Mutex::default(),
             features: Mutex::new(ChatFeatures { permission_reply: true, interrupt: true }),
             send_error: Mutex::default(),
@@ -56,6 +63,14 @@ impl FakeChat {
 
     pub fn received(&self) -> Vec<ChatCommand> {
         lock(&self.commands).clone()
+    }
+
+    pub fn received_frames(&self) -> Vec<Value> {
+        lock(&self.frames).clone()
+    }
+
+    pub fn opened_transcript(&self) -> Option<String> {
+        lock(&self.opened_transcript).clone()
     }
 
     pub fn open_count(&self) -> usize {
@@ -85,6 +100,10 @@ impl ChatSession for FakeSession {
         Ok(())
     }
 
+    fn on_frame(&self, frame: &Value) {
+        lock(&self.0.frames).push(frame.clone());
+    }
+
     fn close(&self) {
         self.0.closes.fetch_add(1, Ordering::SeqCst);
     }
@@ -95,7 +114,13 @@ impl ChatBridge for super::testing::FakeIntegration {
         *lock(&self.chat.features)
     }
 
-    fn open(&self, _: ChatContext, sink: ChatSink) -> Result<Box<dyn ChatSession>, String> {
+    /// Il frame e' il JSON dello stdin, se e' un JSON.
+    fn hook_frame(&self, raw: &str) -> Option<Value> {
+        serde_json::from_str(raw).ok()
+    }
+
+    fn open(&self, ctx: ChatContext, sink: ChatSink) -> Result<Box<dyn ChatSession>, String> {
+        *lock(&self.chat.opened_transcript) = ctx.transcript_path;
         *lock(&self.chat.sink) = Some(sink);
         self.chat.opens.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(FakeSession(Arc::clone(&self.chat))))

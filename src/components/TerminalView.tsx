@@ -92,6 +92,8 @@ interface Props {
   branch?: BranchLabel | null;
   /** Agente del tab se ha la vista Chat (mostra il selettore Terminale | Chat); null = solo terminale. */
   chatAgentId?: string | null;
+  /** L'agente aspetta una risposta nel terminale: il composer della chat e' in sola lettura. */
+  awaitingAnswer?: boolean;
   /** Vista mostrata (gia' ridotta a "terminal" se la chat non e' disponibile). */
   paneView?: PaneView;
   onPaneViewChange?: (tabId: string, view: PaneView) => void;
@@ -134,6 +136,7 @@ function TerminalView({
   botImage,
   branch,
   chatAgentId = null,
+  awaitingAnswer = false,
   paneView = "terminal",
   onPaneViewChange,
 }: Props) {
@@ -577,7 +580,13 @@ function TerminalView({
           </div>
           {chatShown && (
             <div className="absolute inset-0 bg-base">
-              <ChatView tabId={tabId} agentId={chatAgentId} focused={focused} active={active} />
+              <ChatView
+                tabId={tabId}
+                agentId={chatAgentId}
+                focused={focused}
+                active={active}
+                awaitingAnswer={awaitingAnswer}
+              />
             </div>
           )}
         </div>

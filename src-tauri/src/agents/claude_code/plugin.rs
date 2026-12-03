@@ -21,6 +21,22 @@ use crate::agents::presets::{Preset, PRESETS};
 /// Notification che richiedono una risposta dell'utente.
 pub(super) const NEEDS_INPUT_MATCHER: &str = "permission_prompt|idle_prompt|elicitation_dialog";
 const HOOK_TIMEOUT_SECS: u32 = 10;
+/// Evento (primo argomento di `--notify`) degli hook che alimentano la chat.
+const CHAT_EVENT: &str = "chat";
+/// Hook che alimentano la chat. `MessageDisplay` scatta a ogni gruppo di righe
+/// della risposta: e' asincrono, non deve mai rallentare il rendering del TUI.
+const CHAT_HOOKS: [&str; 9] = [
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "Stop",
+    "StopFailure",
+    "TaskCreated",
+    "TaskCompleted",
+    "MessageDisplay",
+];
+const ASYNC_CHAT_HOOK: &str = "MessageDisplay";
 /// Chiave del server MCP nel plugin.
 const MCP_SERVER: &str = "cli-companion";
 
@@ -45,6 +61,21 @@ fn marketplace_json() -> String {
     serde_json::to_string_pretty(&v).unwrap_or_default()
 }
 
+/// Aggiunge a `events` gli hook della chat: quelli di un evento che ha gia' un
+/// hook (`Stop`) vanno nel suo gruppo, dopo il suo.
+fn add_chat_hooks(events: &mut serde_json::Map<String, serde_json::Value>, hook: &dyn Fn(&str) -> serde_json::Value) {
+    for event in CHAT_HOOKS {
+        let mut chat_hook = hook(CHAT_EVENT);
+        if event == ASYNC_CHAT_HOOK {
+            chat_hook["async"] = serde_json::Value::Bool(true);
+        }
+        let group = events.entry(event).or_insert_with(|| serde_json::json!([{ "hooks": [] }]));
+        if let Some(hooks) = group[0]["hooks"].as_array_mut() {
+            hooks.push(chat_hook);
+        }
+    }
+}
+
 /// Hook in forma exec (`command` + `args`, nessuna shell): il comando e'
 /// l'exe di cli-companion e non servono quoting ne' escape dei path.
 fn hooks_json(exe: &str) -> String {
@@ -56,20 +87,21 @@ fn hooks_json(exe: &str) -> String {
             "timeout": HOOK_TIMEOUT_SECS,
         })
     };
-    let v = serde_json::json!({
-        "hooks": {
-            "SessionStart": [ { "hooks": [ hook("session-start") ] } ],
-            "Stop": [ { "hooks": [ hook("finished") ] } ],
-            "SessionEnd": [ { "hooks": [ hook("session-end") ] } ],
-            "Notification": [
-                { "matcher": NEEDS_INPUT_MATCHER, "hooks": [ hook("needs-input") ] }
-            ],
-            // Nessun output e exit 0: non decide, il dialogo di permesso
-            // compare come al solito. Porta tool e comando al needs_input.
-            "PermissionRequest": [ { "hooks": [ hook("permission-request") ] } ],
-        }
+    let mut events = serde_json::json!({
+        "SessionStart": [ { "hooks": [ hook("session-start") ] } ],
+        "Stop": [ { "hooks": [ hook("finished") ] } ],
+        "SessionEnd": [ { "hooks": [ hook("session-end") ] } ],
+        "Notification": [
+            { "matcher": NEEDS_INPUT_MATCHER, "hooks": [ hook("needs-input") ] }
+        ],
+        // Nessun output e exit 0: non decide, il dialogo di permesso
+        // compare come al solito. Porta tool e comando al needs_input.
+        "PermissionRequest": [ { "hooks": [ hook("permission-request") ] } ],
     });
-    serde_json::to_string_pretty(&v).unwrap_or_default()
+    if let Some(events) = events.as_object_mut() {
+        add_chat_hooks(events, &hook);
+    }
+    serde_json::to_string_pretty(&serde_json::json!({ "hooks": events })).unwrap_or_default()
 }
 
 /// Server MCP del plugin (`.mcp.json` alla radice del plugin): stesso exe
@@ -178,6 +210,38 @@ mod tests {
             assert_eq!(hook["args"], serde_json::json!(["--notify", event, "claude-code"]));
             assert_eq!(hook["timeout"], 10);
         }
+    }
+
+    #[test]
+    fn chat_hooks_feed_the_chat_and_only_message_display_is_async() {
+        let f = files("C:/a/cli-companion.exe");
+        let h = &f["plugins/cli-companion-notify/hooks/hooks.json"]["hooks"];
+        let chat_events = [
+            "UserPromptSubmit",
+            "PreToolUse",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "Stop",
+            "StopFailure",
+            "TaskCreated",
+            "TaskCompleted",
+            "MessageDisplay",
+        ];
+        for name in chat_events {
+            let groups = h[name].as_array().unwrap();
+            assert_eq!(groups.len(), 1, "{name}");
+            assert!(groups[0].get("matcher").is_none(), "{name}");
+            let hooks = groups[0]["hooks"].as_array().unwrap();
+            let chat = hooks.last().unwrap();
+            assert_eq!(chat["command"], "C:/a/cli-companion.exe", "{name}");
+            assert_eq!(chat["args"], serde_json::json!(["--notify", "chat", "claude-code"]), "{name}");
+            assert_eq!(chat["timeout"], 10, "{name}");
+            assert_eq!(chat.get("async").is_some(), name == "MessageDisplay", "{name}");
+            // Solo `Stop` ha anche un hook di notifica, e resta il primo.
+            assert_eq!(hooks.len(), if name == "Stop" { 2 } else { 1 }, "{name}");
+        }
+        assert_eq!(h["MessageDisplay"][0]["hooks"][0]["async"], true);
+        assert_eq!(h["Stop"][0]["hooks"][0]["args"], serde_json::json!(["--notify", "finished", "claude-code"]));
     }
 
     #[test]

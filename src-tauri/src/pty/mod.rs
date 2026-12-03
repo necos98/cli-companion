@@ -6,6 +6,7 @@
 mod env;
 mod exit;
 mod io;
+pub(crate) mod keys;
 mod registry;
 mod spawn;
 mod staged_env;

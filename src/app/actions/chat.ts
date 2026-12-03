@@ -1,5 +1,6 @@
 import { report } from "../../lib/errors";
 import { api } from "../../lib/tauri";
+import { runtimeStore } from "../../stores/tabRuntime";
 import { paneViewStore } from "../../stores/paneView";
 import type { PaneView } from "../../stores/paneView";
 import type { PermissionDecision } from "../../lib/tauri";
@@ -11,6 +12,8 @@ import type { PermissionDecision } from "../../lib/tauri";
 export async function sendChatMessage(tabId: string, text: string): Promise<boolean> {
   try {
     await api.chatSend(tabId, text);
+    // Come l'Invio nel terminale: l'agente ora lavora.
+    runtimeStore.userInput(tabId, true);
     return true;
   } catch (e) {
     report("invio del messaggio", e, { notify: true });

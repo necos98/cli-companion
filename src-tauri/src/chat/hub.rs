@@ -3,10 +3,11 @@
 //! quale agente c'e' dietro: i comandi gli passano il contratto e la chiusura
 //! che inoltra gli eventi, cosi' si prova con un agente finto.
 
-use super::limits::MAX_SEND_BYTES;
+use super::limits::{MAX_SEND_BYTES, MAX_TRANSCRIPT_HINTS, MAX_TRANSCRIPT_PATH_BYTES};
 use super::model::{ChatCommand, ChatEvent, ChatFeatures, PermissionDecision};
 use super::state::ChatState;
 use crate::agents::{ChatBridge, ChatContext, ChatSession, ChatSink};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -74,10 +75,17 @@ impl ChatTab {
     }
 }
 
-/// Le chat aperte, per id del tab.
+/// Il transcript che un hook ha indicato per un tab, con l'agente che l'ha detto.
+struct TranscriptHint {
+    agent_id: String,
+    path: String,
+}
+
+/// Le chat aperte e i transcript noti, per id del tab.
 #[derive(Default)]
 pub struct ChatHub {
     tabs: Mutex<HashMap<String, Arc<ChatTab>>>,
+    hints: Mutex<HashMap<String, TranscriptHint>>,
 }
 
 impl ChatHub {
@@ -153,6 +161,42 @@ impl ChatHub {
         let tab = lock(&self.tabs).remove(tab_id);
         if let Some(tab) = tab {
             tab.shut_down();
+        }
+    }
+
+    /// Il terminale del tab e' finito: chiude la chat e dimentica il transcript.
+    pub fn forget_tab(&self, tab_id: &str) {
+        self.close(tab_id);
+        lock(&self.hints).remove(tab_id);
+    }
+
+    /// Ricorda l'ultimo transcript indicato da un hook del tab (sostituisce il
+    /// precedente). Non lo valida: lo fa l'adattatore quando lo legge. Un path
+    /// vuoto o enorme si ignora.
+    pub fn remember_transcript(&self, tab_id: &str, agent_id: &str, path: &str) {
+        if path.is_empty() || path.len() > MAX_TRANSCRIPT_PATH_BYTES {
+            return;
+        }
+        let mut hints = lock(&self.hints);
+        if hints.len() >= MAX_TRANSCRIPT_HINTS && !hints.contains_key(tab_id) {
+            hints.clear();
+        }
+        hints.insert(tab_id.to_string(), TranscriptHint { agent_id: agent_id.to_string(), path: path.to_string() });
+    }
+
+    /// Il transcript ricordato per il tab, se l'ha indicato lo stesso agente.
+    pub fn transcript_hint(&self, tab_id: &str, agent_id: &str) -> Option<String> {
+        let hints = lock(&self.hints);
+        hints.get(tab_id).filter(|hint| hint.agent_id == agent_id).map(|hint| hint.path.clone())
+    }
+
+    /// Consegna un frame di un hook alla chat aperta del tab, se e' dello stesso
+    /// agente e la sorgente non ha chiuso; altrimenti lo scarta. Chiama la
+    /// sessione senza lock dell'hub.
+    pub fn frame(&self, tab_id: &str, agent_id: &str, frame: &Value) {
+        let Some(tab) = self.tab(tab_id) else { return };
+        if tab.agent_id == agent_id && !lock(&tab.live.state).is_closed() {
+            tab.session.on_frame(frame);
         }
     }
 

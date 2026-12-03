@@ -2,7 +2,9 @@
 //! prima che vadano all'handler e al frontend. Logica PURA: niente `AppHandle`,
 //! niente globali, il tempo entra come argomento.
 
-use super::wire::{is_valid_tab_id, NotifyPayload, EVENT_FINISHED, EVENT_NEEDS_INPUT, EVENT_PERMISSION_REQUEST};
+use super::wire::{
+    is_valid_tab_id, NotifyPayload, EVENT_CHAT, EVENT_FINISHED, EVENT_NEEDS_INPUT, EVENT_PERMISSION_REQUEST,
+};
 use crate::agents::WaitKind;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -76,9 +78,10 @@ fn is_paused_stop(payload: &NotifyPayload, blocked: bool) -> bool {
     payload.event == EVENT_FINISHED && (blocked || payload.background_work.unwrap_or(0) > 0)
 }
 
-/// L'evento ammesso va emesso verso il frontend?
+/// L'evento ammesso va emesso verso il frontend? I frame della chat no: sono
+/// per la sessione chat del tab e hanno un loro canale.
 pub(super) fn forwards_to_frontend(payload: &NotifyPayload, blocked: bool) -> bool {
-    !is_paused_stop(payload, blocked)
+    payload.event != EVENT_CHAT && !is_paused_stop(payload, blocked)
 }
 
 #[cfg(test)]
@@ -120,6 +123,7 @@ mod tests {
             reason: None,
             transcript_path: None,
             tool_name: None,
+            chat: None,
         }
     }
 
@@ -283,5 +287,17 @@ mod tests {
         let mut n = payload("needs-input", Some("t"), None);
         n.background_work = Some(2);
         assert!(forwards_to_frontend(&n, true));
+    }
+
+    #[test]
+    fn chat_frames_are_admitted_like_any_event_but_never_forwarded() {
+        let mut gate = NotifyGate::default();
+        let mut frame = from_tab(EVENT_CHAT, "t1");
+        frame.chat = Some(serde_json::json!({"k": 1}));
+        let admitted = gate.admit(frame.clone(), authentic, Instant::now()).unwrap();
+        assert_eq!((admitted.token.clone(), admitted.chat.clone()), (None, frame.chat.clone()));
+        assert!(!forwards_to_frontend(&admitted, false));
+        frame.token = Some("wrong".into());
+        assert_eq!(gate.admit(frame, authentic, Instant::now()), None);
     }
 }

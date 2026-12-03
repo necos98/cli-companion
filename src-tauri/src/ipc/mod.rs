@@ -9,7 +9,10 @@
 //! stdin, l'id del tab nella variabile `CLI_COMPANION_SESSION`, il segreto di quel
 //! tab in `CLI_COMPANION_TOKEN` e la porta dell'app in `CLI_COMPANION_PORT`).
 //! La modalita' --notify spedisce una riga JSON su TCP 127.0.0.1 all'istanza
-//! GUI, che emette l'evento Tauri `agent-event` verso il frontend.
+//! GUI, che emette l'evento Tauri `agent-event` verso il frontend. L'evento
+//! `chat` e' a parte: porta un frame compatto (`ChatBridge::hook_frame`) che
+//! va solo alla chat del tab, mai al frontend ne' all'automazione, e la sua
+//! consegna e' a best effort (un errore non fa uscire l'hook con un errore).
 //!
 //! Il listener risponde a ogni notifica con una riga JSON (`{}` oppure
 //! `{"block":"<motivo>"}`), scritta dopo che il core ha elaborato l'hook. Solo
@@ -43,4 +46,5 @@ mod wire;
 
 pub use client::{app_port, rpc_call, run_notify};
 pub use server::*;
+pub(crate) use wire::EVENT_CHAT;
 pub use wire::{is_valid_tab_id, NotifyPayload, RpcRequest, RpcResponse, PORT_ENV, SESSION_ENV, TOKEN_ENV};

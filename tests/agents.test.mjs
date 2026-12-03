@@ -53,6 +53,17 @@ describe("agenti: macchina a stati del tab", () => {
     assert.deepEqual(s, { phase: "needs-input", agentSessionId: "xyz" });
   });
 
+  it("waitKind: impostato da needs-input e tolto da ogni altra fase o dall'input", () => {
+    let s = applyAgentEvent(undefined, { event: "needs-input", notification_type: "permission" });
+    assert.deepEqual(s, { phase: "needs-input", waitKind: "permission" });
+    assert.deepEqual(applyUserInput(s, false), { phase: "idle" });
+    assert.deepEqual(applyUserInput(s, true), { phase: "running" });
+    assert.deepEqual(applyAgentEvent(s, { event: "finished" }), { phase: "finished" });
+    assert.deepEqual(applyAgentEvent(s, { event: "session-end" }), { phase: "idle", ended: true });
+    s = applyAgentEvent(s, { event: "needs-input", notification_type: null });
+    assert.deepEqual(s, { phase: "needs-input" });
+  });
+
   it("transcript_path: aggiornato se presente, conservato altrimenti (anche dopo session-end)", () => {
     let s = applyAgentEvent(undefined, { event: "session-start", transcript_path: "/a.jsonl" });
     assert.equal(s.transcriptPath, "/a.jsonl");

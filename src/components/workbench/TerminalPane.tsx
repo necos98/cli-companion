@@ -16,7 +16,7 @@ import { choosePaneView } from "../../app/actions/chat";
 import { closeTab, handleExit, handleInput, handleStatus, handleTitle } from "../../app/actions/tabs";
 import { registerFlush } from "../../app/lifecycle";
 import { resolveInputOverride, tabAgentId, tabStatus } from "../../lib/agents";
-import { chatAvailable } from "../../lib/chat";
+import { awaitsTerminalAnswer, chatAvailable } from "../../lib/chat";
 import { automationTooltip, isIntakeLaunch } from "../../lib/automation";
 import { GLOBAL_ID } from "../../lib/layout";
 import { usageText, usageTooltip } from "../../lib/usage";
@@ -82,6 +82,7 @@ function TerminalPane({ tabId }: Props) {
   const imagePasteSeq = workspace ? resolveInputOverride(profiles, agentId, workspace.kind, "image-paste") : null;
   // Senza la capability (o senza agente riconosciuto) la vista e' sempre il terminale.
   const chatAgentId = chatAvailable(profiles, agentId) ? agentId : null;
+  const awaitingAnswer = awaitsTerminalAnswer(agent);
 
   return (
     <TerminalView
@@ -103,6 +104,7 @@ function TerminalPane({ tabId }: Props) {
       usage={usage}
       branch={branch}
       chatAgentId={chatAgentId}
+      awaitingAnswer={awaitingAnswer}
       paneView={chatAgentId === null ? "terminal" : storedView}
       onPaneViewChange={choosePaneView}
       automation={automationInfo}

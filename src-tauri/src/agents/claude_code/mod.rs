@@ -4,6 +4,7 @@
 //! Layout generato in `<app_data>/agent-plugins/claude-code/<env>/`: vedi `plugin.rs`.
 
 mod automation;
+mod chat;
 mod config_dir;
 mod effort;
 mod exploration;
@@ -86,7 +87,7 @@ impl AgentIntegration for ClaudeCode {
             interactive_launch: Some(self),
             proxy_routing: Some(self),
             exploration_delegation: Some(self),
-            chat_bridge: None,
+            chat_bridge: Some(self),
         }
     }
 }

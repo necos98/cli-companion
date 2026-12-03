@@ -5,13 +5,22 @@
 mod commands;
 mod hub;
 mod limits;
-#[cfg_attr(not(test), expect(dead_code, reason = "nessun adattatore costruisce ancora questi tipi"))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "varianti per permessi, domande e automazioni: nessun adattatore le costruisce ancora")
+)]
 mod model;
 mod normalize;
 mod state;
+mod terminal;
 #[cfg(test)]
 mod tests;
 
 pub use commands::*;
 pub use hub::ChatHub;
-pub use model::{ChatCommand, ChatEvent, ChatFeatures, ChatItem};
+pub use limits::{MAX_ID_BYTES, MAX_ITEMS, MAX_TODO_ITEMS};
+pub use model::{
+    ChatCommand, ChatEvent, ChatFeatures, ChatItem, ChatOrigin, FileDiff, NoticeLevel, TodoEntry, TodoStatus,
+    ToolStatus, TurnOutcome,
+};
+pub use normalize::cut;

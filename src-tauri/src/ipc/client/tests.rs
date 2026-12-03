@@ -1,5 +1,6 @@
 use super::*;
-use crate::agents::{HookEventKind, WaitKind};
+use crate::agents::testing::FakeIntegration;
+use crate::agents::{ChatBridge, HookEventKind, WaitKind};
 use crate::ipc::wire::{parse_line, read_wire, Wire};
 use std::net::TcpListener;
 use std::sync::Mutex;
@@ -43,6 +44,14 @@ impl HookEvents for FakeHooks {
     fn stop_block_output(&self, reason: &str) -> String {
         format!("STOP[{reason}]")
     }
+}
+
+fn with_hooks(hooks: &FakeHooks) -> AgentContracts<'_> {
+    AgentContracts { hooks: Some(hooks), chat: None }
+}
+
+fn with_chat(chat: &dyn ChatBridge) -> AgentContracts<'_> {
+    AgentContracts { hooks: None, chat: Some(chat) }
 }
 
 fn sample(event: &str) -> NotifyPayload {
@@ -136,7 +145,7 @@ fn ignored_events_neither_read_stdin_nor_connect() {
     for (event, tab_id) in [("stop", Some("tab-1")), ("session-end", None), ("finished", Some("a b"))] {
         let target = NotifyTarget { tab_id, token: Some("tok"), port };
         let mut out = Vec::new();
-        assert!(notify_target(event, "fake", &target, no_stdin, Some(&hooks), &mut out).is_ok(), "{event}");
+        assert!(notify_target(event, "fake", &target, no_stdin, with_hooks(&hooks), &mut out).is_ok(), "{event}");
         assert!(out.is_empty(), "{event}");
     }
     let err = listener.accept().map(|_| ()).unwrap_err();
@@ -150,7 +159,7 @@ fn a_sent_event_carries_the_given_tab_token_and_normalized_details() {
     let hooks = FakeHooks::default();
     let target = NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port };
     let stdin = || Some("id=s1;why=other;path=/t/s.jsonl".to_string());
-    notify_target("session-end", "fake", &target, stdin, Some(&hooks), &mut Vec::new()).unwrap();
+    notify_target("session-end", "fake", &target, stdin, with_hooks(&hooks), &mut Vec::new()).unwrap();
     listener.set_nonblocking(false).unwrap();
     let (mut s, _) = listener.accept().unwrap();
     let Wire::Notify(p) = read_wire(&mut s).unwrap() else {
@@ -171,7 +180,7 @@ fn without_a_contract_the_event_goes_out_bare() {
     let (listener, port) = sentinel();
     let target = NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port };
     let stdin = || Some("id=s1;why=other;msg=ciao".to_string());
-    notify_target("session-end", "unknown", &target, stdin, None, &mut Vec::new()).unwrap();
+    notify_target("session-end", "unknown", &target, stdin, AgentContracts::default(), &mut Vec::new()).unwrap();
     listener.set_nonblocking(false).unwrap();
     let (mut s, _) = listener.accept().unwrap();
     let Wire::Notify(p) = read_wire(&mut s).unwrap() else {
@@ -191,7 +200,7 @@ fn the_test_event_and_a_missing_stdin_carry_no_details() {
     // `test` non e' un evento di un agente: il contratto non viene interrogato.
     let (listener, port) = sentinel();
     let target = NotifyTarget { tab_id: None, token: Some("tok"), port };
-    notify_target("test", "self-test", &target, || Some("id=x".into()), Some(&hooks), &mut Vec::new()).unwrap();
+    notify_target("test", "self-test", &target, || Some("id=x".into()), with_hooks(&hooks), &mut Vec::new()).unwrap();
     listener.set_nonblocking(false).unwrap();
     let (mut s, _) = listener.accept().unwrap();
     let Wire::Notify(p) = read_wire(&mut s).unwrap() else {
@@ -201,7 +210,7 @@ fn the_test_event_and_a_missing_stdin_carry_no_details() {
     // Stdin assente (terminale): nessuna chiamata al contratto.
     let (listener, port) = sentinel();
     let target = NotifyTarget { tab_id: Some("t"), token: None, port };
-    notify_target("session-start", "fake", &target, || None, Some(&hooks), &mut Vec::new()).unwrap();
+    notify_target("session-start", "fake", &target, || None, with_hooks(&hooks), &mut Vec::new()).unwrap();
     listener.set_nonblocking(false).unwrap();
     let (mut s, _) = listener.accept().unwrap();
     let Wire::Notify(p) = read_wire(&mut s).unwrap() else {
@@ -314,7 +323,7 @@ fn notify_target_prints_the_block_of_a_finished_event_end_to_end() {
     let hooks = FakeHooks::default();
     let target = NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port };
     let mut out = Vec::new();
-    notify_target("finished", "fake", &target, || Some("cont=0".into()), Some(&hooks), &mut out).unwrap();
+    notify_target("finished", "fake", &target, || Some("cont=0".into()), with_hooks(&hooks), &mut out).unwrap();
     h.join().unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "STOP[go on]\n");
     assert_eq!(hooks.kinds(), vec![HookEventKind::Finished]);
@@ -377,4 +386,70 @@ fn rpc_call_reports_a_connection_closed_without_an_answer() {
     let e = rpc_call(port, "{}", Duration::from_secs(2)).unwrap_err();
     server.join().unwrap();
     assert!(e.contains("closed") || e.contains("failed"), "{e}");
+}
+
+#[test]
+fn a_chat_frame_is_sent_with_the_tab_and_the_token_and_nothing_is_printed() {
+    let (listener, port) = sentinel();
+    let fake = FakeIntegration::full("fake");
+    let target = NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port };
+    let mut out = Vec::new();
+    notify_target("chat", "fake", &target, || Some(r#"{"kind":"tool","n":1}"#.into()), with_chat(&fake), &mut out)
+        .unwrap();
+    listener.set_nonblocking(false).unwrap();
+    let (mut s, _) = listener.accept().unwrap();
+    let Wire::Notify(p) = read_wire(&mut s).unwrap() else {
+        panic!("attesa una notifica");
+    };
+    let expected = NotifyPayload {
+        token: Some("tok".into()),
+        chat: Some(serde_json::json!({"kind": "tool", "n": 1})),
+        ..build_payload("chat", "fake", Some("tab-1"), HookEvent::default())
+    };
+    assert_eq!(p, expected);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn nothing_is_sent_when_there_is_no_chat_frame() {
+    let (listener, port) = sentinel();
+    let fake = FakeIntegration::full("fake");
+    let target = NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port };
+    let cases: [(Option<&str>, AgentContracts); 3] = [
+        (Some("non json"), with_chat(&fake)),
+        (None, with_chat(&fake)),
+        (Some(r#"{"kind":"tool"}"#), AgentContracts::default()),
+    ];
+    for (stdin, contracts) in cases {
+        let stdin = stdin.map(str::to_string);
+        assert!(notify_target("chat", "fake", &target, || stdin, contracts, &mut Vec::new()).is_ok());
+    }
+    let err = listener.accept().map(|_| ()).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock, "nessuna connessione tentata");
+}
+
+#[test]
+fn a_chat_frame_for_an_app_that_is_not_listening_is_not_an_error() {
+    let fake = FakeIntegration::full("fake");
+    let target = NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port: 1 };
+    let stdin = || Some(r#"{"kind":"tool"}"#.to_string());
+    assert_eq!(notify_target("chat", "fake", &target, stdin, with_chat(&fake), &mut Vec::new()), Ok(()));
+}
+
+#[test]
+fn a_chat_event_outside_a_cli_companion_tab_is_ignored_without_reading_stdin() {
+    let (listener, port) = sentinel();
+    let fake = FakeIntegration::full("fake");
+    let no_stdin = || -> Option<String> { panic!("stdin read for an ignored event") };
+    for tab_id in [None, Some(""), Some("a b")] {
+        let target = NotifyTarget { tab_id, token: Some("tok"), port };
+        assert!(notify_target("chat", "fake", &target, no_stdin, with_chat(&fake), &mut Vec::new()).is_ok());
+    }
+    let err = listener.accept().map(|_| ()).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock, "nessuna connessione tentata");
+}
+
+#[test]
+fn an_unknown_agent_has_no_chat_bridge() {
+    assert!(chat_bridge_of("nope").is_none());
 }

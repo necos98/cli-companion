@@ -3,7 +3,9 @@
 
 use super::hub::{ChatHub, ChatOutput};
 use super::model::{ChatEvent, ChatFeatures, PermissionDecision};
+use super::terminal::TabTerminal;
 use crate::agents::{registry, ChatContext};
+use crate::ipc::NotifyPayload;
 use crate::workspaces::WorkspaceStore;
 use std::sync::Arc;
 use tauri::ipc::Channel;
@@ -35,8 +37,14 @@ fn open(app: &AppHandle, tab_id: &str, agent_id: &str, on_event: Channel<ChatEve
         .ok_or_else(|| format!("L'agente {} non supporta la vista Chat", integration.display_name()))?;
     let workspace_id = crate::pty::workspace_of_tab(app, tab_id).ok_or("Il terminale di questo tab non e' attivo")?;
     let target = app.state::<WorkspaceStore>().find(&workspace_id).ok_or("workspace non trovato")?.target()?;
-    let ctx = ChatContext { tab_id: tab_id.to_string(), target };
-    app.state::<ChatHub>().open(bridge, agent_id, ctx, channel_output(on_event))
+    let hub = app.state::<ChatHub>();
+    let ctx = ChatContext {
+        tab_id: tab_id.to_string(),
+        target,
+        transcript_path: hub.transcript_hint(tab_id, agent_id),
+        terminal: Arc::new(TabTerminal { app: app.clone(), tab_id: tab_id.to_string() }),
+    };
+    hub.open(bridge, agent_id, ctx, channel_output(on_event))
 }
 
 /// Apre (o riaggancia) la chat di un tab. Il primo evento sul canale e' uno `Snapshot`.
@@ -88,9 +96,22 @@ pub async fn chat_close(app: AppHandle, tab_id: String) -> Result<(), String> {
     .await
 }
 
-/// Chiude la chat di un tab dal backend (fine del terminale).
+/// Il terminale di un tab e' finito: chiude la sua chat e dimentica cio' che si sapeva del tab.
 pub fn close_tab(app: &AppHandle, tab_id: &str) {
-    app.state::<ChatHub>().close(tab_id);
+    app.state::<ChatHub>().forget_tab(tab_id);
+}
+
+/// Un hook ammesso di un tab: ne ricorda il transcript e, se e' un frame della
+/// chat, lo consegna alla sessione aperta. Non blocca: la logica e' nell'hub.
+pub fn on_hook(app: &AppHandle, payload: &NotifyPayload) {
+    let Some(tab_id) = payload.tab_id.as_deref() else { return };
+    let hub = app.state::<ChatHub>();
+    if let Some(path) = payload.transcript_path.as_deref() {
+        hub.remember_transcript(tab_id, &payload.agent, path);
+    }
+    if let Some(frame) = &payload.chat {
+        hub.frame(tab_id, &payload.agent, frame);
+    }
 }
 
 /// Chiude tutte le chat (uscita dall'app).

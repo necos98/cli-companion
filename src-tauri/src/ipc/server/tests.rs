@@ -19,6 +19,7 @@ fn payload(event: &str, token: Option<&str>) -> NotifyPayload {
         reason: None,
         transcript_path: None,
         tool_name: None,
+        chat: None,
     }
 }
 
@@ -359,4 +360,28 @@ fn a_failed_notify_still_answers_with_an_empty_reply() {
     let r = serve_conn(&mut s, |_| panic!("attesa una notifica"), |_| Err("rotto".to_string()));
     assert_eq!(r, Err("rotto".to_string()));
     assert_eq!(client.join().unwrap(), Some(NotifyReply::default()));
+}
+
+#[test]
+fn an_authenticated_chat_event_reaches_the_handler_but_not_the_frontend() {
+    let handler = FakeHandler::new(None);
+    let mut chat = payload("chat", Some("secret"));
+    chat.chat = Some(serde_json::json!({"kind": "tool"}));
+    let (reply, forwarded) = run(&handler, chat.clone());
+    assert_eq!(reply, Ok(NotifyReply::default()));
+    assert_eq!(handler.received(), vec![NotifyPayload { token: None, ..chat }]);
+    assert!(forwarded.is_empty());
+}
+
+#[test]
+fn an_unauthenticated_chat_event_reaches_nobody() {
+    let handler = FakeHandler::new(None);
+    for token in [None, Some("wrong")] {
+        let mut chat = payload("chat", token);
+        chat.chat = Some(serde_json::json!({"kind": "tool"}));
+        let (reply, forwarded) = run(&handler, chat);
+        assert_eq!(reply, Ok(NotifyReply::default()), "{token:?}");
+        assert!(forwarded.is_empty(), "{token:?}");
+    }
+    assert!(handler.received().is_empty());
 }
