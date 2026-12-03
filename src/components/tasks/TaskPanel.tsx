@@ -223,7 +223,13 @@ export default function TaskPanel({
 
       <div role="tabpanel" id={ids.panel} aria-labelledby={ids.tab} className="flex min-h-0 flex-1 flex-col">
         {extraTab ? (
-          extraTab.render({ workspace, wide: view.width === "wide" })
+          extraTab.render({
+            workspace,
+            wide: view.width === "wide",
+            setWidth: view.setWidth,
+            onOpenManager,
+            onFocusTab,
+          })
         ) : (
           <TaskTab
             workspaceId={workspaceId}

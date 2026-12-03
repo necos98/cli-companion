@@ -26,7 +26,7 @@ export interface BranchLabel {
 }
 
 /** Prefisso dei branch che l'app crea per i task. */
-const TASK_BRANCH_PREFIX = "task/";
+export const TASK_BRANCH_PREFIX = "task/";
 
 export const NOT_A_REPO_TEXT = "non è un repository git";
 

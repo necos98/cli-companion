@@ -1470,7 +1470,15 @@ src/
   non sostituisce quella nota). Le azioni sui task mostrano i pulsanti da `allowed_actions`, `can_edit` e `can_reorder`
   della vista: il frontend non ha una tabella delle transizioni propria. `TaskPanel` / `GlobalTaskPanel` stanno a sinistra della griglia
   dei terminali (compresso/espanso per workspace in localStorage, `lib/taskPanelPrefs.ts`; tab attiva e larghezza per
-  workspace e tab, `lib/taskPanelView.ts`; le tab si registrano in `components/tasks/panelTabRegistry.ts`); `TasksManager`
+  workspace e tab, `lib/taskPanelView.ts`; le tab si registrano in `components/tasks/panelTabRegistry.tsx`). La tab **Git** (`components/git/GitTab.tsx`, solo
+  lettura, solo nel pannello del workspace) ha le sotto-viste Commit | Branch | PR: la storia è a pagine da 50 (`useGitLog`),
+  virtualizzata a righe fisse (`CommitList`, `lib/virtualWindow.ts`) con il mini-grafo SVG calcolato da `lib/gitGraph.ts`;
+  `lib/gitTaskLinks.ts` lega commit e branch `task/<id>` al task (e al suo bot), `lib/gitBranches.ts` raggruppa i branch e
+  costruisce il filtro, `lib/gitPullRequests.ts` i testi di check, review e stati vuoti (`gh` assente, non autenticato, nessun
+  remote GitHub, consegna `local_merge`). Un clic su un commit allarga il pannello (`setWidth` del contesto della tab) e
+  mostra a destra messaggio, file e diff (`CommitDetail`); più repository nel workspace: selettore in cima. Il conteggio delle
+  PR aperte della root è quello di `gitStore`; "Aggiorna" rilegge storia, branch e PR saltando la cache di 60 s del
+  backend (`app/git.ts::refreshOpenPullRequests`). `TasksManager`
   (Ctrl+Maiusc+B o pulsante "Tasks" della sidebar) copre pannello e griglia: i `TerminalView` restano
   montati (regola del DOM sopra); la Vista Ufficio (z-30) sta sopra di lui, e aprire il manager con
   l'Ufficio aperto chiude l'Ufficio. `DependencyGraph` = React Flow (`@xyflow/react`) + auto-layout con

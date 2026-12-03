@@ -16,6 +16,9 @@ const isVisible = (id: string): boolean => visibleWorkspaces(workspacesStore.get
 /** Istante dell'ultima lettura delle pull request, per workspace. */
 const pullRequestsReadAt: Record<string, number> = {};
 
+/** Workspace la cui prossima lettura delle pull request salta la cache del backend (pulsante "Aggiorna"). */
+const forcedPullRequests = new Set<string>();
+
 // Se il workspace è stato archiviato o rimosso mentre la chiamata era in corso,
 // il risultato non serve più e non si memorizza.
 async function loadStatus(id: string): Promise<void> {
@@ -29,8 +32,9 @@ async function loadStatus(id: string): Promise<void> {
 
 async function loadOpenPullRequests(id: string): Promise<void> {
   pullRequestsReadAt[id] = Date.now();
+  const refresh = forcedPullRequests.delete(id);
   try {
-    const result = await api.gitPullRequests(id, ROOT_REPO, "open");
+    const result = await api.gitPullRequests(id, ROOT_REPO, "open", refresh);
     // `gh` assente, non autenticato o nessun remote GitHub: nessun conteggio e nessun errore.
     if (isVisible(id)) gitStore.setOpenPrs(id, result.status === "ok" ? result.pull_requests.length : null);
   } catch (e) {
@@ -44,6 +48,13 @@ const requestOpenPullRequests = createCoalescedRunner(loadOpenPullRequests);
 /** Rilegge lo stato del checkout di un workspace (es. dopo un `board-update`). Archiviato o rimosso: niente. */
 export function refreshGitStatus(id: string): void {
   if (isVisible(id)) void requestStatus(id);
+}
+
+/** Rilegge subito, senza la cache del backend, le pull request aperte di un workspace. Archiviato o rimosso: niente. */
+export function refreshOpenPullRequests(id: string): void {
+  if (!isVisible(id)) return;
+  forcedPullRequests.add(id);
+  void requestOpenPullRequests(id);
 }
 
 /**
