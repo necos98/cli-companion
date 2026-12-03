@@ -10,12 +10,15 @@ use std::path::{Component, Path};
 pub const MAX_REL_PATH_BYTES: usize = 4096;
 /// Cartelle di servizio (git e worktree dei task): non si elencano, non si leggono, non si aprono.
 const SERVICE_NAMES: [&str; 2] = [".git", ".worktrees"];
+/// Caratteri finali che Windows toglie dai nomi: `a.exe.` e `a.exe ` sono `a.exe`.
+pub const WINDOWS_IGNORED_TAIL: [char; 2] = ['.', ' '];
 /// Radice della cartella sfogliata, scritta come il frontend la chiede.
 const ROOT_DIR: &str = ".";
 
-/// `name` e' una cartella di servizio? Il confronto ignora le maiuscole: su Windows
-/// `.GIT` e' la stessa cartella.
+/// `name` e' una cartella di servizio? Il confronto ignora le maiuscole e i punti e
+/// gli spazi finali: su Windows `.GIT` e `.git.` sono la stessa cartella `.git`.
 pub fn is_service_name(name: &str) -> bool {
+    let name = name.trim_end_matches(WINDOWS_IGNORED_TAIL);
     SERVICE_NAMES.iter().any(|s| name.eq_ignore_ascii_case(s))
 }
 
@@ -133,7 +136,18 @@ mod tests {
 
     #[test]
     fn service_folders_are_never_reachable() {
-        for bad in [".git", ".git/config", "a/.git/HEAD", ".worktrees", ".worktrees/t1/x", "a/.GIT", ".Worktrees"] {
+        for bad in [
+            ".git",
+            ".git/config",
+            "a/.git/HEAD",
+            ".worktrees",
+            ".worktrees/t1/x",
+            "a/.GIT",
+            ".Worktrees",
+            ".git./config",
+            ".git /HEAD",
+            ".worktrees. ./t1",
+        ] {
             assert!(rel_dir(bad, Windows).is_err(), "{bad}");
             assert!(rel_path(bad, Wsl).is_err(), "{bad}");
         }

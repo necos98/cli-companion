@@ -1,25 +1,19 @@
 import { FileQuestion, FileWarning } from "lucide-react";
+import type { FilesContent } from "../../bindings/FilesContent";
 import type { FilesGitState } from "../../bindings/FilesGitState";
 import type { FilesRoot } from "../../bindings/FilesRoot";
 import { modifiedByAgent } from "../../lib/fileGit";
 import { breadcrumbSegments } from "../../lib/filePaths";
 import { formatSize } from "../../lib/hubAttachments";
 import GitNotice, { GitLoading } from "../git/GitNotice";
+import type { Loaded } from "../git/useLoaded";
 import FileActions from "./FileActions";
 import FileCodeView from "./FileCodeView";
 import FileGitBadge from "./FileGitBadge";
 import { useFileContent } from "./useFileContent";
 
-interface PreviewBodyProps {
-  workspaceId: string;
-  root: FilesRoot;
-  relPath: string;
-  reloadKey: number;
-}
-
 /** Contenuto del file: il testo, oppure il motivo per cui non c'e' (caricamento, errore, binario, troppo grande, vuoto). */
-function PreviewBody({ workspaceId, root, relPath, reloadKey }: PreviewBodyProps) {
-  const content = useFileContent(workspaceId, root, relPath, reloadKey);
+function PreviewBody({ content }: { content: Loaded<FilesContent> }) {
   if (content.status === "loading") return <GitLoading label="Caricamento del file…" />;
   if (content.status === "error") {
     return <GitNotice error icon={FileWarning} title="Impossibile leggere il file" detail={content.message} />;
@@ -47,7 +41,11 @@ function PreviewBody({ workspaceId, root, relPath, reloadKey }: PreviewBodyProps
   return <FileCodeView text={text} />;
 }
 
-interface FilePreviewProps extends PreviewBodyProps {
+interface FilePreviewProps {
+  workspaceId: string;
+  root: FilesRoot;
+  relPath: string;
+  reloadKey: number;
   /** Percorso assoluto nativo del file (quello che si copia). */
   nativePath: string;
   gitState: FilesGitState | null;
@@ -58,7 +56,8 @@ interface FilePreviewProps extends PreviewBodyProps {
  * lo stato git, il badge "modificato dall'agente" nel worktree di un task, le azioni sul file e
  * il testo con i numeri di riga. Da usare con `key={relPath}`: cambiando file riparte da zero.
  */
-export default function FilePreview({ nativePath, gitState, ...target }: FilePreviewProps) {
+export default function FilePreview({ nativePath, gitState, reloadKey, ...target }: FilePreviewProps) {
+  const content = useFileContent(target.workspaceId, target.root, target.relPath, reloadKey);
   const crumbs = breadcrumbSegments(target.relPath);
   const name = crumbs[crumbs.length - 1]?.name ?? target.relPath;
   const folder = crumbs.slice(0, -1).map((c) => `${c.name}/`);
@@ -85,10 +84,10 @@ export default function FilePreview({ nativePath, gitState, ...target }: FilePre
           root={target.root}
           relPath={target.relPath}
           nativePath={nativePath}
-          canOpen
+          openable={content.status === "ready" && content.data.openable}
         />
       </div>
-      <PreviewBody {...target} />
+      <PreviewBody content={content} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { clipLine, gutterDigits, MAX_LINE_CHARS, splitLines } from "../src/lib/filePreview.ts";
+import { clipLine, gutterDigits, MAX_LINE_CHARS, openButton, splitLines } from "../src/lib/filePreview.ts";
 
 describe("filePreview: splitLines", () => {
   it("divide LF e CRLF allo stesso modo", () => {
@@ -38,5 +38,26 @@ describe("filePreview: clipLine e gutterDigits", () => {
     assert.equal(gutterDigits(9), 1);
     assert.equal(gutterDigits(10), 2);
     assert.equal(gutterDigits(12345), 5);
+  });
+});
+
+describe("filePreview: openButton", () => {
+  it("una cartella non ha il pulsante Apri", () => {
+    assert.equal(openButton(undefined), null);
+  });
+
+  it("un file che il backend apre ha il pulsante attivo", () => {
+    assert.deepEqual(openButton(true), {
+      label: "Apri",
+      title: "Apri con l'app predefinita del sistema",
+      disabled: false,
+    });
+  });
+
+  it("un altro tipo di file ha il pulsante disattivato con il motivo, anche nel nome accessibile", () => {
+    const button = openButton(false);
+    assert.equal(button.disabled, true);
+    assert.match(button.title, /non si apre da qui.*Mostra nella cartella/);
+    assert.ok(button.label.startsWith("Apri") && button.label.includes(button.title));
   });
 });

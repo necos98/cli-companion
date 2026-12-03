@@ -19,4 +19,8 @@ binary: boolean,
 /**
  * Oltre `MAX_READ_BYTES`: il contenuto non si legge.
  */
-too_large: boolean, };
+too_large: boolean, 
+/**
+ * Il tipo di file si puo' aprire con l'applicazione predefinita (`files_open`).
+ */
+openable: boolean, };

@@ -58,6 +58,8 @@ pub struct FilesContent {
     pub binary: bool,
     /// Oltre `MAX_READ_BYTES`: il contenuto non si legge.
     pub too_large: bool,
+    /// Il tipo di file si puo' aprire con l'applicazione predefinita (`files_open`).
+    pub openable: bool,
 }
 
 /// Come git vede un percorso.

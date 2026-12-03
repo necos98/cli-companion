@@ -5,45 +5,13 @@
 use super::dto::FilesOpenAction;
 use super::fs::FileSystem;
 use super::root::Root;
+use super::viewable::is_openable_file;
 use crate::platform::Target;
 use crate::validate::is_absolute_like;
 use crate::workspaces::{open_in_explorer, wsl_unc_path};
 
-/// Estensioni che l'applicazione predefinita esegue invece di mostrare: un file
-/// cosi' si puo' solo mostrare nella sua cartella, mai aprire.
-const EXECUTABLE_EXTENSIONS: [&str; 31] = [
-    "exe",
-    "com",
-    "scr",
-    "pif",
-    "msi",
-    "msp",
-    "bat",
-    "cmd",
-    "ps1",
-    "psm1",
-    "vbs",
-    "vbe",
-    "js",
-    "jse",
-    "wsf",
-    "wsh",
-    "hta",
-    "cpl",
-    "msc",
-    "reg",
-    "lnk",
-    "url",
-    "jar",
-    "sh",
-    "py",
-    "pyw",
-    "inf",
-    "scf",
-    "application",
-    "gadget",
-    "appref-ms",
-];
+/// Risposta a un file che non si puo' aprire.
+const NOT_OPENABLE: &str = "questo tipo di file non si apre da qui: mostralo nella cartella";
 const VERBATIM_PREFIX: &str = r"\\?\";
 const VERBATIM_UNC_PREFIX: &str = r"\\?\UNC\";
 
@@ -55,17 +23,9 @@ pub struct OpenRequest {
     pub action: FilesOpenAction,
 }
 
-/// Il nome ha un'estensione eseguibile? Windows ignora punti e spazi finali
-/// (`a.exe.` e' `a.exe`) e le maiuscole.
-fn has_executable_extension(name: &str) -> bool {
-    let name = name.trim_end_matches(['.', ' ']);
-    name.rsplit_once('.').is_some_and(|(_, ext)| EXECUTABLE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
-}
-
-/// Valida e risolve `rel` (gia' validato) e decide cosa lanciare. Un file eseguibile
-/// non si apre (si mostra soltanto): si controlla sia il nome richiesto sia quello del
-/// file reale, perche' un link `notes.txt -> setup.exe` lo eseguirebbe. Si lancia il
-/// percorso reale: e' quello verificato dentro la radice.
+/// Valida e risolve `rel` (gia' validato) e decide cosa lanciare. Una cartella si apre
+/// sempre; un file solo se e' di un tipo visualizzabile (vedi `viewable`), altrimenti si
+/// mostra soltanto. Si lancia il percorso reale: e' quello verificato dentro la radice.
 pub fn plan_open(
     fs: &dyn FileSystem,
     root: &Root,
@@ -74,12 +34,8 @@ pub fn plan_open(
     action: FilesOpenAction,
 ) -> Result<OpenRequest, String> {
     let located = root.locate(fs, rel)?;
-    if action == FilesOpenAction::Open && !fs.is_dir(&located.path)? {
-        let requested = rel.last().copied();
-        let real = located.rel.last().map(String::as_str);
-        if requested.into_iter().chain(real).any(has_executable_extension) {
-            return Err("un file eseguibile non si apre da qui: mostralo in Esplora risorse".to_string());
-        }
+    if action == FilesOpenAction::Open && !fs.is_dir(&located.path)? && !is_openable_file(rel, &located) {
+        return Err(NOT_OPENABLE.to_string());
     }
     Ok(OpenRequest { path: explorer_path(target, &located.path), action })
 }
@@ -123,40 +79,6 @@ mod tests {
     use FilesOpenAction::{Open, Reveal};
 
     #[test]
-    fn executable_extensions_are_recognised_whatever_the_case() {
-        for name in
-            ["setup.exe", "RUN.BAT", "a.Cmd", "x.ps1", "m.vbs", "s.js", "a.lnk", "a.jar", "run.sh", "a.reg", "a.msi"]
-        {
-            assert!(has_executable_extension(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn windows_tricks_do_not_bypass_the_block_list() {
-        for name in ["a.exe.", "a.exe ", "a.exe. .", "archive.tar.exe", ".exe"] {
-            assert!(has_executable_extension(name), "{name:?}");
-        }
-    }
-
-    #[test]
-    fn documents_and_sources_are_not_blocked() {
-        for name in [
-            "readme.md",
-            "a.txt",
-            "main.rs",
-            "data.json",
-            "exe",
-            "a.exe.txt",
-            "Makefile",
-            "image.png",
-            "a.jsx",
-            "a.json5",
-        ] {
-            assert!(!has_executable_extension(name), "{name}");
-        }
-    }
-
-    #[test]
     fn verbatim_prefixes_are_stripped_for_explorer() {
         assert_eq!(strip_verbatim(r"\\?\C:\proj\a b.txt"), r"C:\proj\a b.txt");
         assert_eq!(strip_verbatim(r"\\?\UNC\srv\share\x"), r"\\srv\share\x");
@@ -183,6 +105,22 @@ mod tests {
     }
 
     #[test]
+    fn a_viewable_file_opens() {
+        let fs = FakeFileSystem::default();
+        let request = plan_open(&fs, &windows_root(), &Target::Windows, &["docs", "a.pdf"], Open).unwrap();
+        assert_eq!(request, OpenRequest { path: r"C:\p\docs\a.pdf".into(), action: Open });
+    }
+
+    #[test]
+    fn executable_or_installable_files_are_never_opened() {
+        let fs = FakeFileSystem::default();
+        for name in ["setup.exe", "help.chm", "update.msu", "app.msix", "disk.iso", "a.settingcontent-ms", "a.exe."] {
+            let err = plan_open(&fs, &windows_root(), &Target::Windows, &[name], Open).unwrap_err();
+            assert_eq!(err, NOT_OPENABLE, "{name}");
+        }
+    }
+
+    #[test]
     fn an_executable_can_be_revealed_but_not_opened() {
         let fs = FakeFileSystem::default();
         let wsl = Target::Wsl { distro: "Ubuntu".into() };
@@ -196,6 +134,8 @@ mod tests {
     fn a_link_to_an_executable_is_not_opened_either() {
         let fs = FakeFileSystem::default().link(r"C:\p\notes.txt", r"C:\p\bin\setup.exe");
         assert!(plan_open(&fs, &windows_root(), &Target::Windows, &["notes.txt"], Open).is_err());
+        let fs = FakeFileSystem::default().link(r"C:\p\setup.exe", r"C:\p\notes.txt");
+        assert!(plan_open(&fs, &windows_root(), &Target::Windows, &["setup.exe"], Open).is_err());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! La tab File contro il disco e un git veri (cartella temporanea): verificano che i
 //! formati che il codice si aspetta siano quelli che git e il sistema scrivono.
 
-use super::dto::{FilesGitChange, FilesGitState, FilesListing};
+use super::dto::{FilesGitChange, FilesGitState, FilesListing, FilesRoot};
 use super::fs::FileSystem;
 use super::local::LocalFileSystem;
 use super::root::Root;
@@ -197,29 +197,28 @@ fn a_file_over_the_read_cap_is_not_read() {
     assert_eq!(c.size, content::MAX_READ_BYTES + 1);
 }
 
-/// Crea un link simbolico a una cartella; `None` se il sistema non lo permette
-/// (su Windows serve la modalita' sviluppatore o privilegi elevati).
+/// Crea un link a una cartella: una junction su Windows (non servono privilegi ne'
+/// modalita' sviluppatore), un link simbolico altrove. Panico se non riesce: un test
+/// sui link non deve mai passare senza averli creati.
 #[cfg(windows)]
-fn symlink_dir(target: &std::path::Path, link: &std::path::Path) -> Option<()> {
-    std::os::windows::fs::symlink_dir(target, link).ok()
+fn dir_link(target: &std::path::Path, link: &std::path::Path) {
+    let out = Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+    assert!(out.status.success(), "mklink /J: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 #[cfg(not(windows))]
-fn symlink_dir(target: &std::path::Path, link: &std::path::Path) -> Option<()> {
-    std::os::unix::fs::symlink(target, link).ok()
+fn dir_link(target: &std::path::Path, link: &std::path::Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
 }
 
 #[test]
-fn a_real_symlink_leaving_the_root_is_refused_and_one_inside_is_followed() {
+fn a_real_link_leaving_the_root_is_refused_and_one_inside_is_followed() {
     let outside = TempDir::new("outside");
     outside.write("secret.txt", b"secret");
     let dir = TempDir::new("links");
     dir.write("real/ok.txt", b"ok");
-    let (out_link, in_link) = (dir.path().join("out"), dir.path().join("in"));
-    if symlink_dir(outside.path(), &out_link).is_none() || symlink_dir(&dir.path().join("real"), &in_link).is_none() {
-        eprintln!("symlink non creabili qui: test saltato");
-        return;
-    }
+    dir_link(outside.path(), &dir.path().join("out"));
+    dir_link(&dir.path().join("real"), &dir.path().join("in"));
     let root = root_of(&dir);
     assert!(content::read_file(&LocalFileSystem, &root, &["out", "secret.txt"]).is_err());
     assert!(root.locate(&LocalFileSystem, &["out"]).is_err());
@@ -247,4 +246,41 @@ fn the_real_path_returned_by_windows_opens_without_the_verbatim_prefix() {
     assert!(!request.path.starts_with(r"\\?\") && request.path.ends_with(r"sub\a.txt"), "{}", request.path);
     assert!(std::path::Path::new(&request.path).exists());
     assert!(LocalFileSystem.is_dir(&root.dir).unwrap());
+}
+
+/// Un workspace vero: un repository `apps` (con la sua `.git`), la `.git` della root,
+/// un worktree in `.worktrees/t2`, una cartella qualunque e un link verso fuori.
+fn workspace_on_disk(outside: &TempDir) -> TempDir {
+    let dir = repo("ws-root");
+    dir.write("apps/a.txt", b"x");
+    git(&dir, &["init", "-q", "apps"]);
+    dir.write(".worktrees/t2/b.txt", b"x");
+    dir.write("plain/c.txt", b"x");
+    dir_link(outside.path(), &dir.path().join("escape"));
+    dir
+}
+
+fn resolve_repo(dir: &TempDir, repo: &str, detected: &[&str]) -> Result<Root, String> {
+    let ws = Workspace::new("ws".into(), "ws".into(), TargetKind::Windows, dir.path().to_string_lossy().into_owned());
+    let detected = || Ok(detected.iter().map(ToString::to_string).collect());
+    let no_task = |_: &str| -> Result<String, String> { panic!("nessun task") };
+    Root::resolve(&ws, &LocalFileSystem, &FilesRoot::Repo { repo: repo.into() }, detected, no_task)
+}
+
+#[test]
+fn only_the_root_and_the_known_repos_of_a_real_workspace_are_browsable() {
+    let outside = TempDir::new("ws-outside");
+    outside.write("secret.txt", b"secret");
+    let dir = workspace_on_disk(&outside);
+    let apps = resolve_repo(&dir, "apps", &["apps"]).unwrap();
+    assert_eq!(content::read_file(&LocalFileSystem, &apps, &["a.txt"]).unwrap().text.as_deref(), Some("x"));
+    assert!(resolve_repo(&dir, ".", &[]).is_ok());
+
+    for repo in [".git", "apps/.git", ".worktrees/t2", ".GIT", ".git."] {
+        let err = resolve_repo(&dir, repo, &[repo]).err().unwrap();
+        assert!(err.starts_with("repository non consentito"), "{repo}: {err}");
+    }
+    assert!(resolve_repo(&dir, "plain", &["apps"]).is_err(), "cartella non registrata");
+    let err = resolve_repo(&dir, "escape", &["escape"]).err().unwrap();
+    assert!(err.starts_with("il repository punta fuori dal workspace"), "{err}");
 }

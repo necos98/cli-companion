@@ -23,3 +23,22 @@ export function clipLine(line: string, max: number = MAX_LINE_CHARS): string {
 export function gutterDigits(lineCount: number): number {
   return String(Math.max(1, lineCount)).length;
 }
+
+/** Come si presenta il pulsante "Apri con l'app predefinita". */
+export interface OpenButton {
+  label: string;
+  title: string;
+  disabled: boolean;
+}
+
+/**
+ * Il pulsante "Apri" di un elemento: nessuno (`null`) per una cartella (`openable` assente), attivo
+ * per un file che il backend apre (testo, immagini, PDF, documenti, audio e video), disattivato
+ * con il motivo per ogni altro tipo, o finche' non si sa.
+ */
+export function openButton(openable: boolean | undefined): OpenButton | null {
+  if (openable === undefined) return null;
+  if (openable) return { label: "Apri", title: "Apri con l'app predefinita del sistema", disabled: false };
+  const reason = "Questo tipo di file non si apre da qui: usa «Mostra nella cartella»";
+  return { label: `Apri (non disponibile). ${reason}`, title: reason, disabled: true };
+}

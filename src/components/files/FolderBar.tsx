@@ -15,7 +15,7 @@ export default function FolderBar({ workspaceId, root, relPath, nativePath }: Fo
       <span title={relPath} className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-muted-foreground">
         {relPath}/
       </span>
-      <FileActions workspaceId={workspaceId} root={root} relPath={relPath} nativePath={nativePath} canOpen={false} />
+      <FileActions workspaceId={workspaceId} root={root} relPath={relPath} nativePath={nativePath} />
     </div>
   );
 }
