@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { acceptLabel, allTaskIds, selectedTaskIds, toggleProposalTask } from "../src/lib/proposalSelection.ts";
+import {
+  acceptLabel,
+  allTaskIds,
+  decisionTaskIds,
+  reconcileProposalSelection,
+  selectedTaskIds,
+  toggleProposalTask,
+} from "../src/lib/proposalSelection.ts";
 
 const task = (id, depends_on = []) => ({ id, depends_on });
 // a <- b <- c, d indipendente, e dipende da un task gia' in coda.
@@ -46,6 +53,58 @@ describe("proposalSelection", () => {
 
   it("lists the selected ids in proposal order", () => {
     assert.deepEqual(selectedTaskIds(tasks, new Set(["d", "a"])), ["a", "d"]);
+  });
+});
+
+describe("reconcileProposalSelection", () => {
+  const before = [task("a"), task("b", ["a"]), task("c")];
+
+  it("selects the tasks the update adds", () => {
+    const after = [...before, task("d")];
+    const next = reconcileProposalSelection(before, after, allTaskIds(before));
+    assert.deepEqual(selectedTaskIds(after, next), ["a", "b", "c", "d"]);
+    assert.equal(decisionTaskIds(after, next), undefined);
+  });
+
+  it("keeps the user's choices on the tasks that stay", () => {
+    const after = [...before, task("d")];
+    const next = reconcileProposalSelection(before, after, new Set(["a"]));
+    assert.deepEqual(selectedTaskIds(after, next), ["a", "d"]);
+  });
+
+  it("drops the tasks the update removes", () => {
+    const after = [task("a"), task("b", ["a"])];
+    const next = reconcileProposalSelection(before, after, new Set(["a", "c"]));
+    assert.deepEqual([...next], ["a"]);
+  });
+
+  it("selects a dependency added to a selected task, even one the user had unchecked", () => {
+    const after = [task("a"), task("b", ["a", "c"]), task("c")];
+    const next = reconcileProposalSelection(before, after, new Set(["a", "b"]));
+    assert.deepEqual(selectedTaskIds(after, next), ["a", "b", "c"]);
+  });
+
+  it("selects a new task that a selected task now depends on, transitively", () => {
+    const after = [task("a"), task("b", ["a", "d"]), task("c"), task("d", ["c"])];
+    const next = reconcileProposalSelection(before, after, new Set(["a", "b"]));
+    assert.deepEqual(selectedTaskIds(after, next), ["a", "b", "c", "d"]);
+  });
+
+  it("is a no-op when the tasks did not change", () => {
+    const next = reconcileProposalSelection(before, before, new Set(["a", "c"]));
+    assert.deepEqual(selectedTaskIds(before, next), ["a", "c"]);
+  });
+});
+
+describe("decisionTaskIds", () => {
+  it("every task selected: no list", () => {
+    assert.equal(decisionTaskIds(tasks, allTaskIds(tasks)), undefined);
+  });
+  it("a part: the selected ids in proposal order", () => {
+    assert.deepEqual(decisionTaskIds(tasks, new Set(["d", "a"])), ["a", "d"]);
+  });
+  it("ignores selected ids that are no longer in the proposal", () => {
+    assert.equal(decisionTaskIds([task("a")], new Set(["a", "gone"])), undefined);
   });
 });
 

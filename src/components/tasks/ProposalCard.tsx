@@ -5,7 +5,14 @@ import type { BoardView, Proposal } from "../../lib/board";
 import { ReviewBadge } from "./ReviewBadges";
 import { SpecE2eBadge } from "./E2eBadges";
 import { isReview, proposalHeading } from "../../lib/review";
-import { acceptLabel, allTaskIds, selectedTaskIds, toggleProposalTask } from "../../lib/proposalSelection";
+import {
+  acceptLabel,
+  allTaskIds,
+  decisionTaskIds,
+  reconcileProposalSelection,
+  selectedTaskIds,
+  toggleProposalTask,
+} from "../../lib/proposalSelection";
 import { specExcerpt } from "../../lib/taskPanel";
 import type { TaskAgents } from "../../lib/taskAgent";
 import ProposalSpecMeta from "./ProposalSpecMeta";
@@ -38,15 +45,19 @@ export default function ProposalCard({ workspaceId, proposal, board, agents, onB
   const single = specs.length === 1 ? specs[0] : null;
   const excerpt = useMemo(() => (single ? specExcerpt(single.task) : ""), [single]);
   const [selected, setSelected] = useState(() => allTaskIds(specs));
+  // L'Intake puo' modificare la proposta aperta (stesso id, task sostituiti): la selezione la segue.
+  const [selectionSpecs, setSelectionSpecs] = useState(specs);
+  if (selectionSpecs !== specs) {
+    setSelectionSpecs(specs);
+    setSelected(reconcileProposalSelection(selectionSpecs, specs, selected));
+  }
   const chosen = useMemo(() => selectedTaskIds(specs, selected), [specs, selected]);
-  const everyTask = chosen.length === specs.length;
 
   const decide = async (accept: boolean) => {
     setError(null);
     setPending(accept ? "accept" : "discard");
     try {
-      // Tutti i task: nessun elenco, come prima della selezione parziale.
-      const taskIds = accept && !everyTask ? chosen : undefined;
+      const taskIds = accept ? decisionTaskIds(specs, selected) : undefined;
       onBoard(await api.proposalDecide(workspaceId, proposal.id, accept, taskIds));
     } catch (e) {
       setError(String(e));

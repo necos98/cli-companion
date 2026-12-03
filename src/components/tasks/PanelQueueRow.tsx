@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ExternalLink, X } from "lucide-react";
 import { ACTION_LABELS, queueHoldLabel } from "../../lib/board";
 import type { Task, TaskAction } from "../../lib/board";
@@ -25,6 +25,11 @@ interface PanelQueueRowProps {
 const QUICK_BUTTON =
   "flex h-6 w-6 items-center justify-center rounded text-text-secondary hover:bg-border hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
+/** Il focus e' finito sul documento perche' l'elemento che lo aveva e' stato smontato. */
+function focusIsLost(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
 /**
  * Contenuto di una riga della coda (la maniglia e il drag stanno in `PanelQueue`): numero, titolo con
  * il motivo dell'attesa e, al passaggio del mouse o col focus, le azioni rapide in cima / apri / elimina.
@@ -34,6 +39,29 @@ export default function PanelQueueRow({ task, index, allTasks, bots, onOpen, onA
   const [confirming, setConfirming] = useState(false);
   const sub = queueSubtitle(task, queueHoldLabel(task, allTasks));
   const { toTop, remove } = queueQuickActions(task, index);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  // Chiusa la conferma (Annulla, Esc o eliminazione non riuscita) il focus torna su chi l'ha aperta.
+  const refocusDelete = useRef(false);
+  // "In cima" sparisce quando il task arriva primo: il focus passa ad "Apri" della stessa riga.
+  const movingToTop = useRef(false);
+
+  const closeConfirm = () => {
+    refocusDelete.current = true;
+    setConfirming(false);
+  };
+
+  useEffect(() => {
+    if (confirming || !refocusDelete.current) return;
+    refocusDelete.current = false;
+    deleteButton.current?.focus();
+  }, [confirming]);
+
+  useEffect(() => {
+    if (toTop || !movingToTop.current) return;
+    movingToTop.current = false;
+    if (focusIsLost()) openButton.current?.focus();
+  }, [toTop]);
 
   return (
     <>
@@ -60,7 +88,7 @@ export default function PanelQueueRow({ task, index, allTasks, bots, onOpen, onA
             // Esc annulla la conferma senza arrivare al pannello (dove restringerebbe la larghezza).
             if (e.key !== "Escape") return;
             e.stopPropagation();
-            setConfirming(false);
+            closeConfirm();
           }}
           className="absolute inset-y-0 right-0 z-10 flex items-center gap-1.5 rounded-md bg-surface-2 pl-2 pr-1 text-[11px]"
         >
@@ -69,7 +97,7 @@ export default function PanelQueueRow({ task, index, allTasks, bots, onOpen, onA
             type="button"
             autoFocus
             onClick={() => {
-              setConfirming(false);
+              closeConfirm();
               onAction(task.id, remove);
             }}
             className="rounded bg-destructive px-1.5 py-0.5 font-medium text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -78,7 +106,7 @@ export default function PanelQueueRow({ task, index, allTasks, bots, onOpen, onA
           </button>
           <button
             type="button"
-            onClick={() => setConfirming(false)}
+            onClick={closeConfirm}
             className="rounded px-1.5 py-0.5 hover:bg-border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             Annulla
@@ -91,13 +119,17 @@ export default function PanelQueueRow({ task, index, allTasks, bots, onOpen, onA
               type="button"
               title={ACTION_LABELS.to_top}
               aria-label={`${ACTION_LABELS.to_top}: ${task.title}`}
-              onClick={() => onAction(task.id, "to_top")}
+              onClick={() => {
+                movingToTop.current = true;
+                onAction(task.id, "to_top");
+              }}
               className={QUICK_BUTTON}
             >
               <ArrowUpToLine className="h-3 w-3" aria-hidden="true" />
             </button>
           )}
           <button
+            ref={openButton}
             type="button"
             title="Apri"
             aria-label={`Apri ${task.title}`}
@@ -108,6 +140,7 @@ export default function PanelQueueRow({ task, index, allTasks, bots, onOpen, onA
           </button>
           {remove && (
             <button
+              ref={deleteButton}
               type="button"
               title={ACTION_LABELS.delete}
               aria-label={`${ACTION_LABELS.delete}: ${task.title}`}
