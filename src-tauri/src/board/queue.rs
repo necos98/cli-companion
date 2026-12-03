@@ -3,6 +3,7 @@
 //! ciclo di vita (vedi `lifecycle`).
 
 use super::agent::{check_bot_kind, resolve_spec, SpecContext};
+use super::selection::select_specs;
 use super::{
     check_plan_spec, check_review_deps, parse_spec, permits, valid_id, validate_graph, Board, LifecycleError, Op,
     Proposal, Task, TaskAction, TaskSpec, TaskStatus, MAX_PENDING_PROPOSALS, MAX_TASKS_PER_BOARD,
@@ -137,6 +138,15 @@ impl Board {
         self.proposals.iter().find(|p| p.id == id).ok_or_else(|| format!("proposal not found: {id}"))
     }
 
+    /// Specifiche della proposta `id` che si accettano: tutte, o quelle di `task_ids`.
+    pub fn selected_specs(&self, id: &str, task_ids: Option<&[String]>) -> Result<Vec<TaskSpec>, String> {
+        let specs = &self.proposal(id)?.tasks;
+        match task_ids {
+            None => Ok(specs.clone()),
+            Some(ids) => select_specs(specs, ids).map_err(|e| e.message_it()),
+        }
+    }
+
     /// Sostituisce i task di una proposta pendente (l'Intake corregge un errore
     /// senza farla accettare). Stessa validazione di `add_proposal`, con gli id
     /// riservati delle sole altre proposte; tutto o niente, id e origine restano.
@@ -160,7 +170,20 @@ impl Board {
     /// coda, nell'ordine della proposta. Se la validazione fallisce la
     /// proposta resta pendente.
     pub fn accept_proposal(&mut self, id: &str, ctx: SpecContext<'_>, now: i64) -> Result<Vec<String>, String> {
-        let specs = self.proposal(id)?.tasks.clone();
+        self.accept_selected(id, None, ctx, now)
+    }
+
+    /// Come `accept_proposal`, ma con `task_ids` entrano in coda solo quei
+    /// task (nell'ordine della proposta) e gli altri vanno scartati con lei.
+    /// Un errore di selezione e' gia' scritto per l'interfaccia.
+    pub fn accept_selected(
+        &mut self,
+        id: &str,
+        task_ids: Option<&[String]>,
+        ctx: SpecContext<'_>,
+        now: i64,
+    ) -> Result<Vec<String>, String> {
+        let specs = self.selected_specs(id, task_ids)?;
         let specs = self.check_specs(&specs, &HashSet::new(), ctx)?;
         self.proposals.retain(|p| p.id != id);
         Ok(self.push_specs(specs, now))

@@ -101,21 +101,24 @@ pub async fn task_move(
     .await
 }
 
-/// Accetta o scarta una proposta dell'Intake.
+/// Accetta o scarta una proposta dell'Intake; `task_ids` (solo accettando)
+/// limita i task che entrano in coda.
 #[tauri::command]
 pub async fn proposal_decide(
     app: AppHandle,
     workspace_id: String,
     proposal_id: String,
     accept: bool,
+    task_ids: Option<Vec<String>>,
 ) -> Result<BoardView, String> {
     crate::blocking(move || {
-        boards::proposal_decide(
+        boards::proposal_decide_selected(
             &app.state::<AutomationState>(),
             &TauriHost(app.clone()),
             &workspace_id,
             &proposal_id,
             accept,
+            task_ids.as_deref(),
         )
     })
     .await

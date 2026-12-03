@@ -519,9 +519,12 @@ export const api = {
   taskMove: (workspaceId: string, taskId: string, beforeId?: string | null) =>
     invoke<BoardView>("task_move", { workspaceId, taskId, beforeId: beforeId ?? null }),
 
-  /** Accetta o scarta una proposta di Task Intake. */
-  proposalDecide: (workspaceId: string, proposalId: string, accept: boolean) =>
-    invoke<BoardView>("proposal_decide", { workspaceId, proposalId, accept }),
+  /**
+   * Accetta o scarta una proposta di Task Intake. `taskIds` (solo accettando)
+   * porta in coda soltanto quei task; assente = tutti.
+   */
+  proposalDecide: (workspaceId: string, proposalId: string, accept: boolean, taskIds?: string[]) =>
+    invoke<BoardView>("proposal_decide", { workspaceId, proposalId, accept, taskIds: taskIds ?? null }),
 
   /** Applica o scarta una proposta di modifica alle impostazioni. */
   settingsProposalDecide: (workspaceId: string, proposalId: string, accept: boolean) =>

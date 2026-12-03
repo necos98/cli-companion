@@ -39,6 +39,7 @@ mod report;
 mod review;
 mod review_fixes;
 mod scheduler;
+mod selection;
 mod settings;
 mod spec;
 mod state;
@@ -73,6 +74,7 @@ pub use report::{build_report, parse_report_fields, ReportFields, TaskReport, Te
 pub use review::{check_review_deps, check_verdict, reviewed_tasks, TaskKind, Verdict};
 pub use review_fixes::{parse_review_proposal, ReviewFixes};
 pub use scheduler::{schedule, SchedCtx};
+pub use selection::select_specs;
 pub use settings::{SettingsProposal, SettingsProposalView};
 pub use spec::{
     id_from_title, parse_max_parallel, parse_proposal, parse_spec, repo_key, valid_id, validate_graph, NewTaskSpec,

@@ -148,11 +148,24 @@ pub(in crate::automation) fn proposal_decide<H: Host>(
     proposal_id: &str,
     accept: bool,
 ) -> Result<BoardView, String> {
+    proposal_decide_selected(st, host, ws_id, proposal_id, accept, None)
+}
+
+/// Come `proposal_decide`; con `task_ids` accettando entrano in coda solo quei
+/// task e le rivalidazioni di repository ed E2E riguardano solo loro.
+pub(in crate::automation) fn proposal_decide_selected<H: Host>(
+    st: &AutomationState,
+    host: &H,
+    ws_id: &str,
+    proposal_id: &str,
+    accept: bool,
+    task_ids: Option<&[String]>,
+) -> Result<BoardView, String> {
     let ws = workspace_of(host, ws_id)?;
     let mut kinds = FolderKinds::new();
     if accept {
         // Nuova validazione: la modalita' di consegna o i repository possono essere cambiati.
-        let specs = st.run(host, |r| r.proposal_specs(ws_id, proposal_id))?;
+        let specs = st.run(host, |r| r.proposal_specs(ws_id, proposal_id, task_ids))?;
         kinds = ensure_repos(host, &ws, specs.iter().map(|s| s.repo.as_deref()))?;
         check_e2e_needs_git(&ws, &specs, &kinds)?;
         check_e2e_configured(&ws, &specs)?;
@@ -161,7 +174,7 @@ pub(in crate::automation) fn proposal_decide<H: Host>(
     let bots = host.agent_bots();
     let ctx = SpecContext { workspace_agent: ws.agent.as_deref(), bots: &bots };
     st.run(host, |r| {
-        r.decide_proposal(ws_id, proposal_id, accept, ctx, now)?;
+        r.decide_proposal(ws_id, proposal_id, accept, task_ids, ctx, now)?;
         r.note_no_git(ws_id, &kinds);
         Ok::<(), String>(())
     })?;

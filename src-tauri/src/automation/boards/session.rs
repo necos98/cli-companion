@@ -115,7 +115,7 @@ fn discard_proposal<H: Host>(st: &AutomationState, host: &H, ws: &Workspace, par
     let now = now_millis();
     let bots = host.agent_bots();
     let ctx = SpecContext { workspace_agent: ws.agent.as_deref(), bots: &bots };
-    st.run(host, |r| r.decide_proposal(&ws.id, &id, false, ctx, now))?;
+    st.run(host, |r| r.decide_proposal(&ws.id, &id, false, None, ctx, now))?;
     Ok(json!({ "discarded": id }))
 }
 

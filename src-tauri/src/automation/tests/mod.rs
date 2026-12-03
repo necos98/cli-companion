@@ -25,6 +25,7 @@ mod e2e_manual;
 mod free_mode;
 mod handoff;
 mod hub_hook;
+mod partial_accept;
 mod plan;
 mod proposals;
 mod questions;

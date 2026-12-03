@@ -167,6 +167,16 @@ error_codes! {
     ReposTooMany => ("troppi repository nella proposta (max {max})", "too many repos in the proposal (max {max})"),
     RepoKeyDuplicate => ("repository duplicato nella proposta", "duplicate repo key"),
     RepoPatchEmpty => ("nessun campo da modificare", "has no fields"),
+    // Accettazione parziale di una proposta di task.
+    ProposalSelectionEmpty => ("scegli almeno un task da accettare", "select at least one task to accept"),
+    ProposalTaskUnknown => (
+        "il task \"{value}\" non fa parte della proposta",
+        "task \"{value}\" is not in the proposal"
+    ),
+    ProposalDependencyExcluded => (
+        "dipendenza esclusa dalla selezione ({value}): accetta anche il task da cui dipende",
+        "dependency left out of the selection ({value}): select the task it depends on too"
+    ),
 }
 
 /// Lista di regole di permesso a cui appartiene un errore.

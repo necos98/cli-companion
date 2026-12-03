@@ -17,7 +17,8 @@ mod session;
 
 pub(super) use agents::ReadinessLookup;
 pub(super) use commands::{
-    board_set, proposal_decide, task_action, task_create, task_move, task_update, task_update_check, workspace_of,
+    board_set, proposal_decide, proposal_decide_selected, task_action, task_create, task_move, task_update,
+    task_update_check, workspace_of,
 };
 #[cfg(test)]
 pub(super) use lifecycle::START_TIMEOUT_MS;
@@ -131,9 +132,10 @@ impl Registry {
         Ok(out)
     }
 
-    /// Task di una proposta pendente (per verificarne i repository).
-    pub fn proposal_specs(&self, ws: &str, id: &str) -> Result<Vec<TaskSpec>, String> {
-        self.boards.get(ws).ok_or_else(|| format!("proposal not found: {id}"))?.proposal(id).map(|p| p.tasks.clone())
+    /// Task di una proposta pendente che si accettano (per verificarne i
+    /// repository): tutti, o solo quelli di `task_ids`.
+    pub fn proposal_specs(&self, ws: &str, id: &str, task_ids: Option<&[String]>) -> Result<Vec<TaskSpec>, String> {
+        self.boards.get(ws).ok_or_else(|| format!("proposal not found: {id}"))?.selected_specs(id, task_ids)
     }
 
     /// La proposta pendente `id` di `ws`, per `get_proposal`.
@@ -153,24 +155,23 @@ impl Registry {
         self.edit(ws, |b| b.update_proposal(id, specs, ctx, now))
     }
 
+    /// Accetta (tutta, o solo `task_ids`) o scarta la proposta `id`.
     pub fn decide_proposal(
         &mut self,
         ws: &str,
         id: &str,
         accept: bool,
+        task_ids: Option<&[String]>,
         ctx: SpecContext<'_>,
         now: i64,
     ) -> Result<(), String> {
-        self.edit(
-            ws,
-            |b| {
-                if accept {
-                    b.accept_proposal(id, ctx, now).map(|_| ())
-                } else {
-                    b.discard_proposal(id, now)
-                }
-            },
-        )
+        self.edit(ws, |b| {
+            if accept {
+                b.accept_selected(id, task_ids, ctx, now).map(|_| ())
+            } else {
+                b.discard_proposal(id, now)
+            }
+        })
     }
 
     pub fn update_task(
