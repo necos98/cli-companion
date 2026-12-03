@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>cli-companion — nuova UI v2</title>
+<style>
+:root{
+  --background:#06090c;--base:#0a0e12;--surface:#121820;--surface-2:#18212c;--pane:#0e1319;--pane-h:#0d1218;
+  --fg:#e6eef5;--fg2:#c4ced8;--muted:#8a99a8;--faint:#5d6b79;--border:#1c2530;--border-s:#24303d;
+  --primary:#38bdf8;--run:#f5b544;--att:#fb923c;--ok:#34d399;--err:#f87171;--purple:#c084fc;--edge:#3a4857;
+  --r:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#020406;color:var(--fg);font:13px/1.45 "Geist","Segoe UI",system-ui,sans-serif;padding:16px}
+.mono{font-family:"Geist Mono","Cascadia Code",Consolas,monospace}
+h1{font-size:18px;font-weight:600;margin-bottom:4px}
+.sub{color:var(--muted);margin-bottom:14px;max-width:1100px}
+.switch{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.switch button{background:var(--surface);color:var(--fg2);border:1px solid var(--border-s);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit}
+.switch button.on{background:var(--primary);color:#03141d;border-color:var(--primary);font-weight:600}
+.screen{display:none}.screen.on{display:block}
+.note{background:#0b1620;border:1px dashed #1e4a63;color:var(--fg2);border-radius:var(--r);padding:10px 14px;margin-bottom:12px;max-width:1400px}
+.note b{color:var(--primary)}
+/* app frame */
+.app{width:1400px;height:820px;background:var(--background);border:1px solid var(--border-s);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px #0008}
+.title{height:34px;background:var(--base);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 10px;gap:10px;color:var(--muted);font-size:12px}
+.title .dots{display:flex;gap:6px}.title .dots i{width:10px;height:10px;border-radius:50%;background:var(--border-s);display:block}
+.cmdk{margin:0 auto;width:420px;background:var(--surface);border:1px solid var(--border-s);border-radius:7px;padding:3px 10px;color:var(--faint);display:flex;justify-content:space-between}
+.body{flex:1;display:flex;min-height:0}
+.rail{width:52px;background:var(--base);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:4px}
+.rail .ic{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--muted);font-size:16px;position:relative;cursor:default}
+.rail .ic.on{background:var(--surface-2);color:var(--primary)}
+.rail .ic.on:before{content:"";position:absolute;left:-8px;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--primary)}
+.rail .badge{position:absolute;top:2px;right:2px;background:var(--att);color:#1a0d00;font-size:9px;font-weight:700;border-radius:8px;padding:0 4px}
+.rail .sp{flex:1}
+.side{width:250px;background:var(--base);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.side h4{font-size:10.5px;letter-spacing:.08em;color:var(--faint);font-weight:600;padding:12px 12px 6px;display:flex;justify-content:space-between}
+.ws{margin:2px 8px;padding:8px 10px;border-radius:8px;border:1px solid transparent}
+.ws.on{background:var(--surface);border-color:var(--border-s)}
+.ws .n{display:flex;align-items:center;gap:7px;font-weight:500}
+.ws .meta{display:flex;gap:10px;color:var(--muted);font-size:11px;margin:4px 0 0 15px}
+.ws .agents{margin:6px 0 0 15px;display:flex;flex-direction:column;gap:3px}
+.ws .ag{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--fg2)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.d-run{background:var(--run);box-shadow:0 0 0 3px #f5b54422}.d-att{background:var(--att);box-shadow:0 0 0 3px #fb923c33}
+.d-ok{background:var(--ok)}.d-idle{background:var(--faint)}.d-err{background:var(--err)}
+.pulse{animation:p 1.6s infinite}@keyframes p{50%{opacity:.45}}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--pane)}
+.mh{height:46px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:12px;background:var(--pane-h)}
+.mh .t{font-weight:600;font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border-s);background:var(--surface);color:var(--fg2);border-radius:999px;padding:1px 8px;font-size:11px;white-space:nowrap}
+.chip.p{color:var(--primary);border-color:#1e4a63;background:#0b1a24}
+.chip.y{color:var(--run);border-color:#4a3a14;background:#1d170a}
+.chip.o{color:var(--att);border-color:#5a3416;background:#20130a}
+.chip.g{color:var(--ok);border-color:#164a37;background:#0a1d16}
+.chip.r{color:var(--err);border-color:#5a2020;background:#200c0c}
+.chip.v{color:var(--purple);border-color:#45285e;background:#190f22}
+.tabs{display:flex;gap:2px;margin-left:8px}
+.tabs span{padding:5px 10px;border-radius:7px;color:var(--muted);font-size:12px}
+.tabs span.on{background:var(--surface-2);color:var(--fg)}
+.btn{background:var(--surface-2);border:1px solid var(--border-s);color:var(--fg);border-radius:7px;padding:4px 10px;font-size:12px;white-space:nowrap}
+.btn.pr{background:var(--primary);color:#03141d;border-color:var(--primary);font-weight:600}
+.btn.gh{background:transparent}
+.btn.dn{color:var(--err);background:transparent;border-color:#5a2020}
+.right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.content{flex:1;min-height:0;overflow:hidden;padding:16px;display:flex;gap:14px}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r)}
+.card .hd{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);font-weight:600;font-size:12.5px}
+.card .hd small{color:var(--faint);font-weight:400}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px}
+.kpi .l{color:var(--muted);font-size:11px;display:flex;align-items:center;gap:6px}
+.kpi .v{font-size:22px;font-weight:600;margin-top:2px}
+.kpi .s{color:var(--faint);font-size:11px}
+.agentgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px}
+.agent{background:var(--surface-2);border:1px solid var(--border-s);border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:7px}
+.agent.att{border-color:#7a4618;box-shadow:inset 3px 0 0 var(--att)}
+.agent.run{box-shadow:inset 3px 0 0 var(--run)}
+.agent .top{display:flex;align-items:center;gap:8px}
+.av{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:700;color:#06090c;flex:none}
+.agent .nm{font-weight:600}.agent .md{color:var(--muted);font-size:11px}
+.agent .task{color:var(--fg2);font-size:12px}
+.agent .last{font-size:11px;color:var(--muted);background:var(--pane);border:1px solid var(--border);border-radius:6px;padding:5px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent .ft{display:flex;gap:6px;align-items:center}
+.prog{height:4px;background:var(--border);border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;background:var(--run)}
+.feed{padding:6px 12px 12px;display:flex;flex-direction:column}
+.ev{display:flex;gap:9px;padding:7px 0;border-bottom:1px dashed var(--border);font-size:12px}
+.ev:last-child{border:0}
+.ev .tm{color:var(--faint);width:38px;flex:none;font-size:11px}
+.ev .tx{color:var(--fg2)}.ev .tx b{color:var(--fg);font-weight:500}
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:12px}
+.lane{background:var(--pane);border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px;min-height:120px}
+.lane .lh{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.04em}
+.tk{background:var(--surface-2);border:1px solid var(--border-s);border-radius:7px;padding:7px 8px;font-size:12px}
+.tk .id{color:var(--faint);font-size:10.5px}
+.tk .row{display:flex;gap:5px;margin-top:5px;align-items:center;flex-wrap:wrap}
+.tk.prop{border-style:dashed;border-color:#45285e}
+.attn{display:flex;gap:10px;align-items:center;background:#1a1008;border:1px solid #5a3416;border-radius:var(--r);padding:9px 12px}
+.attn .ttl{font-weight:600;color:var(--att)}
+/* matrix */
+table.mx{width:100%;border-collapse:separate;border-spacing:0 6px}
+.mx th{color:var(--faint);font-size:10.5px;text-align:left;font-weight:600;letter-spacing:.06em;padding:0 10px}
+.mx td{background:var(--surface);border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:10px;vertical-align:middle}
+.mx td:first-child{border-left:1px solid var(--border);border-radius:9px 0 0 9px}
+.mx td:last-child{border-right:1px solid var(--border);border-radius:0 9px 9px 0}
+.slots{display:flex;gap:6px;flex-wrap:wrap}
+.slot{display:flex;align-items:center;gap:6px;background:var(--surface-2);border:1px solid var(--border-s);border-radius:7px;padding:4px 8px;font-size:11.5px}
+.bar{display:flex;height:8px;border-radius:4px;overflow:hidden;width:160px;background:var(--border)}
+.bar i{display:block;height:100%}
+/* queue */
+.qwrap{display:flex;gap:12px;flex:1;min-width:0}
+.qcol{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.qcol .qh{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;color:var(--fg2);padding:0 2px}
+.qcol .qh .c{margin-left:auto;color:var(--faint);font-weight:400}
+.qc{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.qc .t{font-weight:500}
+.qc .m{display:flex;gap:5px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:11px}
+.qc.sel{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.dep{color:var(--faint);font-size:11px;display:flex;gap:5px;align-items:center}
+.inbox{width:360px;flex:none;display:flex;flex-direction:column;gap:10px}
+.prp{background:linear-gradient(180deg,#160f20,#121820 40%);border:1px solid #45285e;border-radius:var(--r)}
+.prp .hd{border-bottom-color:#2c1d3d}
+.prp .it{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);align-items:flex-start}
+.prp .it input{margin-top:3px;accent-color:var(--purple)}
+.prp .it .t{font-weight:500}.prp .it .s{color:var(--muted);font-size:11px}
+.prp .ac{display:flex;gap:8px;padding:10px 12px;justify-content:flex-end}
+.detail{padding:12px;display:flex;flex-direction:column;gap:9px;font-size:12px;color:var(--fg2)}
+.detail h5{font-size:10.5px;color:var(--faint);letter-spacing:.07em}
+.steps{display:flex;align-items:center;gap:0;padding:12px}
+.st{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;color:var(--muted);flex:1;position:relative}
+.st:after{content:"";position:absolute;top:7px;left:calc(50% + 10px);right:calc(-50% + 10px);height:2px;background:var(--border-s)}
+.st:last-child:after{display:none}
+.st i{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-s);background:var(--pane);display:block}
+.st.dn i{background:var(--ok);border-color:var(--ok)}.st.dn:after{background:var(--ok)}
+.st.cu i{border-color:var(--run);background:#3a2b0c}.st.cu{color:var(--run)}
+/* chat */
+.chat{flex:1;display:flex;flex-direction:column;min-width:0}
+.msgs{flex:1;overflow:hidden;padding:18px 60px;display:flex;flex-direction:column;gap:14px}
+.u{align-self:flex-end;background:#0b2232;border:1px solid #1e4a63;border-radius:12px 12px 3px 12px;padding:9px 12px;max-width:70%}
+.a{display:flex;gap:10px;max-width:92%}
+.a .bd{display:flex;flex-direction:column;gap:8px;min-width:0;flex:1}
+.a p{color:var(--fg2)}
+.tool{background:var(--pane-h);border:1px solid var(--border-s);border-radius:8px;font-size:12px;overflow:hidden}
+.tool .th{display:flex;align-items:center;gap:8px;padding:6px 10px;color:var(--fg2)}
+.tool .th .k{color:var(--primary);font-weight:600}
+.tool .th .ok{margin-left:auto;color:var(--ok);font-size:11px}
+.code{border-top:1px solid var(--border);padding:8px 10px;font-size:11.5px;line-height:1.6;white-space:pre;color:var(--fg2);background:#080c10}
+.add{color:var(--ok)}.del{color:var(--err)}.cm{color:var(--faint)}.kw{color:var(--purple)}.st2{color:#fbbf24}
+.perm{border:1px solid #7a4618;background:#1a1008;border-radius:9px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.composer{margin:0 60px 16px;background:var(--surface);border:1px solid var(--border-s);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.composer .ph{color:var(--faint)}
+.composer .bt{display:flex;gap:6px;align-items:center}
+.sess{width:230px;flex:none;border-left:1px solid var(--border);background:var(--base);padding:12px;display:flex;flex-direction:column;gap:12px;font-size:12px}
+.sess h5{font-size:10.5px;color:var(--faint);letter-spacing:.07em;margin-bottom:4px}
+.kv{display:flex;justify-content:space-between;color:var(--fg2);padding:2px 0}.kv span:first-child{color:var(--muted)}
+.todo{display:flex;gap:7px;align-items:center;color:var(--fg2);padding:2px 0}
+.cb{width:12px;height:12px;border-radius:3px;border:1.5px solid var(--border-s);flex:none}
+.cb.x{background:var(--ok);border-color:var(--ok)}.cb.w{border-color:var(--run);background:#3a2b0c}
+/* git */
+.gside{width:270px;flex:none;border-right:1px solid var(--border);background:var(--base);overflow:hidden;font-size:12px}
+.gside h4{font-size:10.5px;letter-spacing:.08em;color:var(--faint);font-weight:600;padding:12px 12px 6px}
+.br{display:flex;align-items:center;gap:7px;padding:5px 12px;color:var(--fg2)}
+.br.on{background:var(--surface);color:var(--fg)}
+.br .r{margin-left:auto;color:var(--faint);font-size:11px}
+.graph{flex:1;min-width:0;overflow:hidden;display:flex;flex-direction:column}
+.cmt{display:flex;align-items:center;height:34px;border-bottom:1px solid var(--border);font-size:12px;padding-right:14px}
+.cmt.on{background:#0b1a24}
+.cmt .g{width:120px;flex:none;height:34px}
+.cmt .msg{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center}
+.cmt .au{width:150px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.cmt .h{width:70px;color:var(--faint)}
+.cmt .w{width:70px;color:var(--faint);text-align:right}
+.gdet{width:330px;flex:none;border-left:1px solid var(--border);background:var(--base);padding:12px;display:flex;flex-direction:column;gap:10px;font-size:12px;overflow:hidden}
+.fl{display:flex;gap:6px;align-items:center;color:var(--fg2);padding:2px 0}
+.fl .s{margin-left:auto;font-size:11px}
+.prrow{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);font-size:12px}
+.prrow .t{font-weight:500}
+.prrow .m{color:var(--muted);font-size:11px}
+/* files */
+.tree{width:290px;flex:none;border-right:1px solid var(--border);background:var(--base);font-size:12px;overflow:hidden}
+.tr{display:flex;align-items:center;gap:6px;padding:3px 10px;color:var(--fg2);white-space:nowrap}
+.tr.on{background:var(--surface);color:var(--fg)}
+.tr .gs{margin-left:auto;font-size:10.5px;font-weight:700}
+.prev{flex:1;min-width:0;display:flex;flex-direction:column}
+.crumb{height:36px;display:flex;align-items:center;gap:6px;padding:0 14px;border-bottom:1px solid var(--border);color:var(--muted);font-size:12px}
+.src{flex:1;display:flex;font-size:12px;line-height:1.65;overflow:hidden;background:#080c10}
+.ln{color:var(--faint);text-align:right;padding:10px 10px;border-right:1px solid var(--border);user-select:none}
+.cd{padding:10px 14px;white-space:pre;color:var(--fg2)}
+.hl{background:#0f2a1f;display:block;margin:0 -14px;padding:0 14px}
+/* terminal */
+.term{flex:1;background:#05080b;border:1px solid var(--border);border-radius:9px;display:flex;flex-direction:column;min-width:0}
+.term .ph{height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);font-size:11.5px;color:var(--fg2);background:var(--pane-h);border-radius:9px 9px 0 0}
+.term pre{padding:10px;font-size:11.5px;color:#b7c4d1;line-height:1.55;font-family:"Geist Mono",Consolas,monospace}
+.seg{display:inline-flex;background:var(--surface);border:1px solid var(--border-s);border-radius:8px;padding:2px}
+.seg span{padding:3px 10px;border-radius:6px;color:var(--muted);font-size:11.5px}
+.seg span.on{background:var(--surface-2);color:var(--fg)}
+</style>
+</head><body><h1>cli-companion — nuova UI v2: layout attuale + pannello Task | Git | File</h1><p class="sub">Il layout resta quello di oggi (title bar, rail, sidebar dei workspace, pannello a sinistra dei terminali, griglia dei terminali). Novità: info Git nella sidebar e nelle intestazioni dei pannelli, pannello Task rivisto con le tab Git e File. Dati finti.</p>
+<style>
+.shell{display:flex;flex:1;min-height:0}
+.wrail{width:56px;background:var(--base);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:6px;color:var(--muted)}
+.wrail div{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;font-size:15px}
+.wrail .on{background:var(--surface-2);color:var(--primary)}
+.sb{width:260px;background:var(--base);border-right:1px solid var(--border);display:flex;flex-direction:column;font-size:12.5px}
+.sb h4{font-size:10.5px;letter-spacing:.08em;color:var(--faint);font-weight:600;padding:12px 12px 6px;display:flex;justify-content:space-between}
+.row{margin:2px 6px;border-radius:9px;padding:7px 9px;border:1px solid transparent}
+.row.on{background:var(--surface);border-color:var(--border-s)}
+.row .l1{display:flex;align-items:center;gap:7px}
+.env{font-size:9.5px;font-weight:700;border-radius:4px;padding:1px 4px;background:#0b2232;color:var(--primary)}
+.row .nm{font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .path{color:var(--muted);font-size:11px;padding-left:34px}
+.gitline{display:flex;gap:5px;align-items:center;padding-left:34px;margin-top:3px;flex-wrap:wrap}
+.g-ch{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--fg2);background:var(--pane);border:1px solid var(--border-s);border-radius:5px;padding:0 5px;height:18px}
+.g-ch.dirty{color:var(--run);border-color:#4a3a14}
+.g-ch.pr{color:var(--ok);border-color:#164a37}
+.g-ch.ah{color:var(--primary);border-color:#1e4a63}
+.terms{margin:6px 0 2px 26px;display:flex;flex-direction:column;gap:1px}
+.ti{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;font-size:12px;color:var(--fg2)}
+.ti.on{background:var(--surface-2)}
+.ti .br2{margin-left:auto;font-size:10px;color:var(--faint);font-family:"Geist Mono",Consolas,monospace;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbtn{display:flex;gap:6px;padding-left:34px;margin-top:6px}
+.tbtn span{font-size:11px;border:1px solid var(--border-s);border-radius:6px;padding:2px 7px;color:var(--fg2)}
+.wb{flex:1;display:flex;gap:8px;padding:8px;min-width:0;background:var(--background)}
+.tp{width:300px;flex:none;background:var(--base);border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;font-size:12.5px}
+.tp.wide{width:640px}
+.tp .ph2{height:40px;display:flex;align-items:center;gap:4px;padding:0 6px 0 6px;border-bottom:1px solid var(--border);background:var(--pane-h)}
+.ptabs{display:flex;gap:2px;flex:1}
+.ptabs span{display:flex;align-items:center;gap:5px;padding:5px 9px;border-radius:7px;color:var(--muted);font-size:12.5px;font-weight:500}
+.ptabs span.on{background:var(--surface-2);color:var(--fg)}
+.ptabs b{font-size:10px;background:var(--att);color:#1a0d00;border-radius:8px;padding:0 5px;font-weight:700}
+.ib{width:26px;height:26px;display:grid;place-items:center;border-radius:6px;color:var(--muted);font-size:13px}
+.ib:hover{background:var(--surface-2)}
+.tp .bd2{flex:1;overflow:hidden;padding:10px;display:flex;flex-direction:column;gap:12px}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.sum div{background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:5px 6px;text-align:center}
+.sum div.on{border-color:var(--primary)}
+.sum .v{font-size:15px;font-weight:600}.sum .l{font-size:10px;color:var(--muted)}
+.sec{display:flex;flex-direction:column;gap:6px}
+.sec .sh{display:flex;align-items:center;gap:6px;font-size:10.5px;letter-spacing:.07em;color:var(--faint);font-weight:600}
+.sec .sh .c{color:var(--muted);font-weight:500}
+.sec .sh .x{margin-left:auto;letter-spacing:0;font-weight:400}
+.pc{border:1px solid #1e4a63;background:#08141c;border-radius:10px;padding:9px;display:flex;flex-direction:column;gap:6px}
+.pc .ph3{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--primary);font-weight:600;letter-spacing:.04em}
+.pc .ph3 .w{margin-left:auto;color:var(--faint);font-weight:400;letter-spacing:0}
+.pt{display:flex;gap:7px;align-items:flex-start;padding:4px 2px;border-radius:6px}
+.pt input{margin-top:2px;accent-color:var(--primary)}
+.pt .t{font-size:12px;font-weight:500}.pt .s{font-size:10.5px;color:var(--muted)}
+.pt .ex{margin-left:auto;color:var(--faint);font-size:11px}
+.pt.open{background:var(--surface)}
+.spec{margin:0 2px 2px 23px;font-size:11px;color:var(--fg2);border-left:2px solid var(--border-s);padding:2px 0 2px 8px}
+.pacts{display:flex;gap:6px}.pacts .btn{flex:1;text-align:center;padding:5px 0}
+.ac2{border:1px solid #7a4618;background:#1a1008;border-radius:10px;padding:8px 9px;display:flex;flex-direction:column;gap:6px}
+.ac2 .t{font-weight:500}
+.rc{border:1px solid var(--border);background:var(--surface);border-radius:9px;padding:8px 9px;display:flex;gap:8px}
+.rc .bd3{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.rc .who{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--fg2)}
+.rc .t{font-weight:500;font-size:12.5px}
+.rc .m{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:10.5px;color:var(--muted)}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid #5a4416;border-top-color:var(--run);flex:none;margin-top:2px;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+.qr{display:flex;align-items:center;gap:7px;padding:5px 4px;border-radius:6px}
+.qr:hover,.qr.h{background:var(--surface-2)}
+.qr .n{font-family:"Geist Mono",monospace;font-size:10.5px;color:var(--faint);width:12px}
+.qr .gr{color:var(--faint);font-size:10px}
+.qr .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr .hold{font-size:10.5px;color:var(--faint);display:block}
+.qr .acts{display:none;gap:2px}.qr.h .acts{display:flex}
+.dn2{display:flex;align-items:center;gap:7px;padding:4px 4px;color:var(--fg2);font-size:12px}
+.dn2 .ok{color:var(--ok)}
+.pfoot{display:flex;gap:6px;padding:8px;border-top:1px solid var(--border)}
+.pfoot .btn{flex:1;text-align:center;padding:6px 0}
+.grid2{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:8px;min-width:0}
+.pane{background:#05080b;border:1px solid var(--border);border-radius:9px;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.pane.f{border-color:#1e4a63}
+.pane .phd{height:30px;display:flex;align-items:center;gap:7px;padding:0 9px;border-bottom:1px solid var(--border);background:var(--pane-h);font-size:11.5px;color:var(--fg2)}
+.pane pre{padding:8px 10px;font-size:11px;color:#b7c4d1;line-height:1.5;font-family:"Geist Mono",Consolas,monospace;overflow:hidden}
+.subt{display:flex;gap:2px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:2px}
+.subt span{flex:1;text-align:center;padding:3px 0;border-radius:6px;color:var(--muted);font-size:11.5px}
+.subt span.on{background:var(--surface-2);color:var(--fg)}
+.cl{display:flex;gap:8px;padding:5px 2px;border-bottom:1px solid var(--border);align-items:flex-start}
+.cl.on{background:#0b1a24;border-radius:6px}
+.cl .gl{width:28px;flex:none;align-self:stretch}
+.cl .tx{flex:1;min-width:0}
+.cl .tx .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.cl .tx .m{font-size:10.5px;color:var(--muted);display:flex;gap:5px;align-items:center}
+.brr{display:flex;align-items:center;gap:6px;padding:4px 4px;font-size:12px;color:var(--fg2);border-radius:6px}
+.brr .r{margin-left:auto;font-size:10.5px;color:var(--faint)}
+.split{display:flex;gap:10px;flex:1;min-height:0}
+.split .lft{width:280px;flex:none;display:flex;flex-direction:column;gap:8px;min-height:0}
+.split .rgt{flex:1;min-width:0;border-left:1px solid var(--border);padding-left:10px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.diff{background:#080c10;border:1px solid var(--border);border-radius:7px;font-size:11px;line-height:1.55;white-space:pre;padding:6px 8px;color:var(--fg2);overflow:hidden;font-family:"Geist Mono",Consolas,monospace}
+.diff .hh{color:var(--primary)}
+.warn{border:1px dashed #4a3a14;background:#1d170a;color:var(--run);border-radius:8px;padding:7px 9px;font-size:11.5px}
+</style>
+
+<div class="switch" id="sw">
+  <button class="on" data-s="v1">1 · Tab Task (coda + proposte)</button>
+  <button data-s="v2">2 · Tab Git: commit e branch</button>
+  <button data-s="v3">3 · Tab Git allargato: dettaglio commit</button>
+  <button data-s="v4">4 · Tab Git: pull request</button>
+  <button data-s="v5">5 · Tab File allargato</button>
+  <button data-s="v6">6 · Chat unificata (concept, dopo la ricerca)</button>
+</div>
+
+<template id="chrome-side">
+  <div class="wrail"><div class="on">⌨</div><div>✉</div><div>🏢</div><div>⇣</div><div style="margin-top:auto">⚙</div></div>
+  <div class="sb">
+    <h4>WORKSPACE <span>＋</span></h4>
+    <div class="row on">
+      <div class="l1"><span>▾</span><span class="env">WIN</span><span class="nm">muse-companion</span><span class="dot d-att pulse"></span><span class="chip" style="height:18px">2</span></div>
+      <div class="path mono">F:\altre_robe\muse-companion</div>
+      <div class="gitline"><span class="g-ch mono" title="Branch del checkout principale">⎇ main</span><span class="g-ch ah mono" title="Commit avanti/indietro rispetto a origin">↑2 ↓0</span><span class="g-ch dirty" title="Modifiche non committate nel checkout principale">● 3 modifiche</span><span class="g-ch pr" title="Pull request aperte">⇄ 1 PR</span></div>
+      <div class="terms">
+        <div class="ti on"><span class="dot d-att"></span><span class="av" style="background:var(--att);width:15px;height:15px;font-size:8px;border-radius:4px">BF</span>Bug Fixer<span class="br2" title="task/fix-pty-resize">⎇ fix-pty-resize</span></div>
+        <div class="ti"><span class="dot d-run pulse"></span><span class="av" style="background:var(--run);width:15px;height:15px;font-size:8px;border-radius:4px">GE</span>General<span class="br2">⎇ git-history-view</span></div>
+        <div class="ti"><span class="dot d-run pulse"></span><span class="av" style="background:var(--primary);width:15px;height:15px;font-size:8px;border-radius:4px">IN</span>Intake<span class="br2">⎇ main</span></div>
+        <div class="ti"><span class="dot d-idle"></span>PowerShell<span class="br2">⎇ main</span></div>
+      </div>
+      <div class="tbtn"><span>☰ Tasks 2 · 4</span><span>＋ Nuovo ▾</span></div>
+    </div>
+    <div class="row"><div class="l1"><span>▸</span><span class="env">WSL</span><span class="nm">sito-vetrina</span><span class="dot d-run pulse"></span><span class="chip" style="height:18px">1</span></div>
+      <div class="gitline"><span class="g-ch mono">⎇ main</span><span class="g-ch ah mono">↑0 ↓3</span></div></div>
+    <div class="row"><div class="l1"><span>▸</span><span class="env">WIN</span><span class="nm">api-gestionale</span><span class="dot d-ok"></span></div>
+      <div class="gitline"><span class="g-ch mono">⎇ main</span><span class="g-ch pr">⇄ 2 PR</span></div></div>
+    <div class="row"><div class="l1"><span>▸</span><span class="env">WIN</span><span class="nm">dotfiles</span></div>
+      <div class="gitline"><span class="g-ch mono">⎇ master</span><span class="g-ch dirty">● 1</span></div></div>
+    <div class="row"><div class="l1"><span>▸</span><span class="env">WIN</span><span class="nm">appunti</span></div>
+      <div class="gitline"><span class="g-ch" style="color:var(--faint)">non è un repository git</span></div></div>
+  </div>
+</template>
+
+<template id="grid">
+  <div class="grid2">
+    <div class="pane f"><div class="phd"><span class="dot d-att pulse"></span><b>Bug Fixer</b><span style="color:var(--muted)">· fix-pty-resize</span><span class="g-ch mono" style="margin-left:auto">⎇ task/fix-pty-resize</span></div><pre>● Bash(cargo test --test pty)
+  ╭──────────────────────────────────╮
+  │ Do you want to proceed?          │
+  │ ❯ 1. Yes                         │
+  │   2. Yes, and don't ask again    │
+  │   3. No                          │
+  ╰──────────────────────────────────╯</pre></div>
+    <div class="pane"><div class="phd"><span class="dot d-run pulse"></span><b>General</b><span style="color:var(--muted)">· git-history-view</span><span class="g-ch mono" style="margin-left:auto">⎇ task/git-history-view</span></div><pre>● Edit(src/components/git/CommitList.tsx)
+  ⎿  Updated with 84 additions
+● Bash(npm run typecheck)
+  ⎿  (no errors)</pre></div>
+    <div class="pane"><div class="phd"><span class="dot d-run pulse"></span><b>Intake</b><span class="g-ch mono" style="margin-left:auto">⎇ main</span></div><pre>&gt; aggiungi la storia delle PR
+● Grep("pr_url", src-tauri/src)</pre></div>
+    <div class="pane"><div class="phd"><span class="dot d-idle"></span><b>PowerShell</b><span class="g-ch mono" style="margin-left:auto">⎇ main</span></div><pre>PS F:\altre_robe\muse-companion&gt; git status
+On branch main
+Changes not staged for commit: 3 files</pre></div>
+  </div>
+</template>
+
+<template id="ph-task"><div class="ph2"><div class="ptabs"><span class="on">☰ Task <b>2</b></span><span>⎇ Git</span><span>🗀 File</span></div><span class="ib" title="Pausa coda">⏸</span><span class="ib" title="Tasks Manager">⤢</span><span class="ib" title="Comprimi">«</span></div></template>
+<template id="ph-git"><div class="ph2"><div class="ptabs"><span>☰ Task <b>2</b></span><span class="on">⎇ Git</span><span>🗀 File</span></div><span class="ib" title="Aggiorna">⟳</span><span class="ib" title="Allarga / stringi">↔</span><span class="ib" title="Comprimi">«</span></div></template>
+<template id="ph-file"><div class="ph2"><div class="ptabs"><span>☰ Task <b>2</b></span><span>⎇ Git</span><span class="on">🗀 File</span></div><span class="ib" title="Allarga / stringi">↔</span><span class="ib" title="Comprimi">«</span></div></template>
+
+<!-- ===== V1 TASK ===== -->
+<section class="screen on" id="v1">
+  <div class="note"><b>Tab Task.</b> Il pannello resta dov'è (a sinistra dei terminali). In alto ci sono le tab <b>Task | Git | File</b>, con il badge "ti aspetta" sempre visibile anche quando sei su un'altra tab. Cosa cambia nella UX:
+  <br>• <b>Riepilogo cliccabile</b> (In corso / Coda / Proposte / Fatti): fa da filtro rapido e scorre alla sezione.
+  <br>• <b>Proposte</b>: ogni task ha una checkbox e una freccia ▸ per leggere la specifica in linea. Si può accettarne solo una parte (le dipendenze necessarie vengono incluse da sole).
+  <br>• <b>Serve a te</b>: la richiesta di permesso o la domanda mostra il testo e il pulsante "Vai al terminale".
+  <br>• <b>In corso</b>: avatar e bot, titolo, stato e tempo, branch del worktree e modello.
+  <br>• <b>In coda</b>: si vede il motivo dell'attesa ("attende X"). Passando sopra con il mouse compaiono azioni rapide (in cima, apri, elimina), e il drag resta.
+  <br>• <b>Fatti di recente</b>, comprimibile: gli ultimi 3, con l'esito della consegna (unito / PR).</div>
+  <div class="app"><div class="title"><div class="dots"><i></i><i></i><i></i></div>cli-companion<span style="margin-left:12px" class="chip">Globale</span><span class="chip p">muse-companion</span><span class="chip">sito-vetrina</span></div>
+  <div class="shell" data-c="1"><div class="wb">
+    <div class="tp"><div data-ph="task"></div>
+      <div class="bd2">
+        <div class="sum"><div><div class="v" style="color:var(--run)">2<span style="font-size:10px;color:var(--faint)">/3</span></div><div class="l">in corso</div></div><div><div class="v">4</div><div class="l">in coda</div></div><div class="on"><div class="v" style="color:var(--primary)">1</div><div class="l">proposte</div></div><div><div class="v" style="color:var(--ok)">6</div><div class="l">fatti oggi</div></div></div>
+        <div class="sec"><div class="sh">SERVE A TE <span class="c">2</span></div>
+          <div class="ac2"><div style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--att);font-weight:600"><span class="dot d-att pulse"></span>PERMESSO · BUG FIXER</div><div class="t">Il resize del PTY perde l'ultima riga</div><div class="mono" style="font-size:11px;color:var(--fg2);background:var(--pane);border:1px solid var(--border);border-radius:5px;padding:3px 6px">Bash: cargo test --test pty</div><div class="pacts"><span class="btn">Vai al terminale →</span></div></div>
+          <div class="pc"><div class="ph3">✦ PROPOSTA DA TASK INTAKE <span class="w">10:31</span></div>
+            <div class="pt open"><input type="checkbox" checked><div><div class="t">Comandi Git nel backend</div><div class="s">General SONNET · nessuna dipendenza</div></div><span class="ex">▾</span></div>
+            <div class="spec"><b>Obiettivo:</b> comandi Tauri di sola lettura per log, branch, stato e diff del repository del workspace… <span style="color:var(--primary)">apri tutto</span></div>
+            <div class="pt"><input type="checkbox" checked><div><div class="t">Tab Git nel pannello</div><div class="s">General · ⛓ Comandi Git</div></div><span class="ex">▸</span></div>
+            <div class="pt"><input type="checkbox" checked><div><div class="t">Storia delle pull request</div><div class="s">General · ⛓ Comandi Git</div></div><span class="ex">▸</span></div>
+            <div class="pt"><input type="checkbox"><div><div class="t">File explorer</div><div class="s">General · nessuna dipendenza</div></div><span class="ex">▸</span></div>
+            <div class="pt"><input type="checkbox" checked><div><div class="t">Review: pannello Git</div><div class="s"><span class="chip v" style="height:15px;font-size:9.5px">review</span> Reviewer · Opus</div></div><span class="ex">▸</span></div>
+            <div class="pacts"><span class="btn dn">Scarta tutto</span><span class="btn pr">Accetta 4 di 5</span></div></div>
+        </div>
+        <div class="sec"><div class="sh">IN CORSO <span class="c">2/3</span></div>
+          <div class="rc"><div class="spin"></div><div class="bd3"><div class="who"><span class="av" style="background:var(--run);width:14px;height:14px;font-size:7px;border-radius:4px">GE</span>General<span style="color:var(--faint)">· Sonnet</span></div><div class="t">Vista storia Git</div><div class="m"><span>24 min</span>·<span class="mono">⎇ task/git-history-view</span></div></div></div>
+          <div class="rc" style="border-color:#7a4618"><span style="color:var(--att)">⚠</span><div class="bd3"><div class="who"><span class="av" style="background:var(--att);width:14px;height:14px;font-size:7px;border-radius:4px">BF</span>Bug Fixer<span style="color:var(--faint)">· Opus</span></div><div class="t">Il resize del PTY perde l'ultima riga</div><div class="m" style="color:var(--att)">Richiede attenzione · 12 min</div></div></div>
+        </div>
+        <div class="sec"><div class="sh">IN CODA <span class="c">4</span><span class="x">trascina per riordinare</span></div>
+          <div class="qr"><span class="gr">⋮⋮</span><span class="n">1</span><span class="t">Sidebar con info Git<span class="hold">General</span></span></div>
+          <div class="qr h"><span class="gr">⋮⋮</span><span class="n">2</span><span class="t">Storia delle PR<span class="hold">⛓ attende <i>Vista storia Git</i></span></span><span class="acts"><span class="ib" title="In cima">⤒</span><span class="ib" title="Apri">↗</span><span class="ib" title="Elimina" style="color:var(--err)">✕</span></span></div>
+          <div class="qr"><span class="gr">⋮⋮</span><span class="n">3</span><span class="t">File explorer<span class="hold">General</span></span></div>
+          <div class="qr"><span class="gr">⋮⋮</span><span class="n">4</span><span class="t">Review: pannello Git<span class="hold">⛓ attende 3 task</span></span></div>
+        </div>
+        <div class="sec"><div class="sh">FATTI DI RECENTE <span class="c">6</span><span class="x">▾</span></div>
+          <div class="dn2"><span class="ok">✓</span>Analisi proxy Headroom<span class="chip g" style="margin-left:auto;height:17px">unito</span></div>
+          <div class="dn2"><span class="ok">✓</span>Intake più autonomo<span class="chip p" style="margin-left:auto;height:17px">PR #42</span></div>
+        </div>
+      </div>
+      <div class="pfoot"><span class="btn">＋ Nuovo task</span><span class="btn">✦ Task Intake</span></div>
+    </div>
+    <div data-grid></div>
+  </div></div></div>
+</section>
+
+<!-- ===== V2 GIT ===== -->
+<section class="screen" id="v2">
+  <div class="note"><b>Tab Git, larghezza normale.</b> Tre sotto-viste: <b>Commit | Branch | PR</b>. In <i>Commit</i> c'è la lista con un mini-grafo, l'autore (bot o persona) e il branch. Il selettore in alto filtra per branch: <i>tutti</i>, <i>main</i> o il branch di un agente. In <i>Branch</i> i branch sono raggruppati in principali, degli agenti (con lo stato del task e il worktree) e remoti. Un clic su un commit allarga il pannello (schermata 3).</div>
+  <div class="app"><div class="title"><div class="dots"><i></i><i></i><i></i></div>cli-companion<span style="margin-left:12px" class="chip">Globale</span><span class="chip p">muse-companion</span></div>
+  <div class="shell" data-c="1"><div class="wb">
+    <div class="tp"><div data-ph="git"></div>
+      <div class="bd2">
+        <div class="subt"><span class="on">Commit</span><span>Branch</span><span>PR 1</span></div>
+        <div style="display:flex;gap:6px"><span class="chip" style="flex:1">Branch: tutti ▾</span><span class="chip">🔍</span></div>
+        <div>
+          <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><line x1="19" y1="14" x2="19" y2="36" stroke="#f5b544" stroke-width="2"/><circle cx="19" cy="14" r="4" fill="#f5b544"/></svg><div class="tx"><div class="t">feat: lista commit con mini-grafo</div><div class="m"><span class="av" style="background:var(--run);width:13px;height:13px;font-size:7px;border-radius:3px">GE</span>General · 2 min · <span class="mono" style="color:var(--run)">git-history-view</span></div></div></div>
+          <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><line x1="19" y1="0" x2="19" y2="36" stroke="#f5b544" stroke-width="2"/><circle cx="7" cy="14" r="4" fill="#fb923c" stroke="#38bdf8"/></svg><div class="tx"><div class="t">fix(pty): niente arrotondamento delle righe</div><div class="m"><span class="av" style="background:var(--att);width:13px;height:13px;font-size:7px;border-radius:3px">BF</span>Bug Fixer · 6 min · <span class="mono" style="color:var(--att)">fix-pty-resize</span></div></div></div>
+          <div class="cl on"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><line x1="19" y1="0" x2="19" y2="18" stroke="#f5b544" stroke-width="2"/><path d="M19 18 C19 30 7 26 7 36" stroke="#f5b544" stroke-width="2" fill="none"/><circle cx="19" cy="12" r="4" fill="#f5b544"/></svg><div class="tx"><div class="t">feat: comando git_log con paginazione</div><div class="m"><span class="av" style="background:var(--run);width:13px;height:13px;font-size:7px;border-radius:3px">GE</span>General · 14 min</div></div></div>
+          <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><circle cx="7" cy="14" r="4" fill="#38bdf8"/></svg><div class="tx"><div class="t">v0.28.3: esplorazione delegata a Haiku</div><div class="m">tu · ieri · <span class="chip p" style="height:15px;font-size:9.5px">main</span><span class="chip" style="height:15px;font-size:9.5px">v0.28.3</span></div></div></div>
+          <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><circle cx="7" cy="14" r="4" fill="#38bdf8"/></svg><div class="tx"><div class="t">v0.28.2: fix del Reviewer in testa alla coda</div><div class="m">General · squash · 2 g</div></div></div>
+          <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><circle cx="7" cy="14" r="4" fill="#38bdf8"/><circle cx="7" cy="14" r="1.6" fill="#06090c"/></svg><div class="tx"><div class="t">Merge branch 'remove-goals'</div><div class="m">tu · 4 g</div></div></div>
+        </div>
+        <div class="sec"><div class="sh">BRANCH DEGLI AGENTI <span class="c">3</span><span class="x">anteprima della sotto-vista Branch</span></div>
+          <div class="brr"><span class="dot d-att"></span><span class="mono">task/fix-pty-resize</span><span class="r">BF · ↑2</span></div>
+          <div class="brr"><span class="dot d-run pulse"></span><span class="mono">task/git-history-view</span><span class="r">GE · ↑5</span></div>
+          <div class="brr"><span class="dot d-ok"></span><span class="mono">task/intake-haiku</span><span class="r">PR #43</span></div>
+        </div>
+      </div>
+    </div>
+    <div data-grid></div>
+  </div></div></div>
+</section>
+
+<!-- ===== V3 GIT WIDE ===== -->
+<section class="screen" id="v3">
+  <div class="note"><b>Tab Git allargato.</b> Con un clic su un commit (oppure con ↔) il pannello si allarga e la griglia dei terminali si restringe, ma resta visibile. A destra compare il dettaglio: messaggio, bot e task collegato, file cambiati e il diff del file selezionato. Con Esc o ↔ il pannello torna stretto. La larghezza si ricorda per ogni tab.</div>
+  <div class="app"><div class="title"><div class="dots"><i></i><i></i><i></i></div>cli-companion<span style="margin-left:12px" class="chip">Globale</span><span class="chip p">muse-companion</span></div>
+  <div class="shell" data-c="1"><div class="wb">
+    <div class="tp wide"><div data-ph="git"></div>
+      <div class="bd2"><div class="split">
+        <div class="lft">
+          <div class="subt"><span class="on">Commit</span><span>Branch</span><span>PR 1</span></div>
+          <div>
+            <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><circle cx="19" cy="14" r="4" fill="#f5b544"/><line x1="19" y1="18" x2="19" y2="36" stroke="#f5b544" stroke-width="2"/></svg><div class="tx"><div class="t">feat: lista commit con mini-grafo</div><div class="m">General · 2 min</div></div></div>
+            <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><line x1="19" y1="0" x2="19" y2="36" stroke="#f5b544" stroke-width="2"/><circle cx="7" cy="14" r="4" fill="#fb923c"/></svg><div class="tx"><div class="t">fix(pty): niente arrotondamento</div><div class="m">Bug Fixer · 6 min</div></div></div>
+            <div class="cl on"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><line x1="19" y1="0" x2="19" y2="18" stroke="#f5b544" stroke-width="2"/><circle cx="19" cy="12" r="4" fill="#f5b544"/></svg><div class="tx"><div class="t">feat: comando git_log con paginazione</div><div class="m">General · 14 min</div></div></div>
+            <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><circle cx="7" cy="14" r="4" fill="#38bdf8"/></svg><div class="tx"><div class="t">v0.28.3: esplorazione delegata a Haiku</div><div class="m">tu · ieri</div></div></div>
+            <div class="cl"><svg class="gl" height="36"><line x1="7" y1="0" x2="7" y2="36" stroke="#38bdf8" stroke-width="2"/><circle cx="7" cy="14" r="4" fill="#38bdf8"/></svg><div class="tx"><div class="t">v0.28.2: fix del Reviewer</div><div class="m">General · 2 g</div></div></div>
+          </div>
+        </div>
+        <div class="rgt">
+          <div style="font-weight:600;font-size:13px">feat: comando git_log con paginazione</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap"><span class="chip mono">c44e019</span><span class="chip">General · Sonnet</span><span class="chip y">task git-history-view ↗</span><span class="chip">oggi 10:28</span></div>
+          <div class="sec"><div class="sh">FILE CAMBIATI <span class="c">4</span></div>
+            <div class="fl mono" style="background:var(--surface);border-radius:5px;padding:2px 5px"><span style="color:var(--ok)">A</span> src-tauri/src/git/log.rs<span class="s add">+148</span></div>
+            <div class="fl mono"><span style="color:var(--run)">M</span> src-tauri/src/lib.rs<span class="s add">+2</span></div>
+            <div class="fl mono"><span style="color:var(--ok)">A</span> src/bindings/GitCommit.ts<span class="s add">+12</span></div>
+            <div class="fl mono"><span style="color:var(--run)">M</span> src/lib/tauri.ts<span class="s"><span class="add">+6</span> <span class="del">−1</span></span></div></div>
+<div class="diff"><span class="hh">@@ -0,0 +1,148 @@</span>
+<span class="add">+/// Elenca i commit del repository, dal più recente.</span>
+<span class="add">+#[tauri::command]</span>
+<span class="add">+pub async fn git_log(workspace_id: String, refs: GitRefs,</span>
+<span class="add">+                     skip: u32, limit: u32) -&gt; Result&lt;Vec&lt;GitCommit&gt;, String&gt; {</span>
+<span class="add">+    let repo = workspace_repo(&amp;workspace_id)?;</span>
+<span class="add">+    let out = git(&amp;repo, &amp;["log", "--format=%H%x1f%P%x1f%an…</span></div>
+        </div>
+      </div></div>
+    </div>
+    <div data-grid></div>
+  </div></div></div>
+</section>
+
+<!-- ===== V4 PR ===== -->
+<section class="screen" id="v4">
+  <div class="note"><b>Tab Git, sotto-vista PR.</b> È la storia delle pull request del repository (aperte, unite, chiuse), letta con <span class="mono">gh</span>. Una PR aperta da un worker mostra il bot e il task collegato. Ci sono lo stato dei check, il badge "review" e il link per aprirla su GitHub. Se <span class="mono">gh</span> manca o non è autenticato, compare un avviso. Se il workspace consegna in <span class="mono">local_merge</span> e non ci sono PR, la lista è vuota con una spiegazione.</div>
+  <div class="app"><div class="title"><div class="dots"><i></i><i></i><i></i></div>cli-companion<span style="margin-left:12px" class="chip">Globale</span><span class="chip p">muse-companion</span></div>
+  <div class="shell" data-c="1"><div class="wb">
+    <div class="tp"><div data-ph="git"></div>
+      <div class="bd2">
+        <div class="subt"><span>Commit</span><span>Branch</span><span class="on">PR 1</span></div>
+        <div class="subt" style="font-size:10px"><span class="on">Aperte</span><span>Unite</span><span>Chiuse</span><span>Tutte</span></div>
+        <div class="rc" style="flex-direction:column;gap:4px"><div style="display:flex;gap:6px;align-items:center"><span class="chip g" style="height:17px">● aperta</span><span style="color:var(--faint)">#43</span><span style="margin-left:auto" class="ib">↗</span></div><div class="t" style="font-weight:500">Intake: esplorazione delegata a Haiku</div><div class="m" style="font-size:10.5px;color:var(--muted)"><span class="mono">task/intake-haiku → main</span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="chip g" style="height:17px">✓ check 6/6</span><span class="chip p" style="height:17px">approvata</span><span class="chip" style="height:17px">General</span></div></div>
+        <div class="sh" style="font-size:10.5px;letter-spacing:.07em;color:var(--faint);font-weight:600">RECENTI</div>
+        <div class="brr"><span class="chip v" style="height:17px">⇄</span>#42 Intake più autonomo<span class="r">ieri</span></div>
+        <div class="brr"><span class="chip v" style="height:17px">⇄</span>#41 Headroom e tool<span class="r">3 g</span></div>
+        <div class="brr"><span class="chip r" style="height:17px">✕</span>#39 Dashboard obiettivi<span class="r">5 g</span></div>
+        <div class="brr"><span class="chip v" style="height:17px">⇄</span>#38 Remove goals<span class="r">5 g</span></div>
+        <div class="warn">Esempio di stato vuoto: «GitHub CLI non autenticato: esegui <span class="mono">gh auth login</span> in un terminale.»</div>
+      </div>
+    </div>
+    <div data-grid></div>
+  </div></div></div>
+</section>
+
+<!-- ===== V5 FILE ===== -->
+<section class="screen" id="v5">
+  <div class="note"><b>Tab File.</b> Da stretto mostra solo l'albero. Con un clic su un file si allarga con l'anteprima, in sola lettura. Il selettore "Vista" sceglie tra il checkout principale e il worktree di un agente. L'albero rispetta <span class="mono">.gitignore</span> e mostra i badge git (M, A, ??). Azioni disponibili: copia il percorso, apri nell'editor di sistema, mostra nella cartella. I file binari o troppo grandi non si aprono in anteprima.</div>
+  <div class="app"><div class="title"><div class="dots"><i></i><i></i><i></i></div>cli-companion<span style="margin-left:12px" class="chip">Globale</span><span class="chip p">muse-companion</span></div>
+  <div class="shell" data-c="1"><div class="wb">
+    <div class="tp wide"><div data-ph="file"></div>
+      <div class="bd2"><div class="split">
+        <div class="lft" style="width:230px">
+          <span class="chip" style="justify-content:space-between">Vista: <b class="mono" style="color:var(--fg)">worktree fix-pty-resize</b> ▾</span>
+          <span class="chip">🔍 filtra file…</span>
+          <div class="mono" style="font-size:12px">
+            <div class="tr">▾ 🗀 src-tauri</div>
+            <div class="tr" style="padding-left:20px">▾ 🗀 src</div>
+            <div class="tr" style="padding-left:32px">▸ 🗀 agents</div>
+            <div class="tr" style="padding-left:32px">▸ 🗀 automation</div>
+            <div class="tr" style="padding-left:32px">▾ 🗀 pty<span class="gs" style="color:var(--run)">●</span></div>
+            <div class="tr on" style="padding-left:44px">🗎 mod.rs<span class="gs" style="color:var(--run)">M</span></div>
+            <div class="tr" style="padding-left:44px">🗎 spawn.rs</div>
+            <div class="tr" style="padding-left:44px">🗎 tests.rs<span class="gs" style="color:var(--ok)">A</span></div>
+            <div class="tr" style="padding-left:20px">🗎 Cargo.toml</div>
+            <div class="tr">▸ 🗀 src</div>
+            <div class="tr">▸ 🗀 docs</div>
+            <div class="tr">🗎 package.json</div>
+            <div class="tr">🗎 README.md</div>
+          </div>
+        </div>
+        <div class="rgt">
+          <div style="display:flex;gap:6px;align-items:center" class="mono"><span style="color:var(--muted)">src-tauri/src/pty/</span><b>mod.rs</b><span class="chip o">M</span><span style="margin-left:auto" class="ib" title="Copia percorso">⧉</span><span class="ib" title="Apri nell'editor">↗</span></div>
+          <div class="src mono" style="border:1px solid var(--border);border-radius:7px"><div class="ln">170<br>171<br>172<br>173<br>174<br>175<br>176<br>177<br>178<br>179<br>180</div>
+<div class="cd"><span class="cm">/// Ridimensiona il PTY della tab indicata.</span>
+#[tauri::command]
+<span class="kw">pub fn</span> pty_resize(id: <span class="kw">u32</span>, cols: <span class="kw">u16</span>, rows: <span class="kw">u16</span>) {
+<span class="hl">    <span class="kw">let</span> rows = rows.max(<span class="st2">1</span>);</span><span class="hl">    <span class="kw">let</span> cols = cols.max(<span class="st2">1</span>);</span>    <span class="kw">let</span> map = state.sessions.lock()?;
+    <span class="kw">let</span> s = map.get(&amp;id)?;
+    s.master.resize(PtySize { rows, cols, .. })
+}
+</div></div>
+        </div>
+      </div></div>
+    </div>
+    <div data-grid></div>
+  </div></div></div>
+</section>
+
+<!-- ===== V6 CHAT ===== -->
+<section class="screen" id="v6">
+  <div class="note"><b>Chat unificata, solo un concept.</b> Questa parte non va in implementazione adesso: prima un task di ricerca studia i protocolli dei tre agenti e fa un prototipo. L'idea: un interruttore <b>Terminale | Chat</b> nell'intestazione del pannello di un agente. La chat è la stessa per Claude Code, OpenCode e Pi: messaggi, chiamate ai tool con il diff, permessi come card con i pulsanti.</div>
+  <div class="app"><div class="title"><div class="dots"><i></i><i></i><i></i></div>cli-companion</div>
+  <div class="shell" data-c="1"><div class="wb">
+    <div class="tp"><div data-ph="task"></div><div class="bd2" style="color:var(--faint)">…</div></div>
+    <div class="pane f" style="flex:1"><div class="phd"><span class="dot d-att pulse"></span><b>Bug Fixer</b><span style="color:var(--muted)">· Claude Code · Opus</span><span style="margin-left:auto" class="seg"><span>Terminale</span><span class="on">Chat</span></span></div>
+      <div class="msgs" style="padding:14px 40px">
+        <div class="a"><div class="av" style="background:var(--att)">BF</div><div class="bd"><p>Ho trovato la causa: le righe vengono arrotondate per difetto. Correggo e aggiungo un test.</p>
+          <div class="tool"><div class="th"><span class="k">Edit</span><span class="mono">src-tauri/src/pty/mod.rs</span><span class="ok" style="color:var(--fg2)"><span class="add">+4</span> <span class="del">−2</span></span></div>
+<div class="code mono"><span class="del">175 −     let rows = (rows as f32 * 0.98) as u16;</span>
+<span class="add">175 +     let rows = rows.max(1);</span></div></div>
+          <div class="perm"><div style="display:flex;gap:8px;align-items:center"><span class="dot d-att pulse"></span><b style="color:var(--att)">Permesso richiesto</b><span style="color:var(--muted)">· Bash</span></div><div class="code mono" style="border:1px solid var(--border);border-radius:6px">cargo test --test pty</div><div style="display:flex;gap:6px"><span class="btn pr">Consenti</span><span class="btn">Sempre</span><span class="btn dn">Nega</span></div></div>
+        </div></div>
+      </div>
+      <div class="composer" style="margin:0 40px 14px"><span class="ph">Scrivi all'agente…</span></div>
+    </div>
+  </div></div></div>
+</section>
+
+<script>
+const cs=document.getElementById('chrome-side').content, gr=document.getElementById('grid').content;
+const phs={task:document.getElementById('ph-task').content,git:document.getElementById('ph-git').content,file:document.getElementById('ph-file').content};
+document.querySelectorAll('.shell[data-c]').forEach(s=>s.insertBefore(cs.cloneNode(true),s.firstChild));
+document.querySelectorAll('[data-grid]').forEach(g=>g.replaceWith(gr.cloneNode(true)));
+document.querySelectorAll('[data-ph]').forEach(p=>p.replaceWith(phs[p.dataset.ph].cloneNode(true)));
+document.querySelectorAll('.tp.wide').forEach(t=>{const g=t.parentElement.querySelector('.grid2'); if(g){g.style.gridTemplateColumns='1fr';g.style.gridTemplateRows='1fr 1fr'; g.children[2].remove(); g.children[2].remove();}});
+document.getElementById('sw').addEventListener('click',e=>{const s=e.target.dataset.s;if(!s)return;document.querySelectorAll('#sw button').forEach(x=>x.classList.toggle('on',x===e.target));document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('on',x.id===s));});
+</script>
+</body></html>
