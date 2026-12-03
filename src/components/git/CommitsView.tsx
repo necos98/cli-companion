@@ -7,7 +7,7 @@ import type { GitLogFilter } from "../../bindings/GitLogFilter";
 import { filterFromValue, filterValue, groupBranches, logFilterOptions } from "../../lib/gitBranches";
 import { commitsMatching } from "../../lib/gitLogPages";
 import { computeGraph } from "../../lib/gitGraph";
-import { attributeCommitsToTasks } from "../../lib/gitTaskLinks";
+import { attributeCommitsToTasks, scopeOfFilter } from "../../lib/gitTaskLinks";
 import { Input } from "../ui/input";
 import { selectClass } from "../settings/shared";
 import { cn } from "@/lib/utils";
@@ -70,7 +70,11 @@ export default function CommitsView({
   const visible = useMemo(() => commitsMatching(log.commits, query), [log.commits, query]);
   // Con la ricerca le righe nascoste spezzerebbero le linee: senza grafo la lista resta leggibile.
   const graph = useMemo(() => (searching ? null : computeGraph(log.commits)), [log.commits, searching]);
-  const owners = useMemo(() => attributeCommitsToTasks(log.commits), [log.commits]);
+  const scope = useMemo(
+    () => scopeOfFilter(filter, branches.status === "ready" ? branches.data.branches : null),
+    [filter, branches],
+  );
+  const owners = useMemo(() => attributeCommitsToTasks(log.commits, scope), [log.commits, scope]);
   const { taskById, bots } = lookup;
 
   const taskOf = useCallback(

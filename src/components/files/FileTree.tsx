@@ -7,6 +7,7 @@ import type { EntryRow, TreeRow } from "../../lib/fileTree";
 import { treeKeyAction } from "../../lib/fileTreeNav";
 import type { TreeKeyAction } from "../../lib/fileTreeNav";
 import { useWindowedList } from "../../hooks/useWindowedList";
+import { activeDescendantId } from "../../lib/virtualWindow";
 import { FileTreeRow, NoticeTreeRow, ROW_HEIGHT } from "./FileTreeRow";
 
 /** Righe disegnate oltre quelle visibili, sopra e sotto. */
@@ -28,11 +29,17 @@ interface FileTreeProps {
 /**
  * Albero virtualizzato (righe di altezza fissa: ne esistono solo quelle visibili piu' poche di
  * margine). E' un `tree`: prende il fuoco lui e la riga attiva e' indicata con
- * `aria-activedescendant`; frecce, Home/Fine, Invio e Spazio sono in `treeKeyAction`.
+ * `aria-activedescendant` (solo se la riga e' disegnata: col fuoco da tastiera la si porta in vista);
+ * frecce, Home/Fine, Invio e Spazio sono in `treeKeyAction`. L'anello sul contenitore resta visibile
+ * anche quando la riga attiva e' scorsa via.
  */
 export default function FileTree({ rows, activePath, selectedPath, git, onPick, onKeyAction }: FileTreeProps) {
   const treeId = useId();
-  const { scrollerRef, range, onScroll, reveal, pageSize } = useWindowedList(rows.length, ROW_HEIGHT, OVERSCAN_ROWS);
+  const { scrollerRef, range, onScroll, reveal, pageSize, revealOnKeyboardFocus } = useWindowedList(
+    rows.length,
+    ROW_HEIGHT,
+    OVERSCAN_ROWS,
+  );
 
   const activeIndex = useMemo(() => {
     const index = rows.findIndex((r) => isEntryRow(r) && r.path === activePath);
@@ -72,10 +79,11 @@ export default function FileTree({ rows, activePath, selectedPath, git, onPick, 
       role="tree"
       aria-label="File e cartelle"
       tabIndex={0}
-      aria-activedescendant={activeIndex >= 0 ? `${treeId}-${activeIndex}` : undefined}
+      aria-activedescendant={activeDescendantId(treeId, activeIndex, range)}
+      onFocus={(e) => revealOnKeyboardFocus(e, activeIndex)}
       onScroll={onScroll}
       onKeyDown={onKeyDown}
-      className="group min-h-0 flex-1 overflow-y-auto focus-visible:outline-none"
+      className="group min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <div
         style={{

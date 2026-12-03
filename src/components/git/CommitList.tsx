@@ -1,12 +1,12 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { AgentBot } from "../../bindings/AgentBot";
 import type { GitCommit } from "../../bindings/GitCommit";
 import type { Task } from "../../lib/board";
 import { graphLaneCount } from "../../lib/gitGraph";
 import type { GraphRow } from "../../lib/gitGraph";
-import { nearBottom, nextListIndex, scrollTopToReveal, windowRange } from "../../lib/virtualWindow";
-import type { WindowRange } from "../../lib/virtualWindow";
+import { activeDescendantId, nearBottom, nextListIndex } from "../../lib/virtualWindow";
+import { useWindowedList } from "../../hooks/useWindowedList";
 import { COMMIT_ROW_HEIGHT } from "./CommitGraph";
 import CommitRow from "./CommitRow";
 
@@ -35,8 +35,8 @@ interface CommitListProps {
 /**
  * Elenco virtualizzato dei commit (righe di altezza fissa: ne esistono solo quelle visibili piu'
  * poche di margine) con selezione e scorrimento infinito. E' un `listbox`: la lista prende il
- * fuoco e la riga attiva e' indicata con `aria-activedescendant` (frecce, Home/End, Pag su/giu',
- * Invio o Spazio aprono il commit).
+ * fuoco e la riga attiva e' indicata con `aria-activedescendant`, solo se disegnata (col fuoco da
+ * tastiera la si porta in vista); frecce, Home/End, Pag su/giu', Invio o Spazio aprono il commit.
  */
 export default function CommitList({
   commits,
@@ -51,8 +51,6 @@ export default function CommitList({
   ariaLabel,
 }: CommitListProps) {
   const listId = useId();
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useState<WindowRange>({ start: 0, end: 0 });
   // La riga attiva e' un commit, non una posizione: ricerca e aggiornamento cambiano le posizioni.
   const [activeHash, setActiveHash] = useState<string | null>(null);
   const count = commits.length;
@@ -66,33 +64,21 @@ export default function CommitList({
   );
   const graphLanes = useMemo(() => (graph ? graphLaneCount(graph) : 1), [graph]);
 
-  const syncWindow = useCallback(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const { scrollTop, clientHeight } = scroller;
-    const next = windowRange({
-      scrollTop,
-      viewportHeight: clientHeight,
-      rowHeight: COMMIT_ROW_HEIGHT,
-      count,
-      overscan: OVERSCAN_ROWS,
-    });
-    // Lo stato cambia solo se cambia la finestra: scorrere dentro la stessa riga non ridisegna nulla.
-    setRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
-    if (hasMore && nearBottom(scrollTop, clientHeight, count * COMMIT_ROW_HEIGHT, LOAD_MORE_THRESHOLD_PX)) {
-      onLoadMore();
-    }
-  }, [count, hasMore, onLoadMore]);
-
-  // La finestra segue anche il ridimensionamento del pannello e l'arrivo di nuovi commit.
-  useLayoutEffect(() => {
-    syncWindow();
-    const scroller = scrollerRef.current;
-    if (!scroller || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(syncWindow);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [syncWindow]);
+  // Anche al ridimensionamento e all'arrivo di nuovi commit: una pagina corta non fa scorrere.
+  const loadMoreNearBottom = useCallback(
+    ({ scrollTop, clientHeight }: HTMLDivElement) => {
+      if (hasMore && nearBottom(scrollTop, clientHeight, count * COMMIT_ROW_HEIGHT, LOAD_MORE_THRESHOLD_PX)) {
+        onLoadMore();
+      }
+    },
+    [count, hasMore, onLoadMore],
+  );
+  const { scrollerRef, range, onScroll, reveal, pageSize, revealOnKeyboardFocus } = useWindowedList(
+    count,
+    COMMIT_ROW_HEIGHT,
+    OVERSCAN_ROWS,
+    loadMoreNearBottom,
+  );
 
   const pick = useCallback(
     (index: number) => {
@@ -105,19 +91,16 @@ export default function CommitList({
   );
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       pick(activeIndex);
       return;
     }
-    const page = Math.floor(scroller.clientHeight / COMMIT_ROW_HEIGHT);
-    const next = nextListIndex(count, activeIndex, e.key, page);
+    const next = nextListIndex(count, activeIndex, e.key, pageSize());
     if (next === null) return;
     e.preventDefault();
     setActiveHash(commits[next].hash);
-    scroller.scrollTop = scrollTopToReveal(next, scroller.scrollTop, scroller.clientHeight, COMMIT_ROW_HEIGHT);
+    reveal(next);
   };
 
   const rows = [];
@@ -148,8 +131,9 @@ export default function CommitList({
       role="listbox"
       aria-label={ariaLabel}
       tabIndex={0}
-      aria-activedescendant={count > 0 ? `${listId}-${activeIndex}` : undefined}
-      onScroll={syncWindow}
+      aria-activedescendant={activeDescendantId(listId, activeIndex, range)}
+      onFocus={(e) => revealOnKeyboardFocus(e, activeIndex)}
+      onScroll={onScroll}
       onKeyDown={onKeyDown}
       className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
     >

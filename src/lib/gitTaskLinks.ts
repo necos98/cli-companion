@@ -2,7 +2,9 @@
 // `task/<id>`: da qui si risale al task (e al suo bot) senza chiedere nulla al
 // backend. Funzioni pure a zero dipendenze, testate con `node --test`.
 
+import type { GitBranch } from "../bindings/GitBranch.ts";
 import type { GitCommit } from "../bindings/GitCommit.ts";
+import type { GitLogFilter } from "../bindings/GitLogFilter.ts";
 import type { GitRef } from "../bindings/GitRef.ts";
 import { TASK_BRANCH_PREFIX } from "./gitInfo.ts";
 
@@ -33,16 +35,64 @@ export function taskIdOfCommitRefs(commit: Pick<GitCommit, "refs">): string | nu
 }
 
 /**
+ * Storia filtrata su un branch (`git log <branch>`): la punta della base non c'e' e i commit della
+ * base sotto il punto di fork non hanno riferimenti. Il limite si ricava dallo scarto del branch.
+ */
+export interface BranchScope {
+  /** Nome corto del branch filtrato, locale o remoto (`task/x`, `origin/main`). */
+  branch: string;
+  /** Commit del branch non presenti nel branch base; `null` se ignoto. */
+  ahead: number | null;
+}
+
+/**
+ * Limite dell'attribuzione per il filtro della storia: nessuno con tutti i branch (la base ha i suoi
+ * riferimenti), lo scarto del branch filtrato altrimenti (`null` finche' i branch non sono letti).
+ */
+export function scopeOfFilter(filter: GitLogFilter, branches: readonly GitBranch[] | null): BranchScope | undefined {
+  if (filter.kind === "all") return undefined;
+  const branch = branches?.find((b) => b.name === filter.name);
+  return { branch: filter.name, ahead: branch?.ahead ?? null };
+}
+
+const hasRefNamed = (commit: GitCommit, name: string): boolean =>
+  commit.refs.some((r) => isBranchRef(r) && r.name === name);
+
+/**
+ * Commit che nella storia filtrata sono certamente della base: sul primo genitore dalla punta del
+ * branch, quelli oltre i primi `ahead` (i commit fuori dalla base sono un prefisso di quel
+ * cammino, lungo al piu' `ahead`; lo scarto conta anche i commit di altri branch non di base uniti
+ * nel branch, che allargano il limite di altrettanti). Scarto ignoto o punta assente: niente si
+ * dimostra fuori dalla base, quindi e' base tutto tranne la punta stessa.
+ */
+function baseHistoryOfScope(
+  commits: readonly GitCommit[],
+  byHash: ReadonlyMap<string, GitCommit>,
+  scope: BranchScope,
+): Set<string> {
+  const tip = commits.find((c) => hasRefNamed(c, scope.branch));
+  if (tip === undefined) return new Set(commits.map((c) => c.hash));
+  const base = new Set<string>();
+  let own = scope.ahead ?? 1;
+  for (let at: GitCommit | undefined = tip; at !== undefined && !base.has(at.hash); at = byHash.get(at.parents[0])) {
+    if (own > 0) own--;
+    else base.add(at.hash);
+  }
+  return base;
+}
+
+/**
  * Task di ogni commit del branch di un task, per hash. Dalla punta del branch
  * (il commit con il riferimento `task/<id>`) si scende sul primo genitore
  * finche' non si arriva alla storia degli altri branch (main e simili) o alla punta
  * di un altro task: quella non e' sua. La punta e' sempre del task, anche se un branch di base la
  * raggiunge (branch gia' unito in fast-forward). Un commit con piu' branch task
  * va al primo in elenco; i commit senza riferimenti sopra di loro non hanno task.
+ * Con `scope` (storia filtrata su un branch) la storia della base si delimita con lo scarto.
  */
-export function attributeCommitsToTasks(commits: readonly GitCommit[]): Map<string, string> {
+export function attributeCommitsToTasks(commits: readonly GitCommit[], scope?: BranchScope): Map<string, string> {
   const byHash = new Map(commits.map((c) => [c.hash, c]));
-  const shared = new Set<string>();
+  const shared = scope === undefined ? new Set<string>() : baseHistoryOfScope(commits, byHash, scope);
   for (const commit of commits) {
     if (!commit.refs.some((r) => isBranchRef(r) && taskIdOfRef(r) === null)) continue;
     for (

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { attributeCommitsToTasks, taskIdOfCommitRefs, taskIdOfRef } from "../src/lib/gitTaskLinks.ts";
+import { attributeCommitsToTasks, scopeOfFilter, taskIdOfCommitRefs, taskIdOfRef } from "../src/lib/gitTaskLinks.ts";
 
 const ref = (name, kind = "branch") => ({ name, kind, is_head: false });
 const commit = (hash, parents = [], refs = []) => ({ hash, parents, refs });
@@ -81,8 +81,88 @@ describe("gitTaskLinks: attributeCommitsToTasks", () => {
     );
   });
 
+  describe("storia filtrata su un branch", () => {
+    // `git log task/x` con main avanzato: la punta di main non c'e' e il punto di fork non ha riferimenti.
+    const forkedTask = [
+      commit("t2", ["t1"], [ref("task/x")]),
+      commit("t1", ["m1"]),
+      commit("m1", ["m0"]),
+      commit("m0"),
+    ];
+
+    it("i commit di main sotto il fork non sono del task", () => {
+      assert.deepEqual(
+        [...attributeCommitsToTasks(forkedTask, { branch: "task/x", ahead: 2 })],
+        [
+          ["t2", "x"],
+          ["t1", "x"],
+        ],
+      );
+    });
+
+    it("scarto ignoto: solo la punta e' del task", () => {
+      assert.deepEqual([...attributeCommitsToTasks(forkedTask, { branch: "task/x", ahead: null })], [["t2", "x"]]);
+    });
+
+    it("punta del branch filtrato assente: solo le punte dei task", () => {
+      assert.deepEqual([...attributeCommitsToTasks(forkedTask, { branch: "task/y", ahead: 2 })], [["t2", "x"]]);
+    });
+
+    it("task impilati: lo scarto del branch filtrato ferma anche il task sottostante", () => {
+      const commits = [
+        commit("y1", ["x2"], [ref("task/y")]),
+        commit("x2", ["x1"], [ref("task/x")]),
+        commit("x1", ["m1"]),
+        commit("m1", ["m0"]),
+        commit("m0"),
+      ];
+      assert.deepEqual(
+        [...attributeCommitsToTasks(commits, { branch: "task/y", ahead: 3 })],
+        [
+          ["y1", "y"],
+          ["x2", "x"],
+          ["x1", "x"],
+        ],
+      );
+    });
+
+    it("filtro su main: nessun commit senza riferimento va a un task", () => {
+      const commits = [commit("m2", ["t1"], [ref("main")]), commit("t1", ["m1"], [ref("task/x")]), commit("m1")];
+      assert.deepEqual([...attributeCommitsToTasks(commits, { branch: "main", ahead: 0 })], [["t1", "x"]]);
+    });
+
+    it("filtro su un remoto: la punta si trova dal riferimento remoto", () => {
+      const commits = [commit("t1", ["m1"], [ref("origin/task/x", "remote")]), commit("m1", ["m0"]), commit("m0")];
+      assert.deepEqual([...attributeCommitsToTasks(commits, { branch: "origin/task/x", ahead: 1 })], [["t1", "x"]]);
+    });
+  });
+
   it("senza branch di task nessuna attribuzione", () => {
     assert.equal(attributeCommitsToTasks([commit("a", [], [ref("main")])]).size, 0);
     assert.equal(attributeCommitsToTasks([]).size, 0);
+  });
+});
+
+describe("gitTaskLinks: scopeOfFilter", () => {
+  const branch = (name, ahead, is_remote = false) => ({ name, ahead, is_remote });
+
+  it("tutti i branch: nessun limite", () => {
+    assert.equal(scopeOfFilter({ kind: "all" }, [branch("task/x", 2)]), undefined);
+  });
+
+  it("branch filtrato: il suo scarto, locale o remoto", () => {
+    const branches = [branch("task/x", 2), branch("origin/task/x", 5, true)];
+    assert.deepEqual(scopeOfFilter({ kind: "branch", name: "task/x" }, branches), { branch: "task/x", ahead: 2 });
+    assert.deepEqual(scopeOfFilter({ kind: "branch", name: "origin/task/x" }, branches), {
+      branch: "origin/task/x",
+      ahead: 5,
+    });
+  });
+
+  it("branch non letti, sparito o senza scarto: scarto ignoto", () => {
+    const unknown = { branch: "task/x", ahead: null };
+    assert.deepEqual(scopeOfFilter({ kind: "branch", name: "task/x" }, null), unknown);
+    assert.deepEqual(scopeOfFilter({ kind: "branch", name: "task/x" }, [branch("main", 0)]), unknown);
+    assert.deepEqual(scopeOfFilter({ kind: "branch", name: "task/x" }, [branch("task/x", null)]), unknown);
   });
 });

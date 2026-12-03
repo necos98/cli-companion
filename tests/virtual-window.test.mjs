@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { nearBottom, nextListIndex, scrollTopToReveal, windowRange } from "../src/lib/virtualWindow.ts";
+import {
+  activeDescendantId,
+  isRendered,
+  nearBottom,
+  nextListIndex,
+  scrollTopToReveal,
+  windowRange,
+} from "../src/lib/virtualWindow.ts";
 
 const input = (extra) => ({ scrollTop: 0, viewportHeight: 100, rowHeight: 20, count: 1000, overscan: 2, ...extra });
 
@@ -73,5 +80,24 @@ describe("virtualWindow: nextListIndex", () => {
     assert.equal(nextListIndex(10, 3, "a", 5), null);
     assert.equal(nextListIndex(10, 3, "Enter", 5), null);
     assert.equal(nextListIndex(0, 0, "ArrowDown", 5), null);
+  });
+});
+
+describe("virtualWindow: riga attiva disegnata", () => {
+  const range = { start: 10, end: 20 };
+
+  it("isRendered: dentro [start, end)", () => {
+    assert.equal(isRendered(10, range), true);
+    assert.equal(isRendered(19, range), true);
+    assert.equal(isRendered(9, range), false);
+    assert.equal(isRendered(20, range), false);
+  });
+
+  it("activeDescendantId: l'id solo per una riga disegnata", () => {
+    assert.equal(activeDescendantId("lista", 12, range), "lista-12");
+    assert.equal(activeDescendantId("lista", 0, range), undefined, "riga scorsa fuori dalla finestra");
+    assert.equal(activeDescendantId("lista", 25, range), undefined);
+    assert.equal(activeDescendantId("lista", -1, range), undefined, "nessuna riga attiva");
+    assert.equal(activeDescendantId("lista", 0, { start: 0, end: 0 }), undefined, "lista vuota");
   });
 });

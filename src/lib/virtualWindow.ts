@@ -29,6 +29,17 @@ export function windowRange({ scrollTop, viewportHeight, rowHeight, count, overs
   };
 }
 
+/** La riga `index` e' disegnata nella finestra `range`. */
+export const isRendered = (index: number, range: WindowRange): boolean => index >= range.start && index < range.end;
+
+/**
+ * `aria-activedescendant` di una lista virtualizzata: l'id della riga attiva (`<prefix>-<indice>`) solo
+ * se la riga e' disegnata, perche' non deve mai puntare a un elemento che non c'e'.
+ */
+export function activeDescendantId(prefix: string, index: number, range: WindowRange): string | undefined {
+  return isRendered(index, range) ? `${prefix}-${index}` : undefined;
+}
+
 /** `scrollTop` minimo che rende visibile per intero la riga `index` partendo da `scrollTop`. */
 export function scrollTopToReveal(index: number, scrollTop: number, viewportHeight: number, rowHeight: number): number {
   const top = index * rowHeight;
