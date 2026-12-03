@@ -27,3 +27,9 @@ pub const MAX_TRANSCRIPT_HINTS: usize = 512;
 pub const MAX_TRANSCRIPT_PATH_BYTES: usize = 4 * KIB;
 /// Byte di un messaggio scritto dall'utente nella chat.
 pub const MAX_SEND_BYTES: usize = 16 * KIB;
+/// Richieste di permesso trattenute insieme da tutte le chat: ognuna tiene
+/// occupata una connessione del canale, che ne ha un numero limitato.
+pub const MAX_PENDING_PERMISSIONS: usize = 8;
+/// Tab di cui si ricorda che mostrano la chat: oltre, la memoria si svuota
+/// (i tab si dimenticano comunque alla chiusura del terminale).
+pub const MAX_CHAT_VIEWS: usize = 512;

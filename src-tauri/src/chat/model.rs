@@ -51,6 +51,9 @@ pub enum PermissionState {
     Open,
     /// Gia' risposta (da qui o dal terminale).
     Answered { decision: PermissionDecision },
+    /// Rilasciata senza risposta (l'utente e' passato al terminale o il tempo
+    /// e' scaduto): l'agente la chiede nel suo terminale.
+    InTerminal,
     /// Non piu' rispondibile (turno terminato o sessione chiusa).
     Expired,
 }
@@ -256,6 +259,7 @@ mod tests {
         assert_eq!(wire(&answered), json!({ "kind": "answered", "decision": "once" }));
         assert_eq!(wire(&PermissionState::Open), json!({ "kind": "open" }));
         assert_eq!(wire(&PermissionState::Expired), json!({ "kind": "expired" }));
+        assert_eq!(wire(&PermissionState::InTerminal), json!({ "kind": "in-terminal" }));
         assert_eq!(wire(&ChatEvent::Closed { reason: None }), json!({ "kind": "closed", "reason": null }));
         assert_eq!(wire(&ChatEvent::Remove { id: "a".into() }), json!({ "kind": "remove", "id": "a" }));
     }

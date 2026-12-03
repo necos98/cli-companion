@@ -14,13 +14,21 @@
 //! va solo alla chat del tab, mai al frontend ne' all'automazione, e la sua
 //! consegna e' a best effort (un errore non fa uscire l'hook con un errore).
 //!
-//! Il listener risponde a ogni notifica con una riga JSON (`{}` oppure
-//! `{"block":"<motivo>"}`), scritta dopo che il core ha elaborato l'hook. Solo
-//! `--notify finished` (con il segreto) la legge, con un timeout breve: se c'e'
-//! `block` stampa su stdout la riga che l'agente si aspetta (la scrive
-//! `HookEvents::stop_block_output`) e l'agente prosegue il turno. I client
-//! vecchi chiudono senza leggere: scrivere su un socket chiuso e' innocuo. Su
-//! stdout, `--notify` non scrive nient'altro.
+//! Il listener risponde a ogni notifica con una riga JSON (`{}`,
+//! `{"block":"<motivo>"}` oppure `{"permission":{"behavior":..}}`), scritta
+//! dopo che il core ha elaborato l'hook. La leggono solo, con il segreto:
+//! - `--notify finished`, con un timeout breve: se c'e' `block` stampa su
+//!   stdout la riga che l'agente si aspetta (`HookEvents::stop_block_output`)
+//!   e l'agente prosegue il turno;
+//! - `--notify permission-request`, con un timeout lungo: il core puo'
+//!   trattenere la richiesta finche' l'utente risponde dalla card della chat.
+//!   Con una decisione stampa la riga di `HookEvents::permission_output`;
+//!   senza (vista Terminale, chat chiusa, scadenza) non stampa nulla e
+//!   l'agente mostra il suo dialogo. Il core smette di aspettare anche se
+//!   l'hook chiude la connessione.
+//!
+//! I client vecchi chiudono senza leggere: scrivere su un socket chiuso e'
+//! innocuo. Su stdout, `--notify` non scrive nient'altro.
 //!
 //! Sullo stesso socket passano anche le chiamate RPC delle sessioni
 //! automatiche: una riga JSON con la chiave `rpc`, risposta di una riga. Il
@@ -44,6 +52,7 @@ mod gate;
 mod server;
 mod wire;
 
+pub(crate) use client::PERMISSION_REPLY_TIMEOUT;
 pub use client::{app_port, rpc_call, run_notify};
 pub use server::*;
 pub(crate) use wire::EVENT_CHAT;

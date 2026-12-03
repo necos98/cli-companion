@@ -55,6 +55,20 @@ impl crate::ipc::IpcHandler for IpcBridge {
         }
         on_hook_event(&self.0, payload)
     }
+
+    /// La decisione arriva dalla card della chat. Data la risposta, per
+    /// l'automazione e' come un Invio nel terminale: il worker non aspetta piu'.
+    fn permission_request(
+        &self,
+        payload: &NotifyPayload,
+        abandoned: &dyn Fn() -> bool,
+    ) -> Option<crate::agents::PermissionVerdict> {
+        let verdict = crate::chat::on_permission_request(&self.0, payload, abandoned)?;
+        if let Some(tab) = payload.tab_id.as_deref() {
+            user_input(&self.0, tab);
+        }
+        Some(verdict)
+    }
 }
 
 /// Esegue `job` dopo `delay` sul timer dell'automazione, su un thread del pool

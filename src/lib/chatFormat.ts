@@ -70,6 +70,8 @@ export function permissionStateLabel(state: PermissionState): string | null {
       return null;
     case "expired":
       return "Scaduto";
+    case "in-terminal":
+      return "Da rispondere nel terminale";
     case "answered":
       return state.decision === "reject" ? "Negato" : state.decision === "always" ? "Consentito sempre" : "Consentito";
   }
@@ -78,6 +80,12 @@ export function permissionStateLabel(state: PermissionState): string | null {
 /** Il permesso e' aperto e l'integrazione permette di rispondere dalla chat. */
 export function canAnswerPermission(item: ChatItem, features: ChatFeatures | null): boolean {
   return item.kind === "permission" && item.state.kind === "open" && features?.permission_reply === true;
+}
+
+/** Nella chat c'e' una card di permesso a cui rispondere da qui. */
+export function hasAnswerablePermission(items: Iterable<ChatItem>, features: ChatFeatures | null): boolean {
+  for (const item of items) if (canAnswerPermission(item, features)) return true;
+  return false;
 }
 
 const TOOL_STATUS_LABELS: Record<ToolStatus, string> = {

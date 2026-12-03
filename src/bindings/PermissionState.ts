@@ -4,4 +4,4 @@ import type { PermissionDecision } from "./PermissionDecision";
 /**
  * Stato di una richiesta di permesso.
  */
-export type PermissionState = { "kind": "open" } | { "kind": "answered", decision: PermissionDecision, } | { "kind": "expired" };
+export type PermissionState = { "kind": "open" } | { "kind": "answered", decision: PermissionDecision, } | { "kind": "in-terminal" } | { "kind": "expired" };

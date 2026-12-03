@@ -1,15 +1,19 @@
 //! L'hub delle chat: una per tab, ognuna con la sua sessione dell'agente, il
-//! suo stato normalizzato e il canale verso il frontend. Non conosce Tauri ne'
-//! quale agente c'e' dietro: i comandi gli passano il contratto e la chiusura
-//! che inoltra gli eventi, cosi' si prova con un agente finto.
+//! suo stato normalizzato e il canale verso il frontend. Trattiene anche le
+//! richieste di permesso degli hook come card, finche' la chat e' in vista
+//! (`permissions`). Non conosce Tauri ne' quale agente c'e' dietro: i comandi
+//! gli passano il contratto e la chiusura che inoltra gli eventi, cosi' si
+//! prova con un agente finto.
 
 use super::limits::{MAX_SEND_BYTES, MAX_TRANSCRIPT_HINTS, MAX_TRANSCRIPT_PATH_BYTES};
-use super::model::{ChatCommand, ChatEvent, ChatFeatures, PermissionDecision};
+use super::model::{ChatCommand, ChatEvent, ChatFeatures, PermissionDecision, PermissionState};
+use super::permissions::{final_state, is_hook_card, permission_card, verdict_of, PermissionDesk, PermissionPrompt};
 use super::state::ChatState;
-use crate::agents::{ChatBridge, ChatContext, ChatSession, ChatSink};
+use crate::agents::{ChatBridge, ChatContext, ChatSession, ChatSink, PermissionVerdict};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Dove l'hub consegna gli eventi di un tab (nell'app, un `Channel`). Non deve bloccare.
 pub type ChatOutput = Arc<dyn Fn(ChatEvent) + Send + Sync>;
@@ -81,11 +85,13 @@ struct TranscriptHint {
     path: String,
 }
 
-/// Le chat aperte e i transcript noti, per id del tab.
+/// Le chat aperte, i transcript noti e le richieste di permesso trattenute,
+/// per id del tab.
 #[derive(Default)]
 pub struct ChatHub {
     tabs: Mutex<HashMap<String, Arc<ChatTab>>>,
     hints: Mutex<HashMap<String, TranscriptHint>>,
+    permissions: PermissionDesk,
 }
 
 impl ChatHub {
@@ -152,7 +158,45 @@ impl ChatHub {
                 return Err("Risposta non prevista da questa richiesta di permesso".to_string());
             }
         }
+        if is_hook_card(id) {
+            if !self.permissions.answer(tab_id, id, verdict_of(decision)?) {
+                return Err("La richiesta di permesso non e' piu' in attesa".to_string());
+            }
+            return Ok(());
+        }
         run(&tab, ChatCommand::ReplyPermission { id: id.to_string(), decision }, "risposta al permesso")
+    }
+
+    /// L'utente ha scelto la vista del tab: solo con la chat in vista le
+    /// richieste di permesso diventano card. Passare al terminale rilascia
+    /// quelle in attesa, che l'agente mostra nel suo dialogo.
+    pub fn set_chat_visible(&self, tab_id: &str, visible: bool) {
+        self.permissions.set_chat_visible(tab_id, visible);
+    }
+
+    /// Una richiesta di permesso di un hook del tab. Se la chat del tab e'
+    /// aperta per lo stesso agente, risponde ai permessi ed e' in vista, la
+    /// mostra come card e aspetta il clic (al massimo `timeout`); altrimenti
+    /// risponde subito. `None` = nessuna decisione: l'agente chiede nel suo
+    /// terminale. `abandoned()` = l'hook non aspetta piu'. Blocca: da chiamare
+    /// fuori dal main thread, senza lock dell'hub in mano.
+    pub fn ask_permission(
+        &self,
+        tab_id: &str,
+        agent_id: &str,
+        prompt: &PermissionPrompt,
+        timeout: Duration,
+        abandoned: &dyn Fn() -> bool,
+    ) -> Option<PermissionVerdict> {
+        let tab = self.live_tab(tab_id).ok().filter(|tab| tab.agent_id == agent_id && tab.features.permission_reply)?;
+        let pending = self.permissions.enqueue(tab_id)?;
+        let id = pending.id.clone();
+        tab.live.dispatch(ChatEvent::Upsert { item: permission_card(&id, prompt, PermissionState::Open) });
+        let chat_gone = || !self.is_current(tab_id, &tab);
+        let verdict = self.permissions.wait(pending, timeout, &|| abandoned() || chat_gone());
+        let state = final_state(verdict.as_ref(), abandoned());
+        tab.live.dispatch(ChatEvent::Upsert { item: permission_card(&id, prompt, state) });
+        verdict
     }
 
     /// Chiude la chat del tab (idempotente). Se la sorgente non ha gia' chiuso,
@@ -162,12 +206,14 @@ impl ChatHub {
         if let Some(tab) = tab {
             tab.shut_down();
         }
+        self.permissions.release_tab(tab_id);
     }
 
-    /// Il terminale del tab e' finito: chiude la chat e dimentica il transcript.
+    /// Il terminale del tab e' finito: chiude la chat e dimentica transcript e vista.
     pub fn forget_tab(&self, tab_id: &str) {
         self.close(tab_id);
         lock(&self.hints).remove(tab_id);
+        self.permissions.forget_tab(tab_id);
     }
 
     /// Ricorda l'ultimo transcript indicato da un hook del tab (sostituisce il
@@ -204,10 +250,16 @@ impl ChatHub {
     pub fn close_all(&self) {
         let tabs: Vec<_> = lock(&self.tabs).drain().map(|(_, tab)| tab).collect();
         tabs.iter().for_each(|tab| tab.shut_down());
+        self.permissions.release_all();
     }
 
     fn tab(&self, tab_id: &str) -> Option<Arc<ChatTab>> {
         lock(&self.tabs).get(tab_id).cloned()
+    }
+
+    /// `tab` e' ancora la chat aperta del tab e la sorgente non ha chiuso.
+    fn is_current(&self, tab_id: &str, tab: &Arc<ChatTab>) -> bool {
+        self.tab(tab_id).is_some_and(|now| Arc::ptr_eq(&now, tab)) && !lock(&tab.live.state).is_closed()
     }
 
     /// La chat del tab, se esiste e la sorgente non e' finita.

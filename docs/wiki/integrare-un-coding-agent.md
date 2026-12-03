@@ -227,6 +227,13 @@ fn stop_block_output(&self, reason: &str) -> String;
   output che `--notify` produce. Il formato lo decide l'integrazione: per
   Claude Code lo legge l'agente stesso, per OpenCode un plugin nostro (vedi
   l'ultima sezione).
+- `permission_output` (facoltativo, default `None`) e' la riga scritta su stdout
+  dall'hook di richiesta di permesso quando l'utente decide dalla card della chat:
+  riceve un `PermissionVerdict` neutro (`Allow` o `Deny { message }`) e lo
+  traduce nel formato dell'agente. `None` = l'hook non sa ricevere una decisione
+  e l'agente chiede nel suo terminale. Claude Code scrive
+  `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}`
+  (mai `updatedPermissions`: niente "consenti sempre").
 
 **Core con il contratto.** `--notify` legge lo stdin (tetto 1 MB) e lo passa a
 `normalize`; l'app usa i dettagli per l'id della sessione dell'agente (ripresa),
@@ -859,8 +866,11 @@ pub trait ChatSession: Send + Sync {
    `AppendText` su un id sconosciuto) e restituisce gli eventi da inoltrare.
 3. `chat_send`, `chat_interrupt`, `chat_reply_permission` validano e raggiungono `ChatSession::send` come
    `ChatCommand`, sul thread bloccante. Una risposta a un permesso passa solo se il permesso è ancora
-   `Open` e la decisione è fra le sue `options`.
-4. `chat_close` e la fine del terminale del tab (`pty/mod.rs`) chiamano `ChatSession::close`; anche
+   `Open` e la decisione è fra le sue `options`; se la card è dell'hub (sotto) la risposta va all'hook
+   in attesa, mai alla sessione.
+4. `chat_set_view` dice all'hub se il tab mostra la chat o il terminale (il frontend lo chiama a ogni
+   cambio di vista; di default è il terminale).
+5. `chat_close` e la fine del terminale del tab (`pty/mod.rs`) chiamano `ChatSession::close`; anche
    l'uscita dall'app chiude tutte le chat. Dopo la chiusura i comandi falliscono.
 
 **Limiti applicati dall'hub** (`chat/limits.rs`): al massimo 1000 elementi per tab (i più vecchi escono con un
@@ -875,6 +885,20 @@ vengono ignorati. L'adattatore non deve preoccuparsene: emette il testo completo
 La `FakeIntegration` implementa il contratto con `FakeChat` (`agents/testing_chat.rs`): i test dell'hub
 pilotano il sink e leggono i comandi ricevuti.
 
+**Permessi dagli hook** (`chat/permissions.rs`). Un `permission-request` ammesso arriva prima al
+frontend e all'automazione come `needs-input` (pallino arancio, "Serve a te"), poi a
+`IpcHandler::permission_request`, che chiama `ChatHub::ask_permission` dal thread della connessione.
+Se la chat del tab è aperta con lo stesso agente, dichiara `permission_reply` ed è in vista, l'hub
+pubblica una card `Permission` (id `permission:hook:<n>`, opzioni `Once`/`Reject`, mai `Always`) e
+aspetta il clic; altrimenti risponde subito senza decisione. L'attesa finisce senza decisione al
+passaggio al terminale, alla chiusura della chat o del tab, alla fine della sorgente, dopo 280 s
+(`PERMISSION_WAIT`) o quando l'hook chiude la connessione; la card passa a `in-terminal` (l'agente
+mostra il suo dialogo) o `expired` (l'hook non aspetta più). `Nega` arriva all'agente con un
+`message`. Data una decisione, l'automazione la tratta come un Invio nel terminale e il frontend
+riporta il tab a "al lavoro". Le richieste trattenute insieme sono al più 8 (ognuna occupa una
+connessione del canale). Il `needs-input` del dialogo che compare dopo il rilascio è un duplicato
+e si scarta (il cancello riapre la sua finestra di 60 s al rilascio).
+
 **Frame degli hook.** Per gli agenti che parlano con hook c'è un secondo evento sul canale, `chat`
 (`<exe> --notify chat <agent_id>`): il client passa lo stdin a `ChatBridge::hook_frame` e spedisce il frame in
 `NotifyPayload.chat`, senza attendere risposta e senza mai fallire (un frame perso non deve far comparire
@@ -885,7 +909,8 @@ l'ultimo `transcript_path` visto in un qualunque hook ammesso del tab e lo passa
 
 **Scrivere nel terminale.** L'adattatore pulisce il testo con `pty::keys::sanitize` (niente ESC né caratteri
 di controllo), lo incolla con `pty::keys::paste` (bracketed paste: il primo carattere non è mai una
-scorciatoia) e dà l'Invio con `write_after(SUBMIT_DELAY, ..)`, perché un TUI può leggere un `` arrivato con
+scorciatoia) e dà l'Invio con `write_after(SUBMIT_DELAY, ..)`, perché un TUI può leggere un `
+` arrivato con
 il testo come parte dell'incolla.
 
 **Stato attuale.** Claude Code dichiara il contratto (`agents/claude_code/chat/`); gli altri no
@@ -904,7 +929,11 @@ la sorgente, es. un server locale): lo aggiunge il task che lo usa (l'avvio di O
   rotte o sconosciute saltate); non c'è una lettura continua perché `MessageDisplay` porta già il testo.
 - *Cosa si perde.* Lo streaming a token (il testo arriva per righe intere), il ragionamento dal vivo
   (compare solo nella storia, se il transcript lo contiene), gli interni dei sotto-agenti (si vede la loro
-  chiamata Task/Agent) e le card dei permessi (`permission_reply: false`: si risponde nel terminale).
+  chiamata Task/Agent).
+- *Permessi.* `PermissionRequest` ha `timeout: 300` e, con la chat in vista, diventa una card
+  Consenti / Nega (`permission_reply: true`). In vista Terminale il dialogo del TUI compare subito, come
+  prima. I tab interattivi partono con `--dangerously-skip-permissions`: le card servono soprattutto ai
+  worker con `--permission-mode`.
 - *WSL.* Gli hook girano via interop come gli altri e il transcript si legge da `\wsl.localhost`. Se il
   transcript non è leggibile (percorso non valido, file assente) la chat mostra un avviso e lavora dai soli
   hook.

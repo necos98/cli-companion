@@ -4,11 +4,12 @@
 
 use super::gate::{forwards_to_frontend, NotifyGate};
 use super::wire::{
-    read_wire, NotifyPayload, NotifyReply, RpcRequest, RpcResponse, Wire, DEFAULT_PORT, PORT_ENV, SESSION_ENV,
-    TOKEN_ENV,
+    read_wire, NotifyPayload, NotifyReply, RpcRequest, RpcResponse, Wire, DEFAULT_PORT, EVENT_PERMISSION_REQUEST,
+    PORT_ENV, SESSION_ENV, TOKEN_ENV,
 };
+use crate::agents::PermissionVerdict;
 use serde::Serialize;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -43,6 +44,11 @@ pub trait IpcHandler: Send + Sync {
     fn rpc(&self, req: &RpcRequest) -> RpcResponse;
     /// Evento hook gia' ammesso; `Some(motivo)` = lo stop va bloccato.
     fn hook_event(&self, payload: &NotifyPayload) -> Option<String>;
+    /// Richiesta di permesso gia' ammessa e gia' passata da `hook_event` come
+    /// `needs-input`: puo' bloccare finche' l'utente decide. `None` = nessuna
+    /// decisione, l'agente chiede nel suo terminale. `abandoned()` dice se
+    /// l'hook ha smesso di aspettare: allora la risposta non serve piu'.
+    fn permission_request(&self, payload: &NotifyPayload, abandoned: &dyn Fn() -> bool) -> Option<PermissionVerdict>;
 }
 
 /// Stato del listener, per l'interfaccia e per le sessioni.
@@ -137,17 +143,32 @@ impl ConnectionSlots {
     }
 }
 
+/// L'altro capo ha chiuso la connessione? Guarda senza consumare dati: il
+/// client, dopo la riga, resta solo in ascolto.
+fn peer_closed(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return false;
+    }
+    let mut probe = [0u8; 1];
+    let closed = match stream.peek(&mut probe) {
+        Ok(read) => read == 0,
+        Err(e) => e.kind() != ErrorKind::WouldBlock,
+    };
+    let _ = stream.set_nonblocking(false);
+    closed
+}
+
 /// Serve una connessione: legge una riga, inoltra le RPC a `on_rpc` e scrive
 /// la risposta; le notifiche vanno a `on_notify`, che decide la riga di
-/// risposta.
+/// risposta e riceve la sonda della chiusura del client.
 fn serve_conn<R, N>(stream: &mut TcpStream, on_rpc: R, on_notify: N) -> Result<(), String>
 where
     R: FnOnce(RpcRequest) -> RpcResponse,
-    N: FnOnce(NotifyPayload) -> Result<NotifyReply, String>,
+    N: FnOnce(NotifyPayload, &dyn Fn() -> bool) -> Result<NotifyReply, String>,
 {
     match read_wire(stream)? {
         Wire::Notify(p) => {
-            let result = on_notify(p);
+            let result = on_notify(*p, &|| peer_closed(stream));
             // Risposta a best effort: i client vecchi hanno gia' chiuso.
             let reply = result.as_ref().cloned().unwrap_or_default();
             let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
@@ -165,29 +186,45 @@ where
     }
 }
 
+/// Come il canale vede la notifica che elabora: il tempo (lo stato del
+/// cancello dipende da quando), la chiusura del client e l'inoltro al frontend.
+struct NotifyIo<'a, F> {
+    clock: &'a dyn Fn() -> Instant,
+    abandoned: &'a dyn Fn() -> bool,
+    forward: F,
+}
+
 /// Elabora una notifica: il cancello decide se ammetterla, l'handler reagisce
-/// e, se non e' uno stop in pausa, `forward` la porta al frontend. La risposta
-/// porta l'eventuale blocco dello stop.
+/// e, se non e' uno stop in pausa, `forward` la porta al frontend. Una
+/// richiesta di permesso, gia' segnalata come `needs-input`, aspetta poi la
+/// decisione dell'handler; al rilascio il cancello riapre la finestra dei
+/// duplicati. La risposta porta l'eventuale blocco dello stop o la decisione.
 fn process_notify(
     gate: &Mutex<NotifyGate>,
     handler: &dyn IpcHandler,
     payload: NotifyPayload,
-    now: Instant,
-    forward: impl FnOnce(&NotifyPayload) -> Result<(), String>,
+    io: NotifyIo<'_, impl FnOnce(&NotifyPayload) -> Result<(), String>>,
 ) -> Result<NotifyReply, String> {
-    let admitted = gate.lock().unwrap_or_else(PoisonError::into_inner).admit(
-        payload,
-        |tab, secret| handler.authenticate(tab, secret),
-        now,
-    );
+    let asks_permission = payload.event == EVENT_PERMISSION_REQUEST;
+    let admitted = lock_gate(gate).admit(payload, |tab, secret| handler.authenticate(tab, secret), (io.clock)());
     let Some(payload) = admitted else {
         return Ok(NotifyReply::default());
     };
     let block = handler.hook_event(&payload);
     if forwards_to_frontend(&payload, block.is_some()) {
-        forward(&payload)?;
+        (io.forward)(&payload)?;
     }
-    Ok(NotifyReply { block })
+    let permission = asks_permission.then(|| handler.permission_request(&payload, io.abandoned)).flatten();
+    if asks_permission {
+        if let Some(tab) = payload.tab_id.as_deref() {
+            lock_gate(gate).permission_released(tab, (io.clock)());
+        }
+    }
+    Ok(NotifyReply { block, permission })
+}
+
+fn lock_gate(gate: &Mutex<NotifyGate>) -> std::sync::MutexGuard<'_, NotifyGate> {
+    gate.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn handle_conn(
@@ -199,10 +236,9 @@ fn handle_conn(
     serve_conn(
         stream,
         |req| handler.rpc(&req),
-        |payload| {
-            process_notify(gate, handler, payload, Instant::now(), |p| {
-                app.emit(FRONTEND_EVENT, p).map_err(|e| e.to_string())
-            })
+        |payload, abandoned| {
+            let forward = |p: &NotifyPayload| app.emit(FRONTEND_EVENT, p).map_err(|e| e.to_string());
+            process_notify(gate, handler, payload, NotifyIo { clock: &Instant::now, abandoned, forward })
         },
     )
 }

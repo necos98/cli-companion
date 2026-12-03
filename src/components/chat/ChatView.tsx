@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { choosePaneView } from "../../app/actions/chat";
 import { chatKeeper } from "../../app/chatKeeper";
+import { hasAnswerablePermission } from "../../lib/chatFormat";
 import ChatComposer from "./ChatComposer";
 import ChatMessageList from "./ChatMessageList";
 import { Button } from "../ui/button";
@@ -12,7 +13,7 @@ interface Props {
   focused: boolean;
   /** Il pannello e' visibile. */
   active: boolean;
-  /** L'agente aspetta una risposta nel terminale: il composer e' in sola lettura. */
+  /** L'agente aspetta una risposta (permesso o domanda): il composer e' in sola lettura. */
   awaitingAnswer: boolean;
 }
 
@@ -41,6 +42,8 @@ export default function ChatView({ tabId, agentId, focused, active, awaitingAnsw
   }
 
   const empty = chat.order.length === 0;
+  // Un permesso a cui si risponde dalla card non va cercato nel terminale.
+  const answerHere = awaitingAnswer && hasAnswerablePermission(Object.values(chat.byId), features);
   return (
     <div className="flex h-full min-h-0 flex-col">
       {empty ? (
@@ -55,7 +58,7 @@ export default function ChatView({ tabId, agentId, focused, active, awaitingAnsw
           La sessione e' terminata{chat.closedReason ? `: ${chat.closedReason}` : "."}
         </p>
       )}
-      {awaitingAnswer && (
+      {awaitingAnswer && !answerHere && (
         <div role="status" className="flex items-center gap-3 border-t px-4 py-2 text-xs text-status-attention">
           <p className="flex-1">L'agente aspetta una risposta nel terminale (permesso o domanda).</p>
           <Button variant="outline" size="sm" onClick={() => choosePaneView(tabId, "terminal")}>

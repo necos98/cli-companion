@@ -1,7 +1,7 @@
 //! Contratto degli eventi hook: come l'agente avvisa l'app (sessione avviata,
 //! finita, in attesa di una risposta) e che dettagli porta con se'.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Evento che l'hook dell'agente segnala con `cli-companion --notify <evento> <agente>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -67,6 +67,20 @@ pub struct HookEvent {
     pub tool_summary: Option<String>,
 }
 
+/// Decisione dell'utente su una richiesta di permesso, in forma neutra: viaggia
+/// nella risposta del canale e ogni integrazione la traduce nel formato del suo
+/// hook (`HookEvents::permission_output`). Niente "consenti sempre": vale per
+/// questa richiesta soltanto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "behavior", rename_all = "kebab-case")]
+pub enum PermissionVerdict {
+    Allow,
+    /// `message` spiega all'agente perche' non puo' procedere.
+    Deny {
+        message: String,
+    },
+}
+
 /// Lettura degli eventi hook dell'agente.
 pub trait HookEvents: Sync {
     /// Normalizza lo stdin grezzo dell'hook. Tollerante: un input malformato
@@ -76,4 +90,11 @@ pub trait HookEvents: Sync {
     /// Riga da scrivere su stdout dell'hook di fine turno perche' l'agente
     /// prosegua invece di fermarsi.
     fn stop_block_output(&self, reason: &str) -> String;
+
+    /// Riga da scrivere su stdout dell'hook di richiesta di permesso perche'
+    /// l'agente applichi la decisione presa nell'app. `None` (il default) =
+    /// l'hook dell'agente non sa ricevere una decisione: chiede nel terminale.
+    fn permission_output(&self, _verdict: &PermissionVerdict) -> Option<String> {
+        None
+    }
 }

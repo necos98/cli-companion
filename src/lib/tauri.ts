@@ -323,6 +323,9 @@ export const api = {
   chatReplyPermission: (tabId: string, permissionId: string, decision: PermissionDecision) =>
     invoke<void>("chat_reply_permission", { tabId, permissionId, decision }),
 
+  /** Il tab mostra la chat o il terminale: col terminale i permessi in attesa tornano al dialogo dell'agente. */
+  chatSetView: (tabId: string, visible: boolean) => invoke<void>("chat_set_view", { tabId, visible }),
+
   /** Idempotente. */
   chatClose: (tabId: string) => invoke<void>("chat_close", { tabId }),
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::agents::testing::{FakeIntegration, FAKE_WAIT_APPROVAL, FAKE_WAIT_ASK, FAKE_WAIT_NUDGE, FAKE_WAIT_PREFIX};
-use crate::agents::{HookEvents, WaitKind};
+use crate::agents::{HookEvents, PermissionVerdict, WaitKind};
 use crate::ipc::client::{build_payload, rpc_call, send_for_reply, send_to};
 use crate::ipc::wire::hook_kind;
 
@@ -19,6 +19,7 @@ fn payload(event: &str, token: Option<&str>) -> NotifyPayload {
         reason: None,
         transcript_path: None,
         tool_name: None,
+        tool_summary: None,
         chat: None,
     }
 }
@@ -36,19 +37,36 @@ impl Credential for FakeCredential {
     }
 }
 
-/// Handler finto: ricorda cosa riceve e blocca gli stop se `block` e' impostato.
+/// Handler finto: ricorda cosa riceve, blocca gli stop se `block` e' impostato
+/// e decide le richieste di permesso con `verdict`.
 struct FakeHandler {
     block: Option<String>,
+    verdict: Option<PermissionVerdict>,
     events: Mutex<Vec<NotifyPayload>>,
+    /// Richieste di permesso ricevute, con la sonda `abandoned()` letta allora.
+    permissions: Mutex<Vec<(NotifyPayload, bool)>>,
 }
 
 impl FakeHandler {
     fn new(block: Option<&str>) -> Self {
-        Self { block: block.map(str::to_string), events: Mutex::default() }
+        Self {
+            block: block.map(str::to_string),
+            verdict: None,
+            events: Mutex::default(),
+            permissions: Mutex::default(),
+        }
+    }
+
+    fn deciding(verdict: Option<PermissionVerdict>) -> Self {
+        Self { verdict, ..Self::new(None) }
     }
 
     fn received(&self) -> Vec<NotifyPayload> {
         self.events.lock().unwrap().clone()
+    }
+
+    fn permission_requests(&self) -> Vec<(NotifyPayload, bool)> {
+        self.permissions.lock().unwrap().clone()
     }
 }
 
@@ -69,6 +87,11 @@ impl IpcHandler for FakeHandler {
         self.events.lock().unwrap().push(payload.clone());
         self.block.clone()
     }
+
+    fn permission_request(&self, payload: &NotifyPayload, abandoned: &dyn Fn() -> bool) -> Option<PermissionVerdict> {
+        self.permissions.lock().unwrap().push((payload.clone(), abandoned()));
+        self.verdict.clone()
+    }
 }
 
 /// Esegue `process_notify` e ritorna la risposta con i payload inoltrati al frontend.
@@ -82,11 +105,22 @@ fn run_with(
     handler: &FakeHandler,
     p: NotifyPayload,
 ) -> (Result<NotifyReply, String>, Vec<NotifyPayload>) {
+    run_at(gate, handler, p, &Instant::now)
+}
+
+/// Come `run_with`, con l'orologio `clock` e un client che aspetta ancora.
+fn run_at(
+    gate: &Mutex<NotifyGate>,
+    handler: &FakeHandler,
+    p: NotifyPayload,
+    clock: &dyn Fn() -> Instant,
+) -> (Result<NotifyReply, String>, Vec<NotifyPayload>) {
     let mut forwarded = Vec::new();
-    let reply = process_notify(gate, handler, p, Instant::now(), |p| {
+    let forward = |p: &NotifyPayload| {
         forwarded.push(p.clone());
         Ok(())
-    });
+    };
+    let reply = process_notify(gate, handler, p, NotifyIo { clock, abandoned: &|| false, forward });
     (reply, forwarded)
 }
 
@@ -178,7 +212,7 @@ fn an_agent_with_its_own_notification_names_gets_the_same_rewrite_and_dedupe() {
 fn a_blocked_stop_is_replied_but_not_forwarded() {
     let handler = FakeHandler::new(Some("keep going"));
     let (reply, forwarded) = run(&handler, payload("finished", Some("secret")));
-    assert_eq!(reply, Ok(NotifyReply { block: Some("keep going".to_string()) }));
+    assert_eq!(reply, Ok(NotifyReply { block: Some("keep going".to_string()), permission: None }));
     assert!(forwarded.is_empty());
     assert_eq!(handler.received().len(), 1);
     // Uno stop con lavoro in background e' in pausa anche senza blocco.
@@ -197,9 +231,9 @@ fn a_blocked_stop_is_replied_but_not_forwarded() {
 fn a_forward_failure_is_an_error() {
     let handler = FakeHandler::new(None);
     let gate = Mutex::new(NotifyGate::default());
-    let r = process_notify(&gate, &handler, payload("finished", Some("secret")), Instant::now(), |_| {
-        Err("finestra chiusa".to_string())
-    });
+    let forward = |_: &NotifyPayload| Err("finestra chiusa".to_string());
+    let io = NotifyIo { clock: &Instant::now, abandoned: &|| false, forward };
+    let r = process_notify(&gate, &handler, payload("finished", Some("secret")), io);
     assert_eq!(r, Err("finestra chiusa".to_string()));
 }
 
@@ -286,7 +320,7 @@ fn rpc_roundtrip_over_tcp_with_slow_handler() {
                 std::thread::sleep(Duration::from_millis(2300));
                 RpcResponse::success(serde_json::json!({"echo": req.method, "session": req.session}))
             },
-            |_| panic!("attesa una RPC"),
+            |_, _| panic!("attesa una RPC"),
         )
     });
     let line = r#"{"rpc":1,"token":"t","session":"tab-1","method":"ping","params":{}}"#;
@@ -305,7 +339,7 @@ fn rpc_goes_to_the_handler() {
     let handler = FakeHandler::new(None);
     let server = std::thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
-        serve_conn(&mut s, |req| handler.rpc(&req), |_| panic!("attesa una RPC"))
+        serve_conn(&mut s, |req| handler.rpc(&req), |_, _| panic!("attesa una RPC"))
     });
     let resp = rpc_call(port, r#"{"rpc":1,"method":"whoami"}"#, Duration::from_secs(5)).unwrap();
     assert_eq!(resp, r#"{"ok":true,"result":{"echo":"whoami"}}"#);
@@ -323,7 +357,7 @@ fn notify_goes_to_notify_handler() {
     serve_conn(
         &mut s,
         |_| panic!("attesa una notifica"),
-        |p| {
+        |p, _| {
             got = Some(p);
             Ok(NotifyReply::default())
         },
@@ -341,13 +375,23 @@ fn serve_conn_replies_to_notify_and_tolerates_legacy_client() {
     let sent = finished.clone();
     let client = std::thread::spawn(move || send_for_reply(port, &sent, Duration::from_secs(2)).unwrap());
     let (mut s, _) = listener.accept().unwrap();
-    serve_conn(&mut s, |_| panic!("attesa una notifica"), |_| Ok(NotifyReply { block: Some("r".into()) })).unwrap();
-    assert_eq!(client.join().unwrap(), Some(NotifyReply { block: Some("r".into()) }));
+    serve_conn(
+        &mut s,
+        |_| panic!("attesa una notifica"),
+        |_, _| Ok(NotifyReply { block: Some("r".into()), permission: None }),
+    )
+    .unwrap();
+    assert_eq!(client.join().unwrap(), Some(NotifyReply { block: Some("r".into()), permission: None }));
     // Client vecchio: invia e chiude subito; il server non deve fallire.
     send_to(port, &finished).unwrap();
     let (mut s, _) = listener.accept().unwrap();
     std::thread::sleep(Duration::from_millis(100));
-    serve_conn(&mut s, |_| panic!("attesa una notifica"), |_| Ok(NotifyReply { block: Some("r".into()) })).unwrap();
+    serve_conn(
+        &mut s,
+        |_| panic!("attesa una notifica"),
+        |_, _| Ok(NotifyReply { block: Some("r".into()), permission: None }),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -357,7 +401,7 @@ fn a_failed_notify_still_answers_with_an_empty_reply() {
     let finished = payload("finished", Some("secret"));
     let client = std::thread::spawn(move || send_for_reply(port, &finished, Duration::from_secs(2)).unwrap());
     let (mut s, _) = listener.accept().unwrap();
-    let r = serve_conn(&mut s, |_| panic!("attesa una notifica"), |_| Err("rotto".to_string()));
+    let r = serve_conn(&mut s, |_| panic!("attesa una notifica"), |_, _| Err("rotto".to_string()));
     assert_eq!(r, Err("rotto".to_string()));
     assert_eq!(client.join().unwrap(), Some(NotifyReply::default()));
 }
@@ -384,4 +428,95 @@ fn an_unauthenticated_chat_event_reaches_nobody() {
         assert!(forwarded.is_empty(), "{token:?}");
     }
     assert!(handler.received().is_empty());
+}
+
+fn permission_request(tool: &str) -> NotifyPayload {
+    let mut p = payload("permission-request", Some("secret"));
+    p.tool_name = Some(tool.to_string());
+    p.tool_summary = Some("ls -la".to_string());
+    p
+}
+
+#[test]
+fn a_permission_request_waits_for_the_decision_after_signalling_the_wait() {
+    for verdict in [None, Some(PermissionVerdict::Allow), Some(PermissionVerdict::Deny { message: "no".into() })] {
+        let handler = FakeHandler::deciding(verdict.clone());
+        let (reply, forwarded) = run(&handler, permission_request("Bash"));
+        assert_eq!(reply, Ok(NotifyReply { block: None, permission: verdict.clone() }));
+        // Il needs-input e' gia' partito verso il frontend e l'automazione.
+        assert_eq!(forwarded.len(), 1);
+        assert_eq!(
+            (forwarded[0].event.as_str(), forwarded[0].wait_kind()),
+            ("needs-input", Some(WaitKind::Permission))
+        );
+        assert_eq!(handler.received(), forwarded);
+        // L'handler riceve la richiesta senza segreto, con tool e riassunto.
+        let asked = handler.permission_requests();
+        assert_eq!(asked.len(), 1);
+        assert_eq!((asked[0].0.token.as_deref(), asked[0].0.tool_name.as_deref()), (None, Some("Bash")));
+        assert_eq!((asked[0].0.tool_summary.as_deref(), asked[0].1), (Some("ls -la"), false));
+    }
+}
+
+#[test]
+fn only_an_admitted_permission_request_asks_for_a_decision() {
+    let handler = FakeHandler::deciding(Some(PermissionVerdict::Allow));
+    let mut forged = permission_request("Bash");
+    forged.token = Some("wrong".into());
+    assert_eq!(run(&handler, forged).0, Ok(NotifyReply::default()));
+    for event in ["needs-input", "finished", "session-start"] {
+        let (reply, _) = run(&handler, payload(event, Some("secret")));
+        assert_eq!(reply.unwrap().permission, None, "{event}");
+    }
+    assert!(handler.permission_requests().is_empty());
+}
+
+#[test]
+fn the_permission_wait_that_follows_a_long_hold_is_still_a_duplicate() {
+    let handler = FakeHandler::deciding(None);
+    let gate = Mutex::new(NotifyGate::default());
+    let t0 = Instant::now();
+    // La richiesta arriva a t0 e la chat la trattiene dieci minuti.
+    let release = t0 + Duration::from_secs(600);
+    let times = Mutex::new(vec![release, t0]);
+    let clock = || times.lock().unwrap().pop().expect("due letture dell'orologio");
+    run_at(&gate, &handler, permission_request("Bash"), &clock).0.unwrap();
+    // Il dialogo del terminale compare dopo il rilascio: niente secondo needs-input.
+    let mut dialog = payload("needs-input", Some("secret"));
+    dialog.set_wait_kind(Some(WaitKind::Permission));
+    let (reply, forwarded) = run_at(&gate, &handler, dialog, &|| release + Duration::from_secs(5));
+    assert_eq!(reply, Ok(NotifyReply::default()));
+    assert!(forwarded.is_empty());
+}
+
+#[test]
+fn the_probe_sees_when_the_client_stops_waiting() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (hang_up, hung_up) = std::sync::mpsc::channel::<()>();
+    let client = std::thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let line = crate::ipc::wire::build_line(&permission_request("Bash")).unwrap();
+        stream.write_all(format!("{line}\n").as_bytes()).unwrap();
+        hung_up.recv().unwrap();
+    });
+    let (mut s, _) = listener.accept().unwrap();
+    let mut seen = Vec::new();
+    serve_conn(
+        &mut s,
+        |_| panic!("attesa una notifica"),
+        |_, abandoned| {
+            seen.push(abandoned());
+            hang_up.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !abandoned() && Instant::now() < deadline {
+                std::thread::yield_now();
+            }
+            seen.push(abandoned());
+            Ok(NotifyReply::default())
+        },
+    )
+    .unwrap();
+    client.join().unwrap();
+    assert_eq!(seen, vec![false, true]);
 }

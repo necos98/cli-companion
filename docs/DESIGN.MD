@@ -522,10 +522,11 @@ implementato in `agents/claude_code/hook_events.rs`); cosa farne lo decide il co
 - Payload (una riga JSON su TCP `127.0.0.1:<porta>`, poi uguale nell'evento Tauri
   `agent-event`):
   `{event, agent, tab_id?, agent_session_id?, notification_type?, message?, token?,
-  stop_hook_active?, background_work?, source?, reason?, transcript_path?, tool_name?}` (campi
+  stop_hook_active?, background_work?, source?, reason?, transcript_path?, tool_name?, tool_summary?}` (campi
   opzionali: i client vecchi restano validi; i nomi sono quelli del protocollo e non si rinominano).
   `token` viene da `CLI_COMPANION_TOKEN` ed e' il segreto del tab `tab_id`. Per `permission-request` il messaggio e'
-  "Permesso richiesto: <tool> - <riassunto>", costruito dal client. `notification_type` porta il
+  "Permesso richiesto: <tool> - <riassunto>", costruito dal client, e `tool_summary` porta il solo
+  riassunto (per la card della chat). `notification_type` porta il
   `WaitKind` con un nome scelto dal protocollo (`permission`, `idle`, `question`, `other`;
   `NotifyPayload::wait_kind` lo rilegge, un nome sconosciuto non e' nessun tipo): il core non vede
   mai i valori grezzi di un agente.
@@ -538,17 +539,28 @@ implementato in `agents/claude_code/hook_events.rs`); cosa farne lo decide il co
   all'handler ne' al frontend); gli altri perdono il token; `permission-request` diventa `needs-input`
   con l'attesa `Permission`; un `needs-input` di attesa `Permission` per un tab con un
   `permission-request` negli ultimi 60 s e' un duplicato e si scarta (memoria limitata a 256 tab).
+  La finestra riparte quando il core rilascia la richiesta (`permission_released`): una card della
+  chat puo' trattenerla per minuti e il dialogo dell'agente compare solo dopo.
   Uno `finished` bloccato o con lavoro in background non va al frontend (`forwards_to_frontend`).
 - Connessioni: un thread per connessione, al massimo `MAX_CONNECTIONS` (32) insieme; oltre, la
   connessione si scarta con un warning.
 - Sullo stesso socket passano due tipi di riga, distinti dalla chiave `rpc`:
   - **notify**: il payload sopra, limite 64 KB. Il listener risponde con una riga JSON,
-    `{}` oppure `{"block":"<motivo>"}`, scritta dopo che il core (`IpcHandler::hook_event`) ha
-    elaborato l'hook (scrittura best-effort: un client che ha gia' chiuso non e' un errore). Solo
-    `--notify finished` con token legge la riga (timeout 4 s; timeout, chiusura o
-    risposta illeggibile = exit 0 senza output): se contiene `block` stampa su stdout
-    esattamente `HookEvents::stop_block_output(motivo)` (per Claude Code
-    `{"decision":"block","reason":"<motivo>"}`, che fa proseguire il turno) ed esce con 0.
+    `{}`, `{"block":"<motivo>"}` oppure `{"permission":{"behavior":"allow"}}` /
+    `{"permission":{"behavior":"deny","message":".."}}` (`PermissionVerdict`, neutro), scritta dopo
+    che il core (`IpcHandler::hook_event` e, per `permission-request`,
+    `IpcHandler::permission_request`) ha elaborato l'hook (scrittura best-effort: un client che ha
+    gia' chiuso non e' un errore). Leggono la riga solo, con token (timeout, chiusura o risposta
+    illeggibile = exit 0 senza output):
+    - `--notify finished` (timeout 4 s): se contiene `block` stampa su stdout esattamente
+      `HookEvents::stop_block_output(motivo)` (per Claude Code `{"decision":"block","reason":"<motivo>"}`,
+      che fa proseguire il turno);
+    - `--notify permission-request` (timeout 290 s, `PERMISSION_REPLY_TIMEOUT`): se contiene
+      `permission` stampa `HookEvents::permission_output(decisione)` (per Claude Code
+      `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}`, mai
+      `updatedPermissions`). Il core decide solo dalla card della chat (vedi la Chat): in vista
+      Terminale, con la chat chiusa, alla scadenza (280 s) o se il client chiude la connessione
+      risponde senza decisione e l'agente mostra il suo dialogo.
     Nient'altro viene mai scritto su stdout da `--notify`;
   - **RPC**: `{"rpc":1,"token","session","method","params"}`, limite 1 MB,
     risposta di una riga `{"ok":true,"result":..}` o `{"ok":false,"error":".."}`.
@@ -645,8 +657,9 @@ le servono.
     dritti, o `/mnt/c/...` su WSL; `args` = `["--notify", evento, "claude-code"]`,
     `timeout` 10): `SessionStart` -> `session-start`, `Stop` -> `finished`,
     `SessionEnd` -> `session-end`, `Notification` (matcher `permission_prompt|idle_prompt|elicitation_dialog`) ->
-    `needs-input`. `PermissionRequest` (no matcher, no output, exit 0: it never decides, the
-    normal dialog still shows) -> `permission-request`: stdin `tool_name` + `tool_input` are
+    `needs-input`. `PermissionRequest` (no matcher, `timeout` 300: with the tab's Chat in view the
+    app may hold it as an Allow / Deny card and the hook prints the decision; otherwise no output,
+    exit 0 and the normal dialog shows) -> `permission-request`: stdin `tool_name` + `tool_input` are
     summarised (Bash command / file path / URL, max 200 chars) into
     `Permesso richiesto: Bash — <command>`; the backend turns it into a `needs-input`
     (wait kind `Permission`) carrying that text, and drops the generic permission

@@ -7,10 +7,11 @@ mod hub;
 mod limits;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "varianti per permessi, domande e automazioni: nessun adattatore le costruisce ancora")
+    expect(dead_code, reason = "varianti per domande e automazioni: nessun adattatore le costruisce ancora")
 )]
 mod model;
 mod normalize;
+mod permissions;
 mod state;
 mod terminal;
 #[cfg(test)]

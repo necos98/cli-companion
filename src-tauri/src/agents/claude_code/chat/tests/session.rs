@@ -163,11 +163,11 @@ impl Fixture {
 }
 
 #[test]
-fn permission_replies_are_refused_with_a_clear_message() {
+fn the_session_refuses_permission_replies_because_the_hub_answers_them() {
     let f = open(None);
     let decision = serde_json::from_value(json!("once")).unwrap();
     let reply = ChatCommand::ReplyPermission { id: "p".to_string(), decision };
-    assert!(f.chat.send(reply).unwrap_err().contains("nel terminale"));
+    assert!(f.chat.send(reply).unwrap_err().contains("non si puo' rispondere dalla chat"));
 }
 
 #[test]
@@ -250,4 +250,11 @@ fn with_an_unknown_transcript_format_the_live_hooks_still_build_the_chat() {
     let shown: Vec<_> = upserts(&events).iter().map(|item| item.id().to_string()).collect();
     assert_eq!(shown, ["prompt:1", "tool:t1", "tool:t1", "text:m1", "text:m1", "turn:1"]);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn claude_code_answers_permissions_and_interrupts_from_the_chat() {
+    use crate::agents::ChatBridge;
+    let features = crate::agents::claude_code::ClaudeCode.features();
+    assert_eq!(features, crate::chat::ChatFeatures { permission_reply: true, interrupt: true });
 }

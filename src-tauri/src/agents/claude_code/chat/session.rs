@@ -109,8 +109,9 @@ impl ChatSession for ClaudeChat {
         match command {
             ChatCommand::Send { text } => self.send_text(&text),
             ChatCommand::Interrupt => self.interrupt_at(Instant::now()),
+            // Le card di permesso le crea e le risolve l'hub, tramite l'hook.
             ChatCommand::ReplyPermission { .. } => {
-                Err("Le richieste di permesso di Claude Code si gestiscono nel terminale".to_string())
+                Err("Questa richiesta di permesso non si puo' rispondere dalla chat".to_string())
             }
         }
     }

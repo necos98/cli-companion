@@ -10,7 +10,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// Dopo un `permission-request` il `needs-input` di tipo permesso per lo
-/// stesso tab (puo' arrivare dopo alcuni secondi) e' un duplicato.
+/// stesso tab (puo' arrivare dopo alcuni secondi) e' un duplicato. La finestra
+/// riparte quando l'app rilascia la richiesta (`permission_released`): la
+/// richiesta puo' restare in attesa di una card della chat per minuti e il
+/// dialogo dell'agente, col suo `needs-input`, compare solo dopo.
 const PERMISSION_DEDUPE: Duration = Duration::from_secs(60);
 /// Tab ricordati al massimo: oltre, la memoria si svuota.
 const MAX_TRACKED_TABS: usize = 256;
@@ -56,6 +59,12 @@ impl NotifyGate {
             return None;
         }
         Some(payload)
+    }
+
+    /// L'app ha risposto al `permission-request` del tab (con o senza una
+    /// decisione): il `needs-input` di permesso che ne segue e' lo stesso.
+    pub(super) fn permission_released(&mut self, tab: &str, now: Instant) {
+        self.note(tab, now);
     }
 
     fn note(&mut self, tab: &str, now: Instant) {
@@ -123,6 +132,7 @@ mod tests {
             reason: None,
             transcript_path: None,
             tool_name: None,
+            tool_summary: None,
             chat: None,
         }
     }
@@ -229,6 +239,21 @@ mod tests {
         assert_eq!(gate.admit(prompt("t1"), authentic, t0 + Duration::from_secs(59)), None);
         // Scaduta la finestra: e' una richiesta nuova.
         assert!(gate.admit(prompt("t1"), authentic, t0 + PERMISSION_DEDUPE).is_some());
+    }
+
+    #[test]
+    fn the_dedupe_window_restarts_when_the_request_is_released() {
+        let mut gate = NotifyGate::default();
+        let t0 = Instant::now();
+        gate.admit(from_tab("permission-request", "t1"), authentic, t0).unwrap();
+        // La card della chat ha trattenuto la richiesta oltre la finestra.
+        let released = t0 + PERMISSION_DEDUPE + Duration::from_secs(120);
+        gate.permission_released("t1", released);
+        // Il dialogo del terminale compare ora: il suo needs-input e' un duplicato.
+        assert_eq!(gate.admit(prompt("t1"), authentic, released + Duration::from_secs(3)), None);
+        // Solo per quel tab, e non oltre la nuova finestra.
+        assert!(gate.admit(prompt("t2"), authentic, released).is_some());
+        assert!(gate.admit(prompt("t1"), authentic, released + PERMISSION_DEDUPE).is_some());
     }
 
     #[test]

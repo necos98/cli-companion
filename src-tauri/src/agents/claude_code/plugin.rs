@@ -20,7 +20,13 @@ use crate::agents::presets::{Preset, PRESETS};
 
 /// Notification che richiedono una risposta dell'utente.
 pub(super) const NEEDS_INPUT_MATCHER: &str = "permission_prompt|idle_prompt|elicitation_dialog";
-const HOOK_TIMEOUT_SECS: u32 = 10;
+const HOOK_TIMEOUT_SECS: u64 = 10;
+/// Il `PermissionRequest` hook aspetta la risposta della card della chat: piu'
+/// dell'attesa del client (`ipc::PERMISSION_REPLY_TIMEOUT`), cosi' e' sempre
+/// il client a rinunciare per primo e l'agente mostra il suo dialogo.
+const PERMISSION_HOOK_TIMEOUT_SECS: u64 = crate::ipc::PERMISSION_REPLY_TIMEOUT.as_secs() + PERMISSION_HOOK_MARGIN_SECS;
+/// Margine fra la rinuncia del client e il timeout dell'hook.
+const PERMISSION_HOOK_MARGIN_SECS: u64 = 10;
 /// Evento (primo argomento di `--notify`) degli hook che alimentano la chat.
 const CHAT_EVENT: &str = "chat";
 /// Hook che alimentano la chat. `MessageDisplay` scatta a ogni gruppo di righe
@@ -79,14 +85,15 @@ fn add_chat_hooks(events: &mut serde_json::Map<String, serde_json::Value>, hook:
 /// Hook in forma exec (`command` + `args`, nessuna shell): il comando e'
 /// l'exe di cli-companion e non servono quoting ne' escape dei path.
 fn hooks_json(exe: &str) -> String {
-    let hook = |event: &str| {
+    let hook_with = |event: &str, timeout: u64| {
         serde_json::json!({
             "type": "command",
             "command": exe,
             "args": ["--notify", event, AGENT_ID],
-            "timeout": HOOK_TIMEOUT_SECS,
+            "timeout": timeout,
         })
     };
+    let hook = |event: &str| hook_with(event, HOOK_TIMEOUT_SECS);
     let mut events = serde_json::json!({
         "SessionStart": [ { "hooks": [ hook("session-start") ] } ],
         "Stop": [ { "hooks": [ hook("finished") ] } ],
@@ -94,9 +101,10 @@ fn hooks_json(exe: &str) -> String {
         "Notification": [
             { "matcher": NEEDS_INPUT_MATCHER, "hooks": [ hook("needs-input") ] }
         ],
-        // Nessun output e exit 0: non decide, il dialogo di permesso
-        // compare come al solito. Porta tool e comando al needs_input.
-        "PermissionRequest": [ { "hooks": [ hook("permission-request") ] } ],
+        // Porta tool e comando al needs-input e, con la chat in vista, aspetta
+        // la card: scrive la decisione su stdout solo se l'utente l'ha presa,
+        // altrimenti nessun output e il dialogo di permesso compare come al solito.
+        "PermissionRequest": [ { "hooks": [ hook_with("permission-request", PERMISSION_HOOK_TIMEOUT_SECS) ] } ],
     });
     if let Some(events) = events.as_object_mut() {
         add_chat_hooks(events, &hook);
@@ -208,8 +216,14 @@ mod tests {
             assert_eq!(hook["type"], "command");
             assert_eq!(hook["command"], "C:/Program Files/cli-companion/cli-companion.exe");
             assert_eq!(hook["args"], serde_json::json!(["--notify", event, "claude-code"]));
-            assert_eq!(hook["timeout"], 10);
+            let timeout = if name == "PermissionRequest" { 300 } else { 10 };
+            assert_eq!(hook["timeout"], timeout, "{name}");
         }
+    }
+
+    #[test]
+    fn the_permission_hook_outlives_the_wait_of_its_client() {
+        assert!(PERMISSION_HOOK_TIMEOUT_SECS > crate::ipc::PERMISSION_REPLY_TIMEOUT.as_secs());
     }
 
     #[test]

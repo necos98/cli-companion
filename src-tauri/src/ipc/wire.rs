@@ -1,7 +1,7 @@
 //! Protocollo sul socket: tipi, costanti e (de)serializzazione di una riga.
 //! Non sa nulla degli agenti: i dettagli di un evento arrivano gia' normalizzati.
 
-use crate::agents::{HookEventKind, WaitKind};
+use crate::agents::{HookEventKind, PermissionVerdict, WaitKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
@@ -95,6 +95,11 @@ pub struct NotifyPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tool_name: Option<String>,
+    /// Solo `permission-request`: riassunto breve dell'input del tool (comando,
+    /// path), per la card di permesso della chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub tool_summary: Option<String>,
     /// Solo `chat`: frame opaco prodotto da `ChatBridge::hook_frame`, per la
     /// sessione chat del tab. Non va mai al frontend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -145,11 +150,15 @@ pub(super) fn notification_type_of(kind: Option<WaitKind>) -> Option<String> {
     kind.map(|k| wait_name(k).to_string())
 }
 
-/// Risposta del listener a una notifica: `{}` oppure `{"block":"<motivo>"}`.
+/// Risposta del listener a una notifica: `{}`, `{"block":"<motivo>"}` per uno
+/// stop da far proseguire oppure `{"permission":{"behavior":..}}` per la
+/// decisione dell'utente su una richiesta di permesso.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NotifyReply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<PermissionVerdict>,
 }
 
 impl NotifyReply {
@@ -210,7 +219,8 @@ impl RpcResponse {
 /// Una riga letta dal socket: notifica di un hook o chiamata RPC.
 #[derive(Debug)]
 pub enum Wire {
-    Notify(NotifyPayload),
+    /// In una scatola: il payload e' molto piu' grande di una richiesta RPC.
+    Notify(Box<NotifyPayload>),
     Rpc(RpcRequest),
 }
 
@@ -270,7 +280,7 @@ pub(super) fn parse_wire(line: &str) -> Result<Wire, String> {
     if line.len() as u64 > WIRE_MAX_BYTES {
         return Err("payload troppo grande".to_string());
     }
-    parse_line(line).map(Wire::Notify)
+    parse_line(line).map(|payload| Wire::Notify(Box::new(payload)))
 }
 
 /// Legge una riga dal socket (tetto `RPC_MAX_BYTES`) e la classifica. Il
@@ -302,6 +312,7 @@ mod tests {
             reason: None,
             transcript_path: None,
             tool_name: None,
+            tool_summary: None,
             chat: None,
         }
     }
@@ -316,6 +327,7 @@ mod tests {
         full.reason = Some("other".into());
         full.transcript_path = Some(r"C:\x\s.jsonl".into());
         full.tool_name = Some("tool".into());
+        full.tool_summary = Some("ls -la".into());
         full.agent_session_id = Some("s".into());
         assert_eq!(parse_line(&build_line(&full).unwrap()).unwrap(), full);
         let v: Value = serde_json::from_str(&build_line(&full).unwrap()).unwrap();
@@ -333,6 +345,7 @@ mod tests {
             "reason",
             "transcript_path",
             "tool_name",
+            "tool_summary",
         ] {
             assert!(v.get(key).is_some(), "{key}");
         }
@@ -349,6 +362,7 @@ mod tests {
             "\"reason\"",
             "transcript_path",
             "tool_name",
+            "tool_summary",
             "\"chat\"",
         ] {
             assert!(!ser.contains(key), "{key} in {ser}");
@@ -450,7 +464,22 @@ mod tests {
     #[test]
     fn reply_line_shapes() {
         assert_eq!(NotifyReply::default().to_line(), "{}");
-        assert_eq!(NotifyReply { block: Some("x".into()) }.to_line(), r#"{"block":"x"}"#);
+        assert_eq!(NotifyReply { block: Some("x".into()), permission: None }.to_line(), r#"{"block":"x"}"#);
+    }
+
+    #[test]
+    fn a_permission_decision_travels_in_the_reply() {
+        let allow = NotifyReply { block: None, permission: Some(PermissionVerdict::Allow) };
+        assert_eq!(allow.to_line(), r#"{"permission":{"behavior":"allow"}}"#);
+        let deny = NotifyReply { block: None, permission: Some(PermissionVerdict::Deny { message: "no".into() }) };
+        assert_eq!(deny.to_line(), r#"{"permission":{"behavior":"deny","message":"no"}}"#);
+        for reply in [allow, deny, NotifyReply::default()] {
+            assert_eq!(serde_json::from_str::<NotifyReply>(&reply.to_line()).unwrap(), reply);
+        }
+        // La risposta di un listener vecchio, senza decisione, resta valida.
+        assert_eq!(serde_json::from_str::<NotifyReply>(r#"{"block":"x"}"#).unwrap().permission, None);
+        // Un comportamento sconosciuto non e' una decisione.
+        assert!(serde_json::from_str::<NotifyReply>(r#"{"permission":{"behavior":"always"}}"#).is_err());
     }
 
     #[test]

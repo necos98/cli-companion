@@ -33,7 +33,7 @@ pub use capabilities::{Capabilities, Capability};
 pub use chat_bridge::{ChatBridge, ChatContext, ChatSession, ChatSink, TerminalInput};
 pub use effort::{Effort, EffortLevels};
 pub use exploration_delegation::ExplorationDelegation;
-pub use hook_events::{HookEvent, HookEventKind, HookEvents, WaitKind};
+pub use hook_events::{HookEvent, HookEventKind, HookEvents, PermissionVerdict, WaitKind};
 pub use input_profile::{InputEvent, InputProfile, InputProfileSource, InputRule};
 pub use integration::{AgentIntegration, Detection};
 pub use interactive_launch::{

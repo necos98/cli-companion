@@ -3,8 +3,9 @@
 
 use super::hub::{ChatHub, ChatOutput};
 use super::model::{ChatEvent, ChatFeatures, PermissionDecision};
+use super::permissions::{PermissionPrompt, PERMISSION_WAIT};
 use super::terminal::TabTerminal;
-use crate::agents::{registry, ChatContext};
+use crate::agents::{registry, ChatContext, PermissionVerdict};
 use crate::ipc::NotifyPayload;
 use crate::workspaces::WorkspaceStore;
 use std::sync::Arc;
@@ -85,6 +86,18 @@ pub async fn chat_reply_permission(
     crate::blocking(move || app.state::<ChatHub>().reply_permission(&tab_id, &permission_id, decision)).await
 }
 
+/// Il tab mostra la chat (`visible`) o il terminale. Con il terminale le
+/// richieste di permesso in attesa nella chat tornano al dialogo dell'agente.
+#[tauri::command]
+pub async fn chat_set_view(app: AppHandle, tab_id: String, visible: bool) -> Result<(), String> {
+    validate_tab(&tab_id)?;
+    crate::blocking(move || {
+        app.state::<ChatHub>().set_chat_visible(&tab_id, visible);
+        Ok(())
+    })
+    .await
+}
+
 /// Chiude la chat del tab (idempotente).
 #[tauri::command]
 pub async fn chat_close(app: AppHandle, tab_id: String) -> Result<(), String> {
@@ -112,6 +125,21 @@ pub fn on_hook(app: &AppHandle, payload: &NotifyPayload) {
     if let Some(frame) = &payload.chat {
         hub.frame(tab_id, &payload.agent, frame);
     }
+}
+
+/// Una richiesta di permesso ammessa di un tab: la chat in vista la mostra come
+/// card e aspetta la risposta dell'utente (vedi `ChatHub::ask_permission`).
+/// Senza il nome del tool non si chiede nulla: l'utente non saprebbe cosa
+/// consente. Blocca: la chiama il thread della connessione dell'hook.
+pub fn on_permission_request(
+    app: &AppHandle,
+    payload: &NotifyPayload,
+    abandoned: &dyn Fn() -> bool,
+) -> Option<PermissionVerdict> {
+    let tab_id = payload.tab_id.as_deref()?;
+    let tool = payload.tool_name.clone()?;
+    let prompt = PermissionPrompt { tool, summary: payload.tool_summary.clone().unwrap_or_default() };
+    app.state::<ChatHub>().ask_permission(tab_id, &payload.agent, &prompt, PERMISSION_WAIT, abandoned)
 }
 
 /// Chiude tutte le chat (uscita dall'app).

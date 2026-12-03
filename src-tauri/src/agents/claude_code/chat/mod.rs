@@ -27,9 +27,10 @@ use serde_json::Value;
 use session::ClaudeChat;
 
 impl ChatBridge for ClaudeCode {
-    /// I permessi si risolvono nel terminale finche' le card non sono pronte.
+    /// I permessi si rispondono dalle card che l'hub crea per il
+    /// `PermissionRequest` hook (vedi `HookEvents::permission_output`).
     fn features(&self) -> ChatFeatures {
-        ChatFeatures { permission_reply: false, interrupt: true }
+        ChatFeatures { permission_reply: true, interrupt: true }
     }
 
     fn hook_frame(&self, raw: &str) -> Option<Value> {

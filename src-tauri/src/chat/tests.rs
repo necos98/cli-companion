@@ -3,6 +3,7 @@
 use super::model::*;
 
 mod hub;
+mod permissions;
 mod state;
 
 fn assistant(id: &str, text: &str) -> ChatItem {

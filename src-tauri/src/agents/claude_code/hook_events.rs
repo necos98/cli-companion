@@ -1,8 +1,9 @@
 //! Contratto `HookEvents` di Claude Code: legge il JSON che gli hook passano
-//! su stdin e scrive la decisione di blocco dello Stop hook.
+//! su stdin e scrive la decisione di blocco dello Stop hook e quella del
+//! `PermissionRequest` hook.
 
 use super::ClaudeCode;
-use crate::agents::{HookEvent, HookEventKind, HookEvents, WaitKind};
+use crate::agents::{HookEvent, HookEventKind, HookEvents, PermissionVerdict, WaitKind};
 use serde_json::Value;
 
 /// Valori di `notification_type` del Notification hook (gli stessi del matcher
@@ -10,6 +11,8 @@ use serde_json::Value;
 const NOTIFICATION_PERMISSION: &str = "permission_prompt";
 const NOTIFICATION_IDLE: &str = "idle_prompt";
 const NOTIFICATION_ELICITATION: &str = "elicitation_dialog";
+/// `hookEventName` dell'output del `PermissionRequest` hook.
+const PERMISSION_REQUEST_HOOK: &str = "PermissionRequest";
 
 /// Lunghezza massima del riassunto di `tool_input` (comando, path).
 const TOOL_SUMMARY_MAX_CHARS: usize = 200;
@@ -30,6 +33,16 @@ impl HookEvents for ClaudeCode {
     /// Formato dello Stop hook: `{"decision":"block","reason":..}` fa proseguire il turno.
     fn stop_block_output(&self, reason: &str) -> String {
         serde_json::json!({ "decision": "block", "reason": reason }).to_string()
+    }
+
+    /// "PermissionRequest decision control": `behavior` allow o deny (con
+    /// `message`). Mai `updatedPermissions`: la decisione vale solo ora.
+    fn permission_output(&self, verdict: &PermissionVerdict) -> Option<String> {
+        let decision = serde_json::to_value(verdict).ok()?;
+        let output = serde_json::json!({
+            "hookSpecificOutput": { "hookEventName": PERMISSION_REQUEST_HOOK, "decision": decision }
+        });
+        Some(output.to_string())
     }
 }
 
@@ -248,5 +261,34 @@ mod tests {
     fn stop_block_output_is_the_stop_hook_decision() {
         assert_eq!(ClaudeCode.stop_block_output("x"), r#"{"decision":"block","reason":"x"}"#);
         assert_eq!(ClaudeCode.stop_block_output("say \"hi\""), r#"{"decision":"block","reason":"say \"hi\""}"#);
+    }
+
+    fn output_of(verdict: &PermissionVerdict) -> Value {
+        serde_json::from_str(&ClaudeCode.permission_output(verdict).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn allow_is_the_permission_request_hook_decision() {
+        assert_eq!(
+            ClaudeCode.permission_output(&PermissionVerdict::Allow).unwrap(),
+            r#"{"hookSpecificOutput":{"decision":{"behavior":"allow"},"hookEventName":"PermissionRequest"}}"#
+        );
+    }
+
+    #[test]
+    fn deny_carries_its_message_and_nothing_else() {
+        let deny = PermissionVerdict::Deny { message: "no \"rm\"\nnow".into() };
+        assert_eq!(
+            output_of(&deny),
+            serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest",
+                    "decision": { "behavior": "deny", "message": "no \"rm\"\nnow" }
+                }
+            })
+        );
+        // Un solo oggetto su una riga: niente `updatedPermissions` ne' `interrupt`.
+        let line = ClaudeCode.permission_output(&deny).unwrap();
+        assert!(!line.contains('\n') && !line.contains("updatedPermissions") && !line.contains("interrupt"));
     }
 }

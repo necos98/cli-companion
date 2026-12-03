@@ -228,6 +228,7 @@ pub fn run() {
             chat::chat_send,
             chat::chat_interrupt,
             chat::chat_reply_permission,
+            chat::chat_set_view,
             chat::chat_close,
             ipc::test_agent_notify,
             ipc::ipc_status,

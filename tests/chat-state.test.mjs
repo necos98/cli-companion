@@ -6,6 +6,7 @@ import {
   diffLineKind,
   diffStats,
   diffsStats,
+  hasAnswerablePermission,
   permissionLabel,
   permissionStateLabel,
   todoStatusLabel,
@@ -148,6 +149,7 @@ describe("chatFormat: permessi e testi", () => {
   it("permissionStateLabel: aperto = null", () => {
     assert.equal(permissionStateLabel({ kind: "open" }), null);
     assert.equal(permissionStateLabel({ kind: "expired" }), "Scaduto");
+    assert.equal(permissionStateLabel({ kind: "in-terminal" }), "Da rispondere nel terminale");
     assert.equal(permissionStateLabel({ kind: "answered", decision: "once" }), "Consentito");
     assert.equal(permissionStateLabel({ kind: "answered", decision: "always" }), "Consentito sempre");
     assert.equal(permissionStateLabel({ kind: "answered", decision: "reject" }), "Negato");
@@ -162,6 +164,16 @@ describe("chatFormat: permessi e testi", () => {
     assert.equal(canAnswerPermission(permission({ kind: "expired" }), yes), false);
     assert.equal(canAnswerPermission(permission({ kind: "answered", decision: "once" }), yes), false);
     assert.equal(canAnswerPermission(user("u"), yes), false);
+  });
+
+  it("hasAnswerablePermission: almeno una card aperta a cui rispondere dalla chat", () => {
+    const yes = { permission_reply: true, interrupt: false };
+    const no = { permission_reply: false, interrupt: true };
+    const released = permission({ kind: "in-terminal" });
+    assert.equal(hasAnswerablePermission([user("u"), released, permission()], yes), true);
+    assert.equal(hasAnswerablePermission([user("u"), released, permission()], no), false);
+    assert.equal(hasAnswerablePermission([user("u"), released], yes), false);
+    assert.equal(hasAnswerablePermission([], yes), false);
   });
 
   it("etichette di stato", () => {
