@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SerializeAddon } from "@xterm/addon-serialize";
@@ -15,6 +15,9 @@ import type { Rect } from "../lib/layout";
 import { RESTORE_SEPARATOR, SCROLLBACK_LINES, SCROLLBACK_SAVE_MS } from "../lib/session";
 import { cn } from "../lib/utils";
 import PaneHeader from "./PaneHeader";
+import ChatView from "./chat/ChatView";
+import { useInertRef } from "./workbench/useInertRef";
+import type { PaneView } from "../stores/paneView";
 import type { PtyEvent } from "../lib/tauri";
 import type { BotImage } from "../lib/bots";
 import type { BranchLabel } from "../lib/gitInfo";
@@ -87,6 +90,11 @@ interface Props {
   usage?: { text: string; title: string };
   /** Branch del terminale (intestazione). */
   branch?: BranchLabel | null;
+  /** Agente del tab se ha la vista Chat (mostra il selettore Terminale | Chat); null = solo terminale. */
+  chatAgentId?: string | null;
+  /** Vista mostrata (gia' ridotta a "terminal" se la chat non e' disponibile). */
+  paneView?: PaneView;
+  onPaneViewChange?: (tabId: string, view: PaneView) => void;
 }
 
 function TerminalView({
@@ -125,6 +133,9 @@ function TerminalView({
   bot,
   botImage,
   branch,
+  chatAgentId = null,
+  paneView = "terminal",
+  onPaneViewChange,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const onExitRef = useRef(onExit);
@@ -475,12 +486,24 @@ function TerminalView({
     });
   }, [active]);
 
-  // La tastiera va solo al pannello attivo del gruppo attivo.
+  // Con la chat mostrata la tastiera e' del composer: xterm resta montato ma inerte.
+  const chatShown = chatAgentId !== null && paneView === "chat";
+  const hostInertRef = useInertRef(chatShown);
+  const switcher = useMemo(
+    () =>
+      chatAgentId !== null && onPaneViewChange
+        ? { current: paneView, onChange: (view: PaneView) => onPaneViewChange(tabId, view) }
+        : undefined,
+    [chatAgentId, paneView, onPaneViewChange, tabId],
+  );
+
+  // La tastiera va solo al pannello attivo del gruppo attivo; tornando al
+  // terminale (chatShown cambia) xterm la riprende.
   useEffect(() => {
-    if (!focused || !active) return;
+    if (!focused || !active || chatShown) return;
     const id = requestAnimationFrame(() => termRef.current?.focus());
     return () => cancelAnimationFrame(id);
-  }, [focused, active]);
+  }, [focused, active, chatShown]);
 
   const style: React.CSSProperties =
     active && rect
@@ -519,7 +542,7 @@ function TerminalView({
         data-focused={focused}
         onMouseDown={() => {
           onActivate(tabId);
-          termRef.current?.focus();
+          if (!chatShown) termRef.current?.focus();
         }}
       >
         <PaneHeader
@@ -533,6 +556,7 @@ function TerminalView({
           botImage={botImage}
           usage={usage}
           branch={branch}
+          view={switcher}
           maximized={maximized}
           pinned={pinned}
           onTogglePin={() => onTogglePin(tabId)}
@@ -547,8 +571,15 @@ function TerminalView({
         />
         {/* L'host di xterm non deve avere padding: FitAddon misura il
             contenitore e una riga/colonna in più finirebbe fuori vista. */}
-        <div className="min-h-0 flex-1 py-1 pl-2">
-          <div ref={containerRef} className="h-full w-full" />
+        <div className="relative min-h-0 flex-1">
+          <div ref={hostInertRef} className="h-full py-1 pl-2">
+            <div ref={containerRef} className="h-full w-full" />
+          </div>
+          {chatShown && (
+            <div className="absolute inset-0 bg-base">
+              <ChatView tabId={tabId} agentId={chatAgentId} focused={focused} active={active} />
+            </div>
+          )}
         </div>
         {dropTarget && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-primary/[0.06] text-xs text-primary">

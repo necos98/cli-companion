@@ -8,6 +8,7 @@
 
 mod automation;
 mod capabilities;
+mod chat_bridge;
 mod effort;
 mod exploration_delegation;
 mod hook_events;
@@ -29,6 +30,7 @@ pub use automation::{
     AutomationRequest, AutomationStart, PermissionMode, WorkerAutomation,
 };
 pub use capabilities::{Capabilities, Capability};
+pub use chat_bridge::{ChatBridge, ChatContext, ChatSession, ChatSink};
 pub use effort::{Effort, EffortLevels};
 pub use exploration_delegation::ExplorationDelegation;
 pub use hook_events::{HookEvent, HookEventKind, HookEvents, WaitKind};

@@ -76,6 +76,7 @@ fn core(i: &dyn AgentIntegration) -> Vec<String> {
         (caps.interactive_launch.is_some(), Capability::InteractiveLaunch),
         (caps.proxy_routing.is_some(), Capability::ProxyRouting),
         (caps.exploration_delegation.is_some(), Capability::ExplorationDelegation),
+        (caps.chat_bridge.is_some(), Capability::ChatBridge),
     ];
     let expected: Vec<_> = present.into_iter().filter_map(|(on, c)| on.then_some(c)).collect();
     if caps.declared() != expected {
@@ -496,6 +497,21 @@ fn exploration_delegation(delegation: &dyn ExplorationDelegation) -> Vec<String>
     v
 }
 
+/// `features()` e' stabile; la chat richiede `hook-events`, da cui il frontend
+/// riconosce l'agente del tab.
+fn chat_bridge(i: &dyn AgentIntegration, bridge: &dyn ChatBridge) -> Vec<String> {
+    let mut v = Vec::new();
+    if bridge.features() != bridge.features() {
+        v.push("chat-bridge: features() non stabile".to_string());
+    }
+    if i.capabilities().hook_events.is_none() {
+        v.push(
+            "chat-bridge: richiede hook-events (il frontend riconosce l'agente del tab dai suoi eventi)".to_string(),
+        );
+    }
+    v
+}
+
 /// Tutte le violazioni dei contratti dichiarati da `i` (vuoto = conforme).
 fn violations(i: &dyn AgentIntegration) -> Vec<String> {
     let scratch = Scratch::new(i.id());
@@ -547,6 +563,9 @@ fn violations(i: &dyn AgentIntegration) -> Vec<String> {
     if let Some(c) = caps.exploration_delegation {
         v.extend(exploration_delegation(c));
     }
+    if let Some(c) = caps.chat_bridge {
+        v.extend(chat_bridge(i, c));
+    }
     v.into_iter().map(|m| format!("{}: {m}", i.id())).collect()
 }
 
@@ -595,6 +614,13 @@ fn a_multiline_explorer_invocation_is_reported() {
     let broken = FakeIntegration::full("broken-explorer").with_flaw(Flaw::ExplorerInvocationMultiline);
     let found = violations(&broken);
     assert!(found.iter().any(|m| m.contains("exploration_delegation:") && m.contains("una riga")), "{found:?}");
+}
+
+#[test]
+fn a_chat_bridge_without_hook_events_is_reported() {
+    let broken = FakeIntegration::full("broken-chat").without(Capability::HookEvents);
+    let found = violations(&broken);
+    assert!(found.iter().any(|m| m.contains("chat-bridge:") && m.contains("hook-events")), "{found:?}");
 }
 
 #[test]

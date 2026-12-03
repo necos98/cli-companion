@@ -99,11 +99,15 @@ fn open_session(app: &AppHandle, request: &SpawnRequest, on_event: Channel<PtyEv
     })?;
 
     let registry = registry.clone();
+    let app = app.clone();
+    let tab_id = request.tab_id.clone();
     // La credenziale vive quanto il flusso della shell: la revoca avviene alla
     // fine dell'output (shell uscita o `pty_close`), dopo `reap`. Finche' la
     // shell e' viva, i suoi figli possono autenticarsi con quel segreto.
     spawn_reader(opened.reader, on_event, move || {
         reap(&registry, session_id);
+        // La chat di un tab non sopravvive al suo terminale.
+        crate::chat::close_tab(&app, &tab_id);
         drop(credential);
     });
     Ok(session_id)

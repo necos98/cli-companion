@@ -3,6 +3,7 @@ pub mod automation;
 mod awake;
 pub mod board;
 mod bots;
+mod chat;
 mod connectors;
 mod files;
 mod git;
@@ -58,6 +59,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(WorkspaceStore::default())
         .manage(PtyState::default())
+        .manage(chat::ChatHub::default())
         .manage(launch_settings::new_store())
         .manage(bots::new_store())
         .manage(hub::new_settings_store())
@@ -222,6 +224,11 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_close,
+            chat::chat_open,
+            chat::chat_send,
+            chat::chat_interrupt,
+            chat::chat_reply_permission,
+            chat::chat_close,
             ipc::test_agent_notify,
             ipc::ipc_status,
             automation::automation_tab_closed,
@@ -276,6 +283,7 @@ pub fn run() {
                 automation::flush_on_exit(app);
                 // Nessuna shell resta viva dopo la chiusura della finestra.
                 pty::close_all_on_exit(app);
+                chat::close_all(app);
                 // I supervisori dei connettori non sopravvivono all'app.
                 connectors::stop_all(app);
                 // Il proxy di Headroom avviato dall'app non sopravvive all'uscita.

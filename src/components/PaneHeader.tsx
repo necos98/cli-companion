@@ -4,6 +4,7 @@ import { tabBadge, statusWord as workerStatusWord } from "../lib/automation";
 import type { BotImage } from "../lib/bots";
 import type { BranchLabel } from "../lib/gitInfo";
 import { cn } from "../lib/utils";
+import type { PaneView } from "../stores/paneView";
 import BotAvatar from "./BotAvatar";
 import BranchChip from "./BranchChip";
 import StatusIcon from "./StatusIcon";
@@ -25,6 +26,8 @@ interface Props {
   usage?: { text: string; title: string };
   /** Branch del terminale (del task per un worker, altrimenti del checkout principale); assente = non è un repository. */
   branch?: BranchLabel | null;
+  /** Selettore Terminale | Chat; assente = il tab non ha la vista Chat. */
+  view?: { current: PaneView; onChange: (view: PaneView) => void };
   /** Il pannello riceve la tastiera. */
   focused?: boolean;
   maximized: boolean;
@@ -44,6 +47,34 @@ function statusWord(status: TabStatus): { text: string; className: string } | nu
   return null;
 }
 
+const VIEWS: { id: PaneView; label: string }[] = [
+  { id: "terminal", label: "Terminale" },
+  { id: "chat", label: "Chat" },
+];
+
+/** Gruppo di due pulsanti per scegliere cosa mostra il pannello. */
+function ViewSwitch({ current, onChange }: { current: PaneView; onChange: (view: PaneView) => void }) {
+  return (
+    <div role="group" aria-label="Vista del pannello" className="flex flex-shrink-0 rounded-[5px] bg-base p-px">
+      {VIEWS.map(({ id, label }) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onChange(id)}
+          onDoubleClick={(e) => e.stopPropagation()}
+          aria-pressed={current === id}
+          className={cn(
+            "h-[18px] rounded-[4px] px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            current === id ? "bg-surface-2 text-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const BTN =
   "flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
@@ -58,6 +89,7 @@ export default function PaneHeader({
   intake,
   usage,
   branch,
+  view,
   focused = false,
   maximized,
   pinned,
@@ -123,6 +155,7 @@ export default function PaneHeader({
       {word && <span className={cn("flex-shrink-0 whitespace-nowrap text-[11px]", word.className)}>{word.text}</span>}
       <span className="flex-1" />
       {branch && <BranchChip branch={branch} className="max-w-[40%]" />}
+      {view && <ViewSwitch current={view.current} onChange={view.onChange} />}
       {usage && (
         <span
           title={usage.title}

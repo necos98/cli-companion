@@ -1,9 +1,9 @@
-export type NoticeLevel = "error" | "warning";
+export type NoticeSeverity = "error" | "warning";
 
 /** Avviso da mostrare all'utente. `key` identifica lo stesso avviso ripetuto. */
 export interface NoticeInput {
   key: string;
-  level: NoticeLevel;
+  level: NoticeSeverity;
   text: string;
   /** Resta finché l'utente non lo chiude (gli altri scompaiono da soli). */
   sticky?: boolean;

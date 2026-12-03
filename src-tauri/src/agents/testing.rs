@@ -7,6 +7,9 @@ use super::presets::{Preset, PRESETS};
 use crate::platform::{Target, TargetKind};
 use crate::validate::{ErrorCode, ValidationError};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub use super::testing_chat::FakeChat;
 
 /// Difetto voluto, per provare che la conformita' lo segnala.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +54,8 @@ pub struct FakeIntegration {
     pub installed: bool,
     /// L'avvio interattivo applica il file di istruzioni di sistema.
     pub applies_instructions: bool,
+    /// Stato condiviso della chat finta (comandi, sink, contatori).
+    pub chat: Arc<FakeChat>,
 }
 
 impl FakeIntegration {
@@ -65,6 +70,7 @@ impl FakeIntegration {
             found: false,
             installed: false,
             applies_instructions: true,
+            chat: Arc::default(),
         }
     }
 
@@ -96,6 +102,7 @@ impl FakeIntegration {
             Capability::InteractiveLaunch,
             Capability::ProxyRouting,
             Capability::ExplorationDelegation,
+            Capability::ChatBridge,
         ];
         Self { declares, ..Self::bare(id, "fake --yes") }
     }
@@ -160,6 +167,7 @@ impl AgentIntegration for FakeIntegration {
             interactive_launch: on(Capability::InteractiveLaunch).then_some(self as &dyn InteractiveLauncher),
             proxy_routing: on(Capability::ProxyRouting).then_some(self as &dyn ProxyRouting),
             exploration_delegation: on(Capability::ExplorationDelegation).then_some(self as &dyn ExplorationDelegation),
+            chat_bridge: on(Capability::ChatBridge).then_some(self as &dyn ChatBridge),
         }
     }
 }

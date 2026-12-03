@@ -1,0 +1,99 @@
+//! Comandi Tauri della chat. Validano l'input, risolvono l'agente tramite il
+//! contratto `ChatBridge` e passano il lavoro (che puo' bloccare) all'hub.
+
+use super::hub::{ChatHub, ChatOutput};
+use super::model::{ChatEvent, ChatFeatures, PermissionDecision};
+use crate::agents::{registry, ChatContext};
+use crate::workspaces::WorkspaceStore;
+use std::sync::Arc;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager};
+
+fn validate_tab(tab_id: &str) -> Result<(), String> {
+    if crate::ipc::is_valid_tab_id(tab_id) {
+        Ok(())
+    } else {
+        Err("id tab non valido".to_string())
+    }
+}
+
+/// Un invio sul canale che fallisce vuol dire che il frontend non ascolta piu':
+/// non e' un errore della chat.
+fn channel_output(on_event: Channel<ChatEvent>) -> ChatOutput {
+    Arc::new(move |event| {
+        if let Err(e) = on_event.send(event) {
+            log::debug!("chat: evento non consegnato al frontend: {e}");
+        }
+    })
+}
+
+fn open(app: &AppHandle, tab_id: &str, agent_id: &str, on_event: Channel<ChatEvent>) -> Result<ChatFeatures, String> {
+    let integration = registry::find(agent_id)?;
+    let bridge = integration
+        .capabilities()
+        .chat_bridge
+        .ok_or_else(|| format!("L'agente {} non supporta la vista Chat", integration.display_name()))?;
+    let workspace_id = crate::pty::workspace_of_tab(app, tab_id).ok_or("Il terminale di questo tab non e' attivo")?;
+    let target = app.state::<WorkspaceStore>().find(&workspace_id).ok_or("workspace non trovato")?.target()?;
+    let ctx = ChatContext { tab_id: tab_id.to_string(), target };
+    app.state::<ChatHub>().open(bridge, agent_id, ctx, channel_output(on_event))
+}
+
+/// Apre (o riaggancia) la chat di un tab. Il primo evento sul canale e' uno `Snapshot`.
+#[tauri::command]
+pub async fn chat_open(
+    app: AppHandle,
+    tab_id: String,
+    agent_id: String,
+    on_event: Channel<ChatEvent>,
+) -> Result<ChatFeatures, String> {
+    validate_tab(&tab_id)?;
+    crate::blocking(move || open(&app, &tab_id, &agent_id, on_event)).await
+}
+
+/// Invia un messaggio dell'utente alla sessione del tab.
+#[tauri::command]
+pub async fn chat_send(app: AppHandle, tab_id: String, text: String) -> Result<(), String> {
+    validate_tab(&tab_id)?;
+    crate::blocking(move || app.state::<ChatHub>().send(&tab_id, &text)).await
+}
+
+/// Interrompe il turno in corso.
+#[tauri::command]
+pub async fn chat_interrupt(app: AppHandle, tab_id: String) -> Result<(), String> {
+    validate_tab(&tab_id)?;
+    crate::blocking(move || app.state::<ChatHub>().interrupt(&tab_id)).await
+}
+
+/// Risponde a una richiesta di permesso della chat.
+#[tauri::command]
+pub async fn chat_reply_permission(
+    app: AppHandle,
+    tab_id: String,
+    permission_id: String,
+    decision: PermissionDecision,
+) -> Result<(), String> {
+    validate_tab(&tab_id)?;
+    crate::blocking(move || app.state::<ChatHub>().reply_permission(&tab_id, &permission_id, decision)).await
+}
+
+/// Chiude la chat del tab (idempotente).
+#[tauri::command]
+pub async fn chat_close(app: AppHandle, tab_id: String) -> Result<(), String> {
+    validate_tab(&tab_id)?;
+    crate::blocking(move || {
+        app.state::<ChatHub>().close(&tab_id);
+        Ok(())
+    })
+    .await
+}
+
+/// Chiude la chat di un tab dal backend (fine del terminale).
+pub fn close_tab(app: &AppHandle, tab_id: &str) {
+    app.state::<ChatHub>().close(tab_id);
+}
+
+/// Chiude tutte le chat (uscita dall'app).
+pub fn close_all(app: &AppHandle) {
+    app.state::<ChatHub>().close_all();
+}

@@ -46,6 +46,8 @@ mod resolve;
 pub(crate) mod test_registry;
 #[cfg(test)]
 pub(crate) mod testing;
+#[cfg(test)]
+mod testing_chat;
 mod worker_rules;
 mod worker_skill;
 

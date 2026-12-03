@@ -62,6 +62,7 @@ contratto); un contratto dichiarato ma fatto male è un difetto.
 | Avvio interattivo dei Bot | `interactive_launch` | `InteractiveLauncher` | `contracts/interactive_launch.rs` |
 | Instradamento su un proxy | `proxy_routing` | `ProxyRouting` | `contracts/proxy_routing.rs` |
 | Delega dell'esplorazione | `exploration_delegation` | `ExplorationDelegation` | `contracts/exploration_delegation.rs` |
+| Chat | `chat_bridge` | `ChatBridge` | `contracts/chat_bridge.rs` |
 
 Il frontend non conosce i contratti per nome di agente: riceve i dati
 dichiarativi (`agent_profiles`: contratti dichiarati, regole di input, dati di
@@ -781,13 +782,93 @@ strumenti `Read, Grep, Glob`. Niente Bash apposta: una chiamata a Bash potrebbe 
 presidiato su una richiesta di permesso. Il testo entra nella versione del plugin (`plugin_version`),
 altrimenti Claude Code terrebbe in cache il plugin vecchio. **OpenCode e Pi.** Non dichiarato.
 
+### 16. Chat: `ChatBridge`
+
+La vista Chat mostra la sessione di un tab come conversazione (messaggi, chiamate agli strumenti con i diff,
+permessi, lista di cose da fare) accanto al terminale, che resta la sorgente di verità. L'integrazione sa
+leggere la sessione del proprio agente (hook, trascrizione, server locale) e la traduce in un modello neutro;
+il core lo normalizza, lo tiene per tab e lo inoltra al frontend. Nel pannello del tab compare il selettore
+"Terminale | Chat" solo se l'agente del tab dichiara il contratto.
+
+**Firma** (`contracts/chat_bridge.rs`; i tipi di scambio sono in `chat/model.rs`).
+
+```rust
+pub struct ChatContext { pub tab_id: String, pub target: Target }
+
+/// Dove l'adattatore invia gli eventi (da qualunque thread; si clona).
+#[derive(Clone)]
+pub struct ChatSink(/* Arc<dyn Fn(ChatEvent) + Send + Sync> */);
+impl ChatSink { pub fn new(f: impl Fn(ChatEvent) + Send + Sync + 'static) -> Self; pub fn emit(&self, event: ChatEvent) }
+
+pub trait ChatBridge: Sync {
+    /// Cosa sa fare la chat di questo agente. Stabile e pura.
+    fn features(&self) -> ChatFeatures;
+    /// Apre la sorgente di un tab; gli eventi vanno a `sink`. Puo' bloccare.
+    fn open(&self, ctx: ChatContext, sink: ChatSink) -> Result<Box<dyn ChatSession>, String>;
+}
+
+pub trait ChatSession: Send + Sync {
+    fn snapshot(&self) -> Result<Vec<ChatItem>, String>;
+    fn send(&self, command: ChatCommand) -> Result<(), String>;
+    /// Idempotente.
+    fn close(&self);
+}
+```
+
+**Il modello** (`chat/model.rs`, DTO esportati in `src/bindings/`).
+
+- `ChatItem`: `User`, `Assistant`, `Reasoning`, `Tool` (con `FileDiff`), `Permission`, `Question`, `Todo`,
+  `Notice`, `TurnEnd`. Ogni elemento ha un `id` non vuoto: un nuovo `Upsert` con lo stesso id lo
+  sostituisce al suo posto, quindi ripetere un evento è innocuo.
+- `ChatEvent`, lo stesso tipo dall'adattatore all'hub e dall'hub al frontend: `Snapshot` (sostituisce la
+  lista), `Upsert`, `AppendText` (testo in streaming di `Assistant`/`Reasoning`), `Remove`, `Closed`
+  (la sorgente è finita, la lista resta leggibile).
+- `ChatCommand` (solo Rust, dal core alla sessione): `Send`, `Interrupt`, `ReplyPermission`.
+- `ChatFeatures { permission_reply, interrupt }`: cosa si può fare dalla chat; il core rifiuta i comandi
+  che l'agente non dichiara, la UI li disabilita.
+
+**Core.** `chat/hub.rs` (`ChatHub`, uno stato gestito da Tauri) tiene una chat per tab:
+
+1. `chat_open` (`chat/commands.rs`, sul thread bloccante) risolve l'agente con `registry::find`, rifiuta
+   chi non dichiara il contratto, ricava il `Target` dal workspace del tab (serve un terminale vivo) e
+   chiama `ChatBridge::open` **senza tenere lock dell'hub**. Subito dopo legge `ChatSession::snapshot`; il
+   primo evento sul `Channel` è sempre uno `Snapshot`. Una seconda apertura dello stesso tab con lo stesso
+   agente sostituisce il canale e rimanda lo `Snapshot` senza riaprire la sessione; con un altro agente chiude
+   prima la sessione precedente.
+2. Gli eventi dell'adattatore (`ChatSink::emit`, qualunque thread) passano da `chat/state.rs`
+   (`ChatState::apply`, logica pura): normalizza, scarta ciò che non cambia nulla (un `Upsert` uguale, un
+   `AppendText` su un id sconosciuto) e restituisce gli eventi da inoltrare.
+3. `chat_send`, `chat_interrupt`, `chat_reply_permission` validano e raggiungono `ChatSession::send` come
+   `ChatCommand`, sul thread bloccante. Una risposta a un permesso passa solo se il permesso è ancora
+   `Open` e la decisione è fra le sue `options`.
+4. `chat_close` e la fine del terminale del tab (`pty/mod.rs`) chiamano `ChatSession::close`; anche
+   l'uscita dall'app chiude tutte le chat. Dopo la chiusura i comandi falliscono.
+
+**Limiti applicati dall'hub** (`chat/limits.rs`): al massimo 1000 elementi per tab (i più vecchi escono con un
+`Remove`), 64 KiB per ogni campo di testo, 128 KiB per il diff di un file, 50 diff per strumento, 100 voci di
+todo, 100 risorse per permesso, 50 scelte per domanda, id di al più 128 byte, 16 KiB per un messaggio
+dell'utente. Il testo si taglia su un confine di carattere e l'elemento porta `truncated`; un `AppendText` che
+supererebbe il limite diventa un `Upsert` dell'elemento intero con `truncated`, poi i delta successivi
+vengono ignorati. L'adattatore non deve preoccuparsene: emette il testo completo e basta.
+
+**Conformità** (`chat_bridge`): `features()` è stabile fra due chiamate e il contratto richiede
+`hook-events` (il frontend riconosce l'agente del tab dai suoi eventi, e il selettore dipende da quello).
+La `FakeIntegration` implementa il contratto con `FakeChat` (`agents/testing_chat.rs`): i test dell'hub
+pilotano il sink e leggono i comandi ricevuti.
+
+**Stato attuale.** Nessuna integrazione lo dichiara (`chat_bridge: None` ovunque): il selettore non compare
+finché un agente non lo implementa. Dal capitolo 4.1 di `docs/analisi/chat-unificata.md` mancano di
+proposito `prepare_launch` (come lanciare l'agente perché esponga la sorgente, es. un server locale) e
+`decode_frame` (come tradurre un evento degli hook in `ChatEvent`): li aggiungono i task che li usano
+(l'avvio di OpenCode, i frame degli hook di Claude Code).
+
 ## Procedura passo passo
 
 1. **Leggi l'integrazione di riferimento.** `agents/claude_code/` ha un file per
    contratto (`package.rs`, `hook_events.rs`, `resume.rs`, `automation.rs`,
    `permissions.rs`, `plugin_skills.rs`, `skills.rs`, `usage_limits.rs`,
    `session_usage.rs`, `input_profile.rs`, `models.rs`, `effort.rs`, `interactive_launch.rs`,
-   `proxy_routing.rs`, `exploration.rs`) più il rilevamento in `mod.rs`.
+   `proxy_routing.rs`, `exploration.rs`, e `chat.rs` se dichiara la chat) più il rilevamento in `mod.rs`.
    Copia la *struttura*, non i dettagli.
 2. **Studia l'agente.** Per ogni contratto che vuoi dichiarare, scrivi su carta come
    l'agente lo realizza e *dove lo hai letto* (documentazione ufficiale, non
@@ -916,6 +997,7 @@ Due casi reali, entrambi emersi con OpenCode e risolti così (non con un `if`):
       scelta dell'agente del workspace con `automation`).
 - [ ] Se dichiari `worker_permissions`: l'esempio di `RuleFormat` è valido;
       `prepare` scrive solo se cambia.
+- [ ] Se dichiari `chat_bridge`: dichiari anche `hook_events`; `features()` stabile; la sessione emette elementi con `id` stabile (un `Upsert` ripetuto sostituisce, non duplica) e `close()` idempotente.
 - [ ] Testi per l'utente in italiano, testi letti dal modello (skill, preset,
       esempi di regole, errori RPC) in inglese.
 - [ ] Nessuna stringa dell'utente interpolata in una shell: prompt, modello e

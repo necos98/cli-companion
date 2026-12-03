@@ -106,6 +106,7 @@ impl AgentIntegration for OpenCode {
             proxy_routing: None,
             // Nessun sotto-agente esploratore: il worker esplora da solo.
             exploration_delegation: None,
+            chat_bridge: None,
         }
     }
 }

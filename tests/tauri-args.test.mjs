@@ -24,6 +24,7 @@ function rustCommands() {
     "wsl.rs",
     "git/commands.rs",
     "files/commands.rs",
+    "chat/commands.rs",
     "updater.rs",
     "ipc/server.rs",
     "toast.rs",

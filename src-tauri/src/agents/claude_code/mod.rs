@@ -86,6 +86,7 @@ impl AgentIntegration for ClaudeCode {
             interactive_launch: Some(self),
             proxy_routing: Some(self),
             exploration_delegation: Some(self),
+            chat_bridge: None,
         }
     }
 }

@@ -16,9 +16,11 @@ import { botLaunchesFor, configStore, defaultLaunchFor, sharedLaunchesFor } from
 import { hubStore, reservedBotNames } from "../../stores/hub";
 import { layoutStore } from "../../stores/layout";
 import { paneDragStore } from "../../stores/paneDrag";
+import { paneViewStore } from "../../stores/paneView";
 import { runtimeStore } from "../../stores/tabRuntime";
 import { tabsStore } from "../../stores/tabs";
 import { workspacesStore } from "../../stores/workspaces";
+import { chatKeeper } from "../chatKeeper";
 import { isClosing } from "../lifecycle";
 import { openIntegrationSettings } from "./settings";
 import { showTerminalsOf } from "./view";
@@ -181,6 +183,8 @@ export function closeTab(key: string): void {
   tabsStore.remove(key);
   layoutStore.apply((l) => closeTabIn(l, key));
   runtimeStore.remove(key);
+  paneViewStore.forget(key);
+  chatKeeper.close(key);
   // Un trascinamento con il tab chiuso come origine o bersaglio non può più finire.
   const { from, over } = paneDragStore.getState();
   if (from === key || over === key) paneDragStore.end();

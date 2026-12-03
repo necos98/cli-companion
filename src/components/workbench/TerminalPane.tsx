@@ -12,15 +12,18 @@ import {
   toggleMaximizePane,
   togglePinPane,
 } from "../../app/actions/panes";
+import { choosePaneView } from "../../app/actions/chat";
 import { closeTab, handleExit, handleInput, handleStatus, handleTitle } from "../../app/actions/tabs";
 import { registerFlush } from "../../app/lifecycle";
 import { resolveInputOverride, tabAgentId, tabStatus } from "../../lib/agents";
+import { chatAvailable } from "../../lib/chat";
 import { automationTooltip, isIntakeLaunch } from "../../lib/automation";
 import { GLOBAL_ID } from "../../lib/layout";
 import { usageText, usageTooltip } from "../../lib/usage";
 import { botImageResolver, configStore, shownBot } from "../../stores/config";
 import { layoutStore, samePaneLayout, shownPaneLayouts } from "../../stores/layout";
 import { paneDragStore } from "../../stores/paneDrag";
+import { paneViewOf, paneViewStore } from "../../stores/paneView";
 import { tabLabel } from "../../stores/selectors";
 import { runtimeStore } from "../../stores/tabRuntime";
 import { findTab, tabsStore } from "../../stores/tabs";
@@ -50,6 +53,7 @@ function TerminalPane({ tabId }: Props) {
   const bots = useStore(configStore, (s) => s.botSettings);
   const builtins = useStore(configStore, (s) => s.builtinLaunches);
   const profiles = useStore(configStore, (s) => s.agentProfiles);
+  const storedView = useStore(paneViewStore, (s) => paneViewOf(s, tabId));
   const branch = useTerminalBranch(tabId, tab?.workspaceId ?? "");
 
   const agent = rt?.agent;
@@ -74,14 +78,10 @@ function TerminalPane({ tabId }: Props) {
   if (!tab) return null;
 
   const label = tabLabel(tab, rt, workspace, builtins);
-  const imagePasteSeq = workspace
-    ? resolveInputOverride(
-        profiles,
-        tabAgentId({ agent, startCommand: tab.startCommand }, profiles),
-        workspace.kind,
-        "image-paste",
-      )
-    : null;
+  const agentId = tabAgentId({ agent, startCommand: tab.startCommand }, profiles);
+  const imagePasteSeq = workspace ? resolveInputOverride(profiles, agentId, workspace.kind, "image-paste") : null;
+  // Senza la capability (o senza agente riconosciuto) la vista e' sempre il terminale.
+  const chatAgentId = chatAvailable(profiles, agentId) ? agentId : null;
 
   return (
     <TerminalView
@@ -102,6 +102,9 @@ function TerminalPane({ tabId }: Props) {
       intake={isIntakeLaunch(tab.launchId, bots.agents)}
       usage={usage}
       branch={branch}
+      chatAgentId={chatAgentId}
+      paneView={chatAgentId === null ? "terminal" : storedView}
+      onPaneViewChange={choosePaneView}
       automation={automationInfo}
       maximized={pane?.maximized ?? false}
       pinned={pane?.pinned ?? false}

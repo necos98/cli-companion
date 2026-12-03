@@ -2,19 +2,21 @@ import { useEffect, useSyncExternalStore } from "react";
 import { CircleAlert, TriangleAlert, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { NOTICE_TTL_MS, noticeStore } from "../lib/notices";
-import type { Notice, NoticeLevel } from "../lib/notices";
+import type { Notice, NoticeSeverity } from "../lib/notices";
 import { cn } from "../lib/utils";
 
-const LEVEL_STYLE: Record<NoticeLevel, { icon: typeof CircleAlert; border: string; iconClass: string; label: string }> =
-  {
-    error: { icon: CircleAlert, border: "border-destructive/50", iconClass: "text-destructive", label: "Errore" },
-    warning: {
-      icon: TriangleAlert,
-      border: "border-status-attention/50",
-      iconClass: "text-status-attention",
-      label: "Attenzione",
-    },
-  };
+const LEVEL_STYLE: Record<
+  NoticeSeverity,
+  { icon: typeof CircleAlert; border: string; iconClass: string; label: string }
+> = {
+  error: { icon: CircleAlert, border: "border-destructive/50", iconClass: "text-destructive", label: "Errore" },
+  warning: {
+    icon: TriangleAlert,
+    border: "border-status-attention/50",
+    iconClass: "text-status-attention",
+    label: "Attenzione",
+  },
+};
 
 function NoticeItem({ notice }: { notice: Notice }) {
   const { icon: Icon, border, iconClass, label } = LEVEL_STYLE[notice.level];

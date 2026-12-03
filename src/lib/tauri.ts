@@ -27,6 +27,19 @@ import type { GitPullRequestsResult } from "../bindings/GitPullRequestsResult.ts
 import type { GitStatusSummary } from "../bindings/GitStatusSummary.ts";
 import type { HeadroomSettings } from "../bindings/HeadroomSettings.ts";
 import type { HeadroomStatus } from "../bindings/HeadroomStatus.ts";
+import type { ChatEvent } from "../bindings/ChatEvent.ts";
+import type { ChatFeatures } from "../bindings/ChatFeatures.ts";
+import type { ChatItem } from "../bindings/ChatItem.ts";
+import type { ChatOrigin } from "../bindings/ChatOrigin.ts";
+import type { ChatUsage } from "../bindings/ChatUsage.ts";
+import type { FileDiff } from "../bindings/FileDiff.ts";
+import type { NoticeLevel } from "../bindings/NoticeLevel.ts";
+import type { PermissionDecision } from "../bindings/PermissionDecision.ts";
+import type { PermissionState } from "../bindings/PermissionState.ts";
+import type { TodoEntry } from "../bindings/TodoEntry.ts";
+import type { TodoStatus } from "../bindings/TodoStatus.ts";
+import type { ToolStatus } from "../bindings/ToolStatus.ts";
+import type { TurnOutcome } from "../bindings/TurnOutcome.ts";
 import type { BuiltinLaunch } from "../bindings/BuiltinLaunch.ts";
 import type { ConnectorActionId } from "../bindings/ConnectorActionId.ts";
 import type { ConnectorActionOutcome } from "../bindings/ConnectorActionOutcome.ts";
@@ -94,6 +107,11 @@ export type {
   BotSkillOption,
   BotTabLaunch,
   BuiltinLaunch,
+  ChatEvent,
+  ChatFeatures,
+  ChatItem,
+  ChatOrigin,
+  ChatUsage,
   ConnectorActionId,
   ConnectorActionOutcome,
   ConnectorConfigField,
@@ -105,6 +123,7 @@ export type {
   ConnectorRouteInput,
   ConnectorStatus,
   Delivery,
+  FileDiff,
   HubAttachment,
   HubEvent,
   HubLanguage,
@@ -124,11 +143,18 @@ export type {
   IntegrationEnv,
   IntegrationInfo,
   IntegrationsState,
+  NoticeLevel,
   OutdatedPlugin,
+  PermissionDecision,
+  PermissionState,
   PluginUpdateResult,
   PtyEvent,
   RepoConfig,
   SessionUsage,
+  TodoEntry,
+  TodoStatus,
+  ToolStatus,
+  TurnOutcome,
   UsageLimitsReply,
   Workspace,
 };
@@ -285,6 +311,20 @@ export const api = {
   ptyResize: (sessionId: number, cols: number, rows: number) => invoke<void>("pty_resize", { sessionId, cols, rows }),
 
   ptyClose: (sessionId: number) => invoke<void>("pty_close", { sessionId }),
+
+  /** Apre (o riaggancia) la chat del tab: il primo evento del canale e' sempre uno `Snapshot`. */
+  chatOpen: (tabId: string, agentId: string, onEvent: Channel<ChatEvent>) =>
+    invoke<ChatFeatures>("chat_open", { tabId, agentId, onEvent }),
+
+  chatSend: (tabId: string, text: string) => invoke<void>("chat_send", { tabId, text }),
+
+  chatInterrupt: (tabId: string) => invoke<void>("chat_interrupt", { tabId }),
+
+  chatReplyPermission: (tabId: string, permissionId: string, decision: PermissionDecision) =>
+    invoke<void>("chat_reply_permission", { tabId, permissionId, decision }),
+
+  /** Idempotente. */
+  chatClose: (tabId: string) => invoke<void>("chat_close", { tabId }),
 
   testAgentNotify: () => invoke<string>("test_agent_notify"),
 

@@ -1,0 +1,238 @@
+use super::*;
+use crate::agents::testing::FakeIntegration;
+use crate::agents::ChatContext;
+use crate::chat::hub::{ChatHub, ChatOutput};
+use crate::chat::limits::MAX_SEND_BYTES;
+use crate::platform::Target;
+use std::sync::{Arc, Mutex};
+
+use PermissionDecision::{Always, Once, Reject};
+
+const TAB: &str = "tab-1";
+const AGENT: &str = "fake";
+
+/// Raccoglie gli eventi consegnati al "frontend".
+#[derive(Clone, Default)]
+struct Received(Arc<Mutex<Vec<ChatEvent>>>);
+
+impl Received {
+    fn output(&self) -> ChatOutput {
+        let events = Arc::clone(&self.0);
+        Arc::new(move |event| events.lock().unwrap().push(event))
+    }
+
+    fn events(&self) -> Vec<ChatEvent> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+fn ctx(tab: &str) -> ChatContext {
+    ChatContext { tab_id: tab.to_string(), target: Target::Windows }
+}
+
+fn fake() -> FakeIntegration {
+    FakeIntegration::full(AGENT)
+}
+
+fn open(hub: &ChatHub, fake: &FakeIntegration, received: &Received) -> Result<ChatFeatures, String> {
+    hub.open(fake, AGENT, ctx(TAB), received.output())
+}
+
+fn snapshot(items: Vec<ChatItem>) -> ChatEvent {
+    ChatEvent::Snapshot { items }
+}
+
+#[test]
+fn open_sends_the_snapshot_first_then_live_updates() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    *fake.chat.items.lock().unwrap() = vec![notice("a")];
+    let features = open(&hub, &fake, &received).unwrap();
+    assert_eq!(features, ChatFeatures { permission_reply: true, interrupt: true });
+    fake.chat.emit(upsert(assistant("m", "ciao")));
+    fake.chat.emit(append("m", "!"));
+    assert_eq!(received.events(), vec![snapshot(vec![notice("a")]), upsert(assistant("m", "ciao")), append("m", "!")]);
+}
+
+#[test]
+fn events_are_normalized_before_they_reach_the_frontend() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    fake.chat.emit(upsert(assistant("m", "x")));
+    fake.chat.emit(upsert(assistant("m", "x")));
+    fake.chat.emit(append("sconosciuto", "x"));
+    assert_eq!(received.events(), vec![snapshot(Vec::new()), upsert(assistant("m", "x"))]);
+}
+
+#[test]
+fn reopening_the_same_tab_replaces_the_output_and_resends_the_snapshot_without_reopening_the_session() {
+    let (hub, fake) = (ChatHub::default(), fake());
+    let (first, second) = (Received::default(), Received::default());
+    open(&hub, &fake, &first).unwrap();
+    fake.chat.emit(upsert(notice("a")));
+    open(&hub, &fake, &second).unwrap();
+    fake.chat.emit(upsert(notice("b")));
+    assert_eq!(fake.chat.open_count(), 1);
+    assert_eq!(first.events().len(), 2, "il vecchio canale non riceve piu' nulla");
+    assert_eq!(second.events(), vec![snapshot(vec![notice("a")]), upsert(notice("b"))]);
+}
+
+#[test]
+fn opening_on_a_different_agent_closes_the_previous_session() {
+    let (hub, old, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &old, &received).unwrap();
+    let other = fake();
+    hub.open(&other, "altro", ctx(TAB), received.output()).unwrap();
+    assert_eq!(old.chat.close_count(), 1);
+    assert_eq!(other.chat.open_count(), 1);
+}
+
+#[test]
+fn reopening_after_the_source_closed_opens_a_new_session() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    fake.chat.emit(ChatEvent::Closed { reason: None });
+    let again = Received::default();
+    open(&hub, &fake, &again).unwrap();
+    assert_eq!(fake.chat.open_count(), 2);
+    assert_eq!(fake.chat.close_count(), 1);
+    assert_eq!(again.events(), vec![snapshot(Vec::new())]);
+    assert!(hub.send(TAB, "ciao").is_ok());
+}
+
+#[test]
+fn send_interrupt_and_reply_reach_the_session() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    fake.chat.emit(upsert(permission("p", &[Once, Reject], PermissionState::Open)));
+    hub.send(TAB, "fai questo").unwrap();
+    hub.interrupt(TAB).unwrap();
+    hub.reply_permission(TAB, "p", Once).unwrap();
+    assert_eq!(
+        fake.chat.received(),
+        vec![
+            ChatCommand::Send { text: "fai questo".to_string() },
+            ChatCommand::Interrupt,
+            ChatCommand::ReplyPermission { id: "p".to_string(), decision: Once },
+        ]
+    );
+}
+
+#[test]
+fn unsupported_features_are_rejected() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    *fake.chat.features.lock().unwrap() = ChatFeatures { permission_reply: false, interrupt: false };
+    open(&hub, &fake, &received).unwrap();
+    fake.chat.emit(upsert(permission("p", &[Once], PermissionState::Open)));
+    assert!(hub.interrupt(TAB).unwrap_err().contains("interrompere"));
+    assert!(hub.reply_permission(TAB, "p", Once).unwrap_err().contains("permessi"));
+    assert!(fake.chat.received().is_empty());
+}
+
+#[test]
+fn a_permission_reply_must_target_an_open_permission_with_an_offered_decision() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    fake.chat.emit(upsert(permission("aperta", &[Once, Reject], PermissionState::Open)));
+    fake.chat.emit(upsert(permission("chiusa", &[Once], PermissionState::Answered { decision: Once })));
+    assert!(hub.reply_permission(TAB, "sconosciuta", Once).is_err());
+    assert!(hub.reply_permission(TAB, "chiusa", Once).is_err());
+    assert!(hub.reply_permission(TAB, "aperta", Always).unwrap_err().contains("non prevista"));
+    assert!(fake.chat.received().is_empty());
+}
+
+#[test]
+fn empty_and_oversized_messages_are_rejected() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    assert!(hub.send(TAB, " \n\t ").is_err());
+    assert!(hub.send(TAB, &"a".repeat(MAX_SEND_BYTES + 1)).is_err());
+    assert!(fake.chat.received().is_empty());
+    hub.send(TAB, &"a".repeat(MAX_SEND_BYTES)).unwrap();
+    assert_eq!(fake.chat.received().len(), 1);
+}
+
+#[test]
+fn session_errors_are_propagated_with_context() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    *fake.chat.send_error.lock().unwrap() = Some("pipe rotta".to_string());
+    let error = hub.send(TAB, "ciao").unwrap_err();
+    assert!(error.contains("invio del messaggio") && error.contains("pipe rotta"), "{error}");
+}
+
+#[test]
+fn commands_on_a_tab_without_chat_fail() {
+    let hub = ChatHub::default();
+    assert!(hub.send(TAB, "ciao").is_err());
+    assert!(hub.interrupt(TAB).is_err());
+    assert!(hub.reply_permission(TAB, "p", Once).is_err());
+}
+
+#[test]
+fn commands_fail_once_the_source_has_closed() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    fake.chat.emit(ChatEvent::Closed { reason: None });
+    assert_eq!(received.events().last(), Some(&ChatEvent::Closed { reason: None }));
+    assert!(hub.send(TAB, "ciao").unwrap_err().contains("terminata"));
+    assert!(fake.chat.received().is_empty());
+}
+
+#[test]
+fn close_closes_the_session_once_and_later_commands_fail() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    hub.close(TAB);
+    hub.close(TAB);
+    assert_eq!(fake.chat.close_count(), 1);
+    assert!(hub.send(TAB, "ciao").is_err());
+    assert!(hub.interrupt(TAB).is_err());
+}
+
+#[test]
+fn close_tells_the_frontend_once_unless_the_source_already_closed() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    hub.close(TAB);
+    hub.close(TAB);
+    let closed = ChatEvent::Closed { reason: None };
+    assert_eq!(received.events(), vec![snapshot(Vec::new()), closed.clone()]);
+
+    let (other, again) = (self::fake(), Received::default());
+    hub.open(&other, AGENT, ctx("tab-2"), again.output()).unwrap();
+    other.chat.emit(closed.clone());
+    hub.close("tab-2");
+    assert_eq!(again.events(), vec![snapshot(Vec::new()), closed]);
+    assert_eq!(other.chat.close_count(), 1);
+}
+
+#[test]
+fn close_all_tells_every_frontend() {
+    let (hub, received) = (ChatHub::default(), Received::default());
+    let a = fake();
+    hub.open(&a, AGENT, ctx("tab-a"), received.output()).unwrap();
+    hub.close_all();
+    assert_eq!(received.events().last(), Some(&ChatEvent::Closed { reason: None }));
+}
+
+#[test]
+fn close_all_closes_every_session() {
+    let (hub, received) = (ChatHub::default(), Received::default());
+    let (a, b) = (fake(), fake());
+    hub.open(&a, AGENT, ctx("tab-a"), received.output()).unwrap();
+    hub.open(&b, AGENT, ctx("tab-b"), received.output()).unwrap();
+    hub.close_all();
+    assert_eq!((a.chat.close_count(), b.chat.close_count()), (1, 1));
+    assert!(hub.send("tab-a", "ciao").is_err());
+}
+
+#[test]
+fn a_failing_snapshot_closes_the_session_and_leaves_no_chat() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    *fake.chat.snapshot_error.lock().unwrap() = Some("illeggibile".to_string());
+    let error = open(&hub, &fake, &received).unwrap_err();
+    assert!(error.contains("illeggibile"), "{error}");
+    assert_eq!(fake.chat.close_count(), 1);
+    assert!(received.events().is_empty());
+    assert!(hub.send(TAB, "ciao").is_err());
+}

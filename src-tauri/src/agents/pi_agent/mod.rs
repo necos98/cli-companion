@@ -102,6 +102,7 @@ impl AgentIntegration for PiAgent {
             proxy_routing: Some(self),
             // Nessun sotto-agente esploratore: il worker esplora da solo.
             exploration_delegation: None,
+            chat_bridge: None,
         }
     }
 }

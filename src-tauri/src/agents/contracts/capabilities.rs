@@ -1,9 +1,9 @@
 //! L'elenco dei contratti dichiarati da un'integrazione.
 
 use super::{
-    EffortLevels, ExplorationDelegation, HookEvents, InputProfileSource, IntegrationPackage, InteractiveLauncher,
-    ModelCatalog, PluginSkills, ProxyRouting, SessionResume, SessionUsageReader, UsageLimits, UserSkills,
-    WorkerAutomation, WorkerPermissions,
+    ChatBridge, EffortLevels, ExplorationDelegation, HookEvents, InputProfileSource, IntegrationPackage,
+    InteractiveLauncher, ModelCatalog, PluginSkills, ProxyRouting, SessionResume, SessionUsageReader, UsageLimits,
+    UserSkills, WorkerAutomation, WorkerPermissions,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -28,6 +28,7 @@ pub struct Capabilities<'a> {
     pub interactive_launch: Option<&'a dyn InteractiveLauncher>,
     pub proxy_routing: Option<&'a dyn ProxyRouting>,
     pub exploration_delegation: Option<&'a dyn ExplorationDelegation>,
+    pub chat_bridge: Option<&'a dyn ChatBridge>,
 }
 
 /// Nome di un contratto, come lo vede il frontend (kebab-case).
@@ -50,6 +51,7 @@ pub enum Capability {
     InteractiveLaunch,
     ProxyRouting,
     ExplorationDelegation,
+    ChatBridge,
 }
 
 impl Capabilities<'_> {
@@ -72,6 +74,7 @@ impl Capabilities<'_> {
             interactive_launch,
             proxy_routing,
             exploration_delegation,
+            chat_bridge,
         } = self;
         [
             (package.is_some(), Capability::Package),
@@ -89,6 +92,7 @@ impl Capabilities<'_> {
             (interactive_launch.is_some(), Capability::InteractiveLaunch),
             (proxy_routing.is_some(), Capability::ProxyRouting),
             (exploration_delegation.is_some(), Capability::ExplorationDelegation),
+            (chat_bridge.is_some(), Capability::ChatBridge),
         ]
         .into_iter()
         .filter_map(|(on, capability)| on.then_some(capability))
@@ -118,6 +122,7 @@ mod tests {
         assert_eq!(json(Capability::InteractiveLaunch), "interactive-launch");
         assert_eq!(json(Capability::ProxyRouting), "proxy-routing");
         assert_eq!(json(Capability::ExplorationDelegation), "exploration-delegation");
+        assert_eq!(json(Capability::ChatBridge), "chat-bridge");
     }
 
     #[test]
@@ -138,6 +143,7 @@ mod tests {
             interactive_launch: None,
             proxy_routing: None,
             exploration_delegation: None,
+            chat_bridge: None,
         };
         assert!(none.declared().is_empty());
     }

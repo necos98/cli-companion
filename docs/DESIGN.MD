@@ -102,11 +102,12 @@ test esclusi) sono queste:
 | Modulo | Dipende da | Non dipende da |
 |---|---|---|
 | `platform`, `validate`, `store`, `secrets` | nessun altro modulo dell'app (`store` solo da Tauri per `AppHandle` e dagli eventi; `secrets` solo dal crate `keyring`) | tutto il resto |
-| `agents` | `platform`, `validate`, `wsl`, `net`, `ttl_cache` (+ `launch_settings` nei soli comandi Tauri) | `workspaces`, `board`, `automation`, `ipc` |
+| `agents` | `platform`, `validate`, `wsl`, `net`, `ttl_cache`, `chat` (solo i tipi del modello scambiati dal contratto `ChatBridge`) (+ `launch_settings` nei soli comandi Tauri) | `workspaces`, `board`, `automation`, `ipc` |
 | `workspaces` | `agents` (tipi dei contratti), `validate`, `platform`, `store`, `wsl` (+ `automation` nei soli comandi, per riallineare lo scheduler) | `board`, `ipc`, `pty` |
 | `board` | `workspaces` (`Delivery`, `Workspace`, `SettingsPatch`), `agents` (agente predefinito), `validate`, `store` | `automation`, `ipc`, `pty`, `mcp`, `tauri` |
+| `chat` | `agents` (contratto `ChatBridge` e `registry::find`), `pty` (`workspace_of_tab`), `workspaces` (`WorkspaceStore`, per il `Target` del tab), `ipc` (`is_valid_tab_id`) | `automation`, `board`, `hub` |
 | `ipc` | `agents` (contratto `HookEvents`, tipo `HookEventKind` e ricerca nel registro con `registry::find`), `platform` | `automation`, `board`, `workspaces` |
-| `pty` | `ipc` (nomi delle variabili e `is_valid_tab_id`), `platform`, `wsl`, `workspaces`, `automation` (credenziale di sessione e `user_input`) | `board` |
+| `pty` | `ipc` (nomi delle variabili e `is_valid_tab_id`), `platform`, `wsl`, `workspaces`, `automation` (credenziale di sessione e `user_input`), `chat` (solo `close_tab`, alla fine del flusso della shell) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (tipi e trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `pty` (solo `workspace_of_tab`, in `TauriHost`), `hub` (solo `board_published`, in `TauriHost`; `lib.rs` registra `board_views` come sorgente di `hub::set_board_source` e `queue_hub_plan_task` / `decide_hub_proposal` / `answer_question` come azioni di `hub::set_board_actions`) | — |
 | `mcp` | `automation` (`Role`, `lock`, nomi dei metodi), `agents`, `workspaces`, `ipc` (client RPC) | `tauri` |
 | `hub` | `store`, `secrets` (API key del provider nel portachiavi), `bots` (validazione delle immagini dei segretari), `board` (`valid_id` e `BoardView` per gli eventi della board), `validate` (+ `workspaces` nei comandi e negli eventi della board, per sapere se il canale di un workspace esiste, anche nei canali di un segretario; le viste correnti delle board all'accensione e per il tool `board_status` dei segretari arrivano da una sorgente `BoardSource` registrata da `lib.rs`, e le azioni dei segretari sulla board, task di pianificazione, decisione di una proposta e risposta a una domanda di un worker, da `BoardActions` registrate allo stesso modo); crate esterni `async-openai` e `reqwest` solo nel client del modello (`hub/engine/openai.rs`) | `automation`, `agents`, `ipc`, `pty`, `mcp` |
@@ -171,6 +172,7 @@ domanda (`hub/direct_answer.rs`, senza passare dal modello) e il tool `relay_ans
 | `board/` | la coda dei task di un workspace: modello, ciclo di vita, scheduler, vista, formato su disco, recupero, archivio (pura) |
 | `automation/` | registro di worker e board, scheduler a timer, avvio e pulizia dei worktree, E2E, RPC dei tool MCP, autenticazione per sessione, salvataggio delle board |
 | `pty/` | una shell per tab in un PTY, con output su un `Channel` |
+| `chat/` | chat unificata: modello dei messaggi (`ChatItem`, `ChatEvent`), stato normalizzato per tab (`ChatState`, puro), `ChatHub` che lo collega alla sessione dell'agente tramite il contratto `ChatBridge`, comandi `chat_*` |
 | `ipc/` | listener TCP locale, client `--notify`, protocollo delle righe JSON, cancello degli eventi |
 | `mcp.rs`, `mcp/` | server MCP su stdio (`--mcp`): inoltra le `tools/call` come RPC all'app |
 | `session.rs` | `session.json` e `scrollback/` |
@@ -228,6 +230,29 @@ domanda (`hub/direct_answer.rs`, senza passare dal modello) e il tool `relay_ans
    (`automation::user_input`).
 4. Alla fine del flusso (shell uscita o `pty_close`) la sessione esce dalla tabella, il figlio viene atteso, la
    credenziale viene revocata e il canale riceve `exit`; il frontend chiude il tab.
+
+### Chat di un tab
+
+Il selettore "Terminale | Chat" sta nell'intestazione del pannello (`PaneHeader`) e compare solo se l'agente del tab
+dichiara il contratto `chat-bridge` (`capabilities` di `agent_profiles`); la vista scelta si ricorda per tab
+(`stores/paneView.ts`). Il terminale resta montato sotto la chat.
+
+```text
+adattatore dell'agente ──ChatSink::emit──▶ ChatHub / ChatState ──Channel<ChatEvent> per tab──▶ chatKeeper ──▶ ChatView
+                                               ▲                                                                │
+ChatSession::send  ◀──── ChatHub ◀──── chat_send / chat_interrupt / chat_reply_permission ◀──────────────────────┘
+```
+
+1. `ChatView` chiede a `chatKeeper` (`app/chatKeeper.ts`) la chat del tab, che chiama `chat_open(tab_id, agent_id,
+   channel)`. Il comando richiede un terminale vivo, trova il `Target` dal workspace e chiama `ChatBridge::open`
+   fuori dal main thread, senza lock dell'hub. Il primo evento sul canale è sempre uno `Snapshot`.
+2. L'adattatore emette `ChatEvent` dal proprio thread nel `ChatSink`; `ChatState::apply` li normalizza (limiti di
+   `chat/limits.rs`, id univoci, `Upsert` idempotenti) e l'hub inoltra solo ciò che cambia al `Channel` del tab.
+   L'inoltro avviene con il lock dello stato del tab in mano, per non invertire l'ordine fra thread diversi.
+3. I comandi del frontend tornano all'hub, che li valida (messaggio non vuoto e al più 16 KiB, funzione dichiarata
+   da `ChatFeatures`, permesso ancora aperto e decisione fra le sue opzioni) e li passa alla `ChatSession`.
+4. La chat si chiude con `chat_close` (il frontend chiude il tab), alla fine del flusso della shell del tab
+   (`pty/mod.rs`) e all'uscita dell'app.
 
 ### Hook → evento
 
@@ -435,6 +460,21 @@ riportato senza far perdere gli altri).
   fino al chunk dopo (niente `�` su accenti/box-drawing).
 - Comandi: `pty_spawn`, `pty_write`, `pty_resize`, `pty_close`. `pty_close` uccide il processo figlio; il thread di
   lettura invia comunque `exit`, così frontend e backend non divergono.
+
+### `chat/` — chat unificata
+
+- Moduli: `model.rs` (DTO esportati con ts-rs: `ChatItem`, `ChatEvent`, `ChatFeatures`, `PermissionDecision`...;
+  `ChatCommand` è solo Rust), `limits.rs` (i limiti), `normalize.rs` (taglio su confine di carattere), `state.rs`
+  (`ChatState`: la lista ordinata per tab, `apply(evento) -> eventi da inoltrare`, pura), `hub.rs` (`ChatHub`: una
+  chat per tab, senza `AppHandle`, provata con la `FakeIntegration`), `commands.rs` (`chat_open`, `chat_send`,
+  `chat_interrupt`, `chat_reply_permission`, `chat_close`), `tests/`.
+- Il core non sa quale agente c'è dietro: parla con `Capabilities::chat_bridge` (`agents/contracts/chat_bridge.rs`).
+  Nessuna integrazione lo dichiara ancora; vedi [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md),
+  contratto 16.
+- L'hub non tiene mai il lock della mappa dei tab mentre chiama l'adattatore (`open`, `snapshot`, `send`, `close`
+  possono bloccare). Riaprire lo stesso tab con lo stesso agente riaggancia il canale (nuovo `Snapshot`); con un altro
+  agente, o se la sorgente ha già mandato `Closed`, chiude la sessione precedente e ne apre una nuova. Chiudendo
+  una chat l'hub manda `Closed` al frontend (se la sorgente non l'aveva già fatto), così la vista sa che è finita.
 
 ### `ipc/` — canale di notifica degli agenti
 
@@ -1346,7 +1386,8 @@ src/
   della Sidebar (non sui pulsanti) seleziona il gruppo; l'ultimo terminale chiuso fa
   sparire il gruppo e ne seleziona un altro.
 - **Pannelli**: ogni terminale ha un'intestazione sottile (etichetta, stato, massimizza,
-  chiudi; `PaneHeader.tsx`). Click ovunque nel pannello = pannello attivo + focus xterm.
+  chiudi; `PaneHeader.tsx`). Click ovunque nel pannello = pannello attivo + focus xterm. Se l'agente del
+  terminale dichiara `chat-bridge` l'intestazione mostra il selettore "Terminale | Chat" (vedi "Chat di un tab").
   Trascinando l'intestazione su un altro pannello dello stesso gruppo (HTML5 DnD, per
   questo `dragDropEnabled: false` in `tauri.conf.json`) si sposta in quella posizione.
   Maximize: bottone, doppio click sull'intestazione o Ctrl+Maiusc+M (listener in
