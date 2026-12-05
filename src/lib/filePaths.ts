@@ -4,18 +4,24 @@
 
 import type { TargetKind } from "../bindings/TargetKind.ts";
 
-const SEPARATOR: Record<TargetKind, string> = { windows: "\\", wsl: "/" };
+/** Una radice con lettera di unita' (`C:\`) o UNC (`\\server`) e' un path Windows. */
+const WINDOWS_STYLE_ROOT = /^([A-Za-z]:|\\\\)/;
+
+/** Il target locale non ha un separatore fisso: `\` su Windows, `/` su Linux (path POSIX). */
+function separatorOf(kind: TargetKind, rootPath: string): string {
+  return kind === "windows" && WINDOWS_STYLE_ROOT.test(rootPath) ? "\\" : "/";
+}
 
 const TRAILING_SEPARATORS = /[\\/]+$/;
 const CURRENT_DIR_PREFIX = /^(\.\/)+/;
 
 /**
  * Percorso assoluto nativo di `rel` (relativo a `rootPath`, con `/`): nei workspace Windows i
- * separatori sono `\`, in quelli WSL `/`, cosi' il percorso incollato funziona nel terminale
+ * separatori sono `\` (su Linux `/`), in quelli WSL `/`, cosi' il percorso incollato funziona nel terminale
  * del workspace. `rel` vuoto o `.` e' la radice stessa.
  */
 export function joinNativePath(kind: TargetKind, rootPath: string, rel: string): string {
-  const sep = SEPARATOR[kind];
+  const sep = separatorOf(kind, rootPath);
   const clean = rel.replace(CURRENT_DIR_PREFIX, "");
   if (clean === "" || clean === ".") return rootPath;
   // Una radice come `C:\` o `/` perde il separatore finale ma lo ritrova nell'unione.

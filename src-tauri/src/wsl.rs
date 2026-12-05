@@ -50,6 +50,10 @@ pub fn installed_distros() -> Result<Vec<String>, String> {
 }
 
 fn installed_distros_uncached() -> Result<Vec<String>, String> {
+    if !cfg!(windows) {
+        // WSL esiste solo su Windows: su Linux non ci sono distro da elencare.
+        return Ok(Vec::new());
+    }
     let output = output_with_timeout(wsl_exe().args(["-l", "-q"]), LIST_DISTROS_TIMEOUT)
         .map_err(|e| format!("wsl.exe non disponibile: {e}"))?;
     let text = decode_output(&output.stdout);

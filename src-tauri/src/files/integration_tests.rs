@@ -2,6 +2,7 @@
 //! formati che il codice si aspetta siano quelli che git e il sistema scrivono.
 
 use super::dto::{FilesGitChange, FilesGitState, FilesListing, FilesRoot};
+#[cfg_attr(not(windows), allow(unused_imports))] // non usato su Linux
 use super::fs::FileSystem;
 use super::local::LocalFileSystem;
 use super::root::Root;
@@ -161,7 +162,12 @@ fn a_merge_conflict_is_reported_as_such() {
     git(&dir, &["checkout", "-q", "main"]);
     dir.write("f.txt", b"main\n");
     git(&dir, &["commit", "-q", "-am", "main"]);
-    let merge = Command::new("git").args(["merge", "other"]).current_dir(dir.path()).output().unwrap();
+    let merge = Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+        .args(["merge", "other"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
     assert!(!merge.status.success(), "il merge doveva andare in conflitto");
 
     let result = status::git_status(&runner(&dir)).unwrap();

@@ -163,7 +163,8 @@ fn resolve_session_path(env: &Target, p: &str) -> Result<PathBuf, String> {
     let p = p.trim();
     let bad = || "Percorso del file di sessione non valido.".to_string();
     match env {
-        Target::Windows if p.starts_with('/') => Err(bad()),
+        // Su Windows un path POSIX non e' leggibile; su Linux il target locale li usa.
+        Target::Windows if cfg!(windows) && p.starts_with('/') => Err(bad()),
         Target::Windows => Ok(PathBuf::from(p)),
         Target::Wsl { distro: d } => wsl_to_windows_path(d, p).map(PathBuf::from).ok_or_else(bad),
     }
@@ -403,7 +404,10 @@ mod tests {
             resolve_session_path(&Target::Windows, r"C:\u\.pi\agent\sessions\d\a.jsonl").unwrap(),
             PathBuf::from(r"C:\u\.pi\agent\sessions\d\a.jsonl")
         );
-        assert!(resolve_session_path(&Target::Windows, "/home/u/.pi/agent/sessions/d/a.jsonl").is_err());
+        assert_eq!(
+            resolve_session_path(&Target::Windows, "/home/u/.pi/agent/sessions/d/a.jsonl").is_err(),
+            cfg!(windows)
+        );
         assert!(resolve_session_path(&wsl, "/home/u/../x/sessions/d/a.jsonl").is_err());
         assert!(resolve_session_path(&wsl, "relative/sessions/d/a.jsonl").is_err());
     }

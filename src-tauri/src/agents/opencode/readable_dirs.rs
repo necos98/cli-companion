@@ -37,12 +37,18 @@ pub(super) fn resources(dirs: &[PathBuf], env_kind: TargetKind) -> Vec<String> {
 /// cartella su un drive di Windows, come la cartella dati dell'app.
 fn resource(dir: &Path, env_kind: TargetKind) -> Result<String, String> {
     let host = dir.to_string_lossy();
-    let mounted = windows_to_wsl_path(&host)
-        .filter(|p| is_windows_drive_path(p))
-        .ok_or_else(|| format!("not a drive path: {host}"))?;
-    let (path, separator) = match env_kind {
-        TargetKind::Wsl => (mounted, '/'),
-        TargetKind::Windows => (host.to_string(), '\\'),
+    // Su Linux il target locale usa il path POSIX cosi' com'e'.
+    let native_posix = env_kind == TargetKind::Windows && host.starts_with('/');
+    let (path, separator) = if native_posix {
+        (host.to_string(), '/')
+    } else {
+        let mounted = windows_to_wsl_path(&host)
+            .filter(|p| is_windows_drive_path(p))
+            .ok_or_else(|| format!("not a drive path: {host}"))?;
+        match env_kind {
+            TargetKind::Wsl => (mounted, '/'),
+            TargetKind::Windows => (host.to_string(), '\\'),
+        }
     };
     let path = path.trim_end_matches(SEPARATORS);
     let relative_component = path.split(SEPARATORS).any(|c| c == "." || c == "..");

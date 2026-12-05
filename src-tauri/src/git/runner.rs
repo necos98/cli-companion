@@ -86,7 +86,8 @@ impl GitRunner for RepoRunner {
 
     fn native_path(&self, git_path: &str) -> String {
         match self.ws.kind {
-            TargetKind::Windows => git_path.replace('/', "\\"),
+            TargetKind::Windows if crate::platform::is_windows_style_path(&self.dir) => git_path.replace('/', "\\"),
+            TargetKind::Windows => git_path.to_string(),
             TargetKind::Wsl => git_path.to_string(),
         }
     }

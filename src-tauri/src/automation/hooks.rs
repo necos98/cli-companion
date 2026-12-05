@@ -10,7 +10,9 @@
 use super::process::{new_run_marker, run_command, run_wsl, CancelFlag, KillTree, RUN_MARKER_VAR};
 use super::worktrees::{join_path, GitOut};
 use super::*;
-use crate::platform::{hide_window, wsl_run_command, wsl_to_windows_path, Target};
+#[cfg(windows)]
+use crate::platform::hide_window;
+use crate::platform::{wsl_run_command, wsl_to_windows_path, Target};
 use crate::workspaces::RepoConfig;
 
 /// Tetto di un singolo comando di setup (una copia di `vendor` e' lenta).
@@ -121,8 +123,11 @@ fn windows_hook_command(command: &str, dir: &str, env: &[(String, String)]) -> s
     }
     #[cfg(not(windows))]
     {
+        use std::os::unix::process::CommandExt;
         cmd = std::process::Command::new("sh");
         cmd.args(["-c", command]);
+        // Gruppo di processi proprio: a timeout o annullamento si uccide l'intero albero.
+        cmd.process_group(0);
     }
     cmd.current_dir(dir).envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     cmd

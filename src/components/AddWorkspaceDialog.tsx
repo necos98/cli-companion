@@ -1,3 +1,4 @@
+import { IS_LINUX } from "../lib/platform";
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -70,7 +71,13 @@ export default function AddWorkspaceDialog({ isOpen, onClose, onAdded }: Props) 
             <Input
               value={shell}
               onChange={(e) => setShell(e.target.value)}
-              placeholder={loc.fields.kind === "windows" ? "powershell.exe" : "default della distro"}
+              placeholder={
+                loc.fields.kind === "windows"
+                  ? IS_LINUX
+                    ? "default di sistema ($SHELL)"
+                    : "powershell.exe"
+                  : "default della distro"
+              }
             />
           </div>
 

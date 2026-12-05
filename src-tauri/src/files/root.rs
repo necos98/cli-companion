@@ -161,6 +161,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // fixture con path Windows (C:\) e std::path
     fn the_workspace_root_and_its_known_repos_are_browsable() {
         let fs = FakeFileSystem::default();
         let windows = workspace(TargetKind::Windows, "C:\\proj", &["libs/core"]);
@@ -261,6 +262,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // fixture con path Windows (C:\) e std::path
     fn locate_joins_with_the_separator_of_the_environment() {
         let fs = FakeFileSystem::default();
         let found = root(TargetKind::Windows, "C:\\p").locate(&fs, &["a", "b.txt"]);

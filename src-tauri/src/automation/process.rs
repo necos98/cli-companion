@@ -195,6 +195,18 @@ fn taskkill_tree(pid: u32) {
     }
 }
 
+/// Uccide il gruppo di processi guidato da `pid` (i comandi lanciati con
+/// `process_group(0)`). Se `pid` non guida un gruppo non succede nulla.
+#[cfg(unix)]
+fn kill_process_group(pid: u32) {
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{pid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 fn kill_tree(child: &mut Child, how: &KillTree) {
     if let KillTree::Wsl { distro, marker } = how {
         // Il kill non passa da `run_command`: sarebbe ricorsivo.
@@ -202,7 +214,9 @@ fn kill_tree(child: &mut Child, how: &KillTree) {
     }
     #[cfg(windows)]
     taskkill_tree(child.id());
-    // Rete di sicurezza (e unico meccanismo fuori da Windows).
+    #[cfg(unix)]
+    kill_process_group(child.id());
+    // Rete di sicurezza.
     let _ = child.kill();
     let _ = child.wait();
 }

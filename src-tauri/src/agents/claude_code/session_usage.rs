@@ -197,7 +197,10 @@ pub(super) fn resolve_transcript_path(env: &Target, p: &str) -> Result<PathBuf, 
     validate_transcript_path(p)?;
     let p = p.trim();
     match env {
-        Target::Windows if p.starts_with('/') => Err("Percorso del transcript non valido.".to_string()),
+        // Su Windows un path POSIX non e' leggibile; su Linux il target locale li usa.
+        Target::Windows if cfg!(windows) && p.starts_with('/') => {
+            Err("Percorso del transcript non valido.".to_string())
+        }
         Target::Windows => Ok(PathBuf::from(p)),
         Target::Wsl { distro: d } => wsl_to_windows_path(d, p)
             .map(PathBuf::from)
@@ -419,7 +422,10 @@ mod tests {
             resolve_transcript_path(&Target::Windows, r"C:\u\.claude\projects\s\a.jsonl").unwrap(),
             PathBuf::from(r"C:\u\.claude\projects\s\a.jsonl")
         );
-        assert!(resolve_transcript_path(&Target::Windows, "/home/u/.claude/projects/s/a.jsonl").is_err());
+        assert_eq!(
+            resolve_transcript_path(&Target::Windows, "/home/u/.claude/projects/s/a.jsonl").is_err(),
+            cfg!(windows)
+        );
         assert!(resolve_transcript_path(&wsl, "/home/u/../x/projects/s/a.jsonl").is_err());
     }
 }

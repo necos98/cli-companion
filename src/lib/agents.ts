@@ -8,14 +8,15 @@ import type { AgentProfile } from "../bindings/AgentProfile.ts";
 import type { NotifyPayload } from "../bindings/NotifyPayload.ts";
 import type { ResumeSpec } from "../bindings/ResumeSpec.ts";
 import type { TargetKind } from "../bindings/TargetKind.ts";
+import { LOCAL_ENV_BADGE } from "./platform.ts";
 
 // ---------------------------------------------------------------------------
 // Ambienti dei coding agent
 // ---------------------------------------------------------------------------
 
-/** Testo del badge ambiente: `WIN` per Windows, il nome per le distro WSL. */
+/** Testo del badge ambiente: `WIN` (`LNX` su Linux) per l'ambiente locale, il nome per le distro WSL. */
 export function agentEnvBadge(env: Pick<AgentEnvStatus, "env_kind" | "env_label">): string {
-  return env.env_kind === "windows" ? "WIN" : env.env_label;
+  return env.env_kind === "windows" ? LOCAL_ENV_BADGE : env.env_label;
 }
 
 /** Chiave unica (agente, env) per lo stato "operazione in corso". */

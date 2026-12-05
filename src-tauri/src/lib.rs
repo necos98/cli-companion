@@ -49,6 +49,9 @@ where
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     startup::begin();
+    // Linux: l'app lanciata dal menu non vede il PATH dei file della shell (dove stanno gli agenti).
+    #[cfg(target_os = "linux")]
+    startup::timed("login PATH imported", platform::import_login_path);
     tauri::Builder::default()
         .plugin(logging::plugin())
         .plugin(tauri_plugin_opener::init())

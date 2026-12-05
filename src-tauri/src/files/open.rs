@@ -98,6 +98,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // fixture con path Windows (C:\) e std::path
     fn reveal_and_open_target_the_real_path() {
         let fs = FakeFileSystem::default().link(r"C:\p\lnk", r"C:\p\real");
         let request = plan_open(&fs, &windows_root(), &Target::Windows, &["lnk", "a.txt"], Reveal).unwrap();
@@ -105,6 +106,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // fixture con path Windows (C:\) e std::path
     fn a_viewable_file_opens() {
         let fs = FakeFileSystem::default();
         let request = plan_open(&fs, &windows_root(), &Target::Windows, &["docs", "a.pdf"], Open).unwrap();
@@ -112,6 +114,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // fixture con path Windows (C:\) e std::path
     fn executable_or_installable_files_are_never_opened() {
         let fs = FakeFileSystem::default();
         for name in ["setup.exe", "help.chm", "update.msu", "app.msix", "disk.iso", "a.settingcontent-ms", "a.exe."] {
@@ -139,6 +142,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // fixture con path Windows (C:\) e std::path
     fn a_folder_with_an_executable_looking_name_opens() {
         let fs = FakeFileSystem::default().dir(r"C:\p\bundle.js", Vec::new());
         assert!(plan_open(&fs, &windows_root(), &Target::Windows, &["bundle.js"], Open).is_ok());

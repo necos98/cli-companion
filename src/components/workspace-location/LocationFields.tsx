@@ -4,17 +4,22 @@
 
 import { Loader2 } from "lucide-react";
 import type { TargetKind } from "../../bindings/TargetKind";
+import { IS_LINUX, LOCAL_ENV_LABEL } from "../../lib/platform";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import type { WorkspaceLocation } from "./useWorkspaceLocation";
 
-const KINDS: { kind: TargetKind; label: string }[] = [
-  { kind: "windows", label: "Windows" },
-  { kind: "wsl", label: "WSL2" },
-];
+// Su Linux WSL non esiste: resta il solo ambiente locale e la scelta non si mostra.
+const KINDS: { kind: TargetKind; label: string }[] = IS_LINUX
+  ? [{ kind: "windows", label: LOCAL_ENV_LABEL }]
+  : [
+      { kind: "windows", label: LOCAL_ENV_LABEL },
+      { kind: "wsl", label: "WSL2" },
+    ];
 
-/** Windows / WSL2. */
+/** Windows / WSL2 (solo l'ambiente locale su Linux). */
 export function LocationKindToggle({ loc }: { loc: WorkspaceLocation }) {
+  if (KINDS.length < 2) return null;
   return (
     <div className="flex flex-row gap-2">
       {KINDS.map(({ kind, label }) => (
@@ -45,7 +50,7 @@ function WindowsFolder({ loc }: { loc: WorkspaceLocation }) {
         <Input
           value={loc.fields.winPath}
           onChange={(e) => loc.setWinPath(e.target.value)}
-          placeholder="C:\..."
+          placeholder={IS_LINUX ? "/home/..." : "C:\\..."}
           className="flex-1"
         />
         <Button variant="secondary" onClick={() => void loc.browse()}>

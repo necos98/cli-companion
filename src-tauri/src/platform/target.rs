@@ -56,7 +56,7 @@ impl Target {
 
     pub fn label(&self) -> String {
         match self {
-            Target::Windows => "Windows".to_string(),
+            Target::Windows => if cfg!(windows) { "Windows" } else { "Linux" }.to_string(),
             Target::Wsl { distro } => distro.clone(),
         }
     }
@@ -108,7 +108,8 @@ mod tests {
     fn kind_label_and_key_follow_the_target() {
         let wsl = Target::Wsl { distro: "U".to_string() };
         assert_eq!((Target::Windows.kind(), wsl.kind()), (TargetKind::Windows, TargetKind::Wsl));
-        assert_eq!((Target::Windows.key().as_str(), Target::Windows.label().as_str()), ("windows", "Windows"));
+        let local = if cfg!(windows) { "Windows" } else { "Linux" };
+        assert_eq!((Target::Windows.key().as_str(), Target::Windows.label().as_str()), ("windows", local));
         assert_eq!((wsl.key().as_str(), wsl.label().as_str()), ("U", "U"));
     }
 

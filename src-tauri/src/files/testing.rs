@@ -73,6 +73,7 @@ impl FakeFileSystem {
     }
 
     /// Le coppie (radice, destinazione) passate a `canonicalize`, in ordine.
+    #[cfg_attr(not(windows), allow(dead_code))] // usata solo dai test con path Windows
     pub fn canonicalized(&self) -> Vec<(String, String)> {
         self.canonicalized.borrow().clone()
     }

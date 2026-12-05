@@ -123,8 +123,8 @@ pub(super) fn git<H: Host>(host: &H, ws: &Workspace, dir: &str, args: &[&str]) -
 /// Unisce un path relativo (con `/`) al path della root nell'ambiente del
 /// workspace: `\` su Windows, `/` su WSL.
 pub(crate) fn join_path(kind: TargetKind, root: &str, rel: &str) -> String {
-    let sep = if kind == TargetKind::Wsl { '/' } else { '\\' };
-    let root = root.trim_end_matches(['/', '\\']);
+    let sep = if kind == TargetKind::Wsl { '/' } else { crate::platform::separator_of(root) };
+    let root = root.trim_end_matches(if sep == '/' { &['/'][..] } else { &['/', '\\'][..] });
     let rel: String = rel.chars().map(|c| if c == '/' { sep } else { c }).collect();
     format!("{root}{sep}{rel}")
 }
@@ -135,7 +135,7 @@ fn is_abs(kind: TargetKind, p: &str) -> bool {
     }
     let b = p.as_bytes();
     let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'/' | b'\\');
-    drive || p.starts_with("\\\\") || p.starts_with("//")
+    drive || p.starts_with("\\\\") || p.starts_with("//") || (!cfg!(windows) && p.starts_with('/'))
 }
 
 /// Cartella del repository di un task nell'ambiente del workspace: la root

@@ -1,7 +1,8 @@
 //! Impedisce lo standby del sistema mentre c'e' lavoro automatico
 //! (`keep_awake` dello schedule). Windows: `SetThreadExecutionState` vale
 //! per il thread che lo chiama, quindi un thread dedicato lo tiene e lo
-//! rilascia su richiesta. Altrove non fa nulla.
+//! rilascia su richiesta. Linux: un `systemd-inhibit` tenuto vivo finche' serve
+//! (se manca, non fa nulla). Altrove non fa nulla.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -35,5 +36,25 @@ fn apply(on: bool) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn apply(on: bool) {
+    use std::process::{Child, Command, Stdio};
+    static HOLD: Mutex<Option<Child>> = Mutex::new(None);
+    let mut hold = HOLD.lock().unwrap();
+    if let Some(mut child) = hold.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    if on {
+        *hold = Command::new("systemd-inhibit")
+            .args(["--what=sleep", "--who=cli-companion", "--why=Lavoro automatico in corso", "sleep", "infinity"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok();
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn apply(_on: bool) {}

@@ -15,5 +15,12 @@ mod target;
 pub(crate) use command::{hide_window, wsl_exe, wsl_run_command, WSL_EXE};
 pub(crate) use exec::output_with_timeout;
 pub(crate) use paths::is_valid_distro_name;
-pub use paths::{forward_slashes, is_windows_drive_path, windows_to_wsl_path, wsl_to_windows_path};
+pub use paths::{
+    forward_slashes, is_windows_drive_path, is_windows_style_path, separator_of, windows_to_wsl_path,
+    wsl_to_windows_path,
+};
 pub use target::{Target, TargetKind, WINDOWS_KEY};
+
+mod login_path;
+#[cfg(target_os = "linux")]
+pub(crate) use login_path::import_login_path;

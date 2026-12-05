@@ -1,3 +1,4 @@
+import { LOCAL_ENV_BADGE } from "../../lib/platform";
 import { useMemo, useState } from "react";
 import { Button } from "../ui/button";
 import { api } from "../../lib/tauri";
@@ -49,7 +50,7 @@ export default function ArchivedPage() {
                       wsl ? "border-primary/40 text-primary" : "border-border-strong text-muted-foreground",
                     )}
                   >
-                    {wsl ? "WSL" : "WIN"}
+                    {wsl ? "WSL" : LOCAL_ENV_BADGE}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{ws.name}</span>
                   <Button

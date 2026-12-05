@@ -1,4 +1,5 @@
 import { cn } from "../lib/utils";
+import { LOCAL_ENV_BADGE } from "../lib/platform";
 import type { Workspace } from "../lib/tauri";
 
 /** Etichetta WIN / WSL del workspace (sidebar, pannello Task della vista Globale). */
@@ -11,7 +12,7 @@ export default function EnvChip({ ws }: { ws: Workspace }) {
         wsl ? "border-primary/40 text-primary" : "border-border-strong text-muted-foreground",
       )}
     >
-      {wsl ? "WSL" : "WIN"}
+      {wsl ? "WSL" : LOCAL_ENV_BADGE}
     </span>
   );
 }

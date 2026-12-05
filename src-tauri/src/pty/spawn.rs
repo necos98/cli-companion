@@ -9,7 +9,20 @@ use std::io::{Read, Write};
 use super::env::apply_env;
 use crate::platform::{Target, WSL_EXE};
 
+#[cfg(windows)]
 const DEFAULT_WINDOWS_SHELL: &str = "powershell.exe";
+
+/// Shell predefinita del target locale: PowerShell su Windows, `$SHELL` (o bash) su Linux.
+fn default_local_shell() -> String {
+    #[cfg(windows)]
+    {
+        DEFAULT_WINDOWS_SHELL.to_string()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "/bin/bash".to_string())
+    }
+}
 const MIN_ROWS: u16 = 2;
 const MAX_ROWS: u16 = 300;
 const MIN_COLS: u16 = 2;
@@ -68,7 +81,7 @@ pub(super) fn build_command(target: &Target, dir: &str, shell: Option<&str>) -> 
     let shell = shell.filter(|s| !s.is_empty());
     match target {
         Target::Wsl { distro } => wsl_command(distro, dir, shell),
-        Target::Windows => windows_command(dir, shell.unwrap_or(DEFAULT_WINDOWS_SHELL)),
+        Target::Windows => windows_command(dir, &shell.map(str::to_string).unwrap_or_else(default_local_shell)),
     }
 }
 

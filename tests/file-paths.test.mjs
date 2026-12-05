@@ -7,6 +7,11 @@ describe("filePaths: joinNativePath", () => {
     assert.equal(joinNativePath("windows", "C:\\proj", "src/lib/a.ts"), "C:\\proj\\src\\lib\\a.ts");
   });
 
+  it("nei workspace locali su Linux (radice POSIX) usa la barra", () => {
+    assert.equal(joinNativePath("windows", "/home/u/proj", "src/lib/a.ts"), "/home/u/proj/src/lib/a.ts");
+    assert.equal(joinNativePath("windows", "/", "a.ts"), "/a.ts");
+  });
+
   it("nei workspace WSL usa la barra", () => {
     assert.equal(joinNativePath("wsl", "/home/u/proj", "src/lib/a.ts"), "/home/u/proj/src/lib/a.ts");
   });

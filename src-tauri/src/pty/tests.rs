@@ -221,6 +221,16 @@ fn title_hook_roundtrip_through_powershell() {
 }
 
 #[test]
+#[cfg(not(windows))]
+fn local_command_defaults_to_the_user_shell_on_linux() {
+    let cmd = build_command(&Target::Windows, "/home/me/app", None);
+    let shell = std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "/bin/bash".into());
+    assert_eq!(argv(&cmd), [shell]);
+    assert_eq!(cmd.get_cwd().map(|d| d.to_string_lossy().into_owned()).as_deref(), Some("/home/me/app"));
+}
+
+#[test]
+#[cfg(windows)]
 fn windows_command_defaults_to_powershell_with_title_hook() {
     let cmd = build_command(&Target::Windows, r"C:\work", None);
     assert_eq!(argv(&cmd), ["powershell.exe", "-NoLogo", "-NoExit", "-Command", POWERSHELL_TITLE_HOOK]);

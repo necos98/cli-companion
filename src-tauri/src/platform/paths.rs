@@ -1,5 +1,22 @@
 //! Conversioni di path fra Windows e le distro WSL.
 
+/// `true` se `path` e' in forma Windows (lettera di unita' o UNC): su Linux i
+/// workspace del target locale hanno path POSIX, su Windows path con unita'.
+pub fn is_windows_style_path(path: &str) -> bool {
+    let b = path.trim().as_bytes();
+    path.trim().starts_with("\\\\") || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+}
+
+/// Separatore da usare per costruire path accanto a `path` (il target locale
+/// non ha un separatore fisso: dipende da dove gira l'app).
+pub fn separator_of(path: &str) -> char {
+    if is_windows_style_path(path) {
+        '\\'
+    } else {
+        '/'
+    }
+}
+
 /// Converte path Windows in path Linux WSL:
 /// - `C:\Users\me\proj` -> `/mnt/c/Users/me/proj`
 /// - `\\wsl$\Ubuntu\home\me` -> `/home/me`

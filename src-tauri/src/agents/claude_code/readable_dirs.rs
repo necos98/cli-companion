@@ -49,9 +49,16 @@ pub(super) fn grants(dirs: &[PathBuf], env_kind: TargetKind) -> Grants {
 /// radice del filesystem dell'ambiente del worker.
 fn pattern(dir: &Path, env_kind: TargetKind) -> Result<String, String> {
     let host = dir.to_string_lossy();
-    let mounted = windows_to_wsl_path(&host).ok_or_else(|| format!("not an absolute drive path: {host}"))?;
+    // Su Linux il target locale legge gia' path POSIX: la cartella e' la regola stessa.
+    let native_posix = env_kind == TargetKind::Windows && host.starts_with('/');
+    let mounted = if native_posix {
+        host.to_string()
+    } else {
+        windows_to_wsl_path(&host).ok_or_else(|| format!("not an absolute drive path: {host}"))?
+    };
     let posix = match env_kind {
         TargetKind::Wsl => mounted.as_str(),
+        TargetKind::Windows if native_posix => mounted.as_str(),
         TargetKind::Windows => {
             mounted.strip_prefix(WSL_MOUNT_ROOT).ok_or_else(|| format!("not a drive path: {host}"))?
         }

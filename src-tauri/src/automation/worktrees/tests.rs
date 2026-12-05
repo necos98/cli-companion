@@ -68,9 +68,15 @@ fn is_abs_on_windows_accepts_drives_and_unc() {
 
 #[test]
 fn is_abs_on_windows_rejects_relative_and_drive_relative_paths() {
-    for p in ["", "p", ".git/info/exclude", "..\\p", "C:", "C:p", "1:\\p", "/home/u", "\\p"] {
+    for p in ["", "p", ".git/info/exclude", "..\\p", "C:", "C:p", "1:\\p", "\\p"] {
         assert!(!is_abs(Windows, p), "{p}");
     }
+}
+
+#[test]
+fn is_abs_of_the_local_target_follows_the_host() {
+    // Un path POSIX e' assoluto per il target locale solo dove l'host e' Linux.
+    assert_eq!(is_abs(Windows, "/home/u"), !cfg!(windows));
 }
 
 #[test]
