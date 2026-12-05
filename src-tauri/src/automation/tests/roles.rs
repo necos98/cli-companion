@@ -54,6 +54,22 @@ fn every_role_is_rejected_on_the_methods_the_table_forbids() {
 }
 
 #[test]
+fn whoami_names_the_real_os_and_shell_of_the_workspace() {
+    let (st, h, callers) = callers();
+    let tab = &callers.iter().find(|(r, _)| *r == Role::Session).unwrap().1;
+    let w = call(&st, &h, tab, "whoami", json!({})).unwrap()["workspace"].clone();
+    // Il target locale resta `kind: "windows"` nei dati: l'agente sente il sistema vero.
+    let (os, shell) = if cfg!(windows) {
+        ("windows", "cmd")
+    } else if cfg!(target_os = "macos") {
+        ("macos", "sh")
+    } else {
+        ("linux", "sh")
+    };
+    assert_eq!((w["kind"].as_str(), w["shell"].as_str()), (Some(os), Some(shell)));
+}
+
+#[test]
 fn the_callers_have_the_role_they_stand_for() {
     let (st, h, callers) = callers();
     for (role, tab) in &callers {

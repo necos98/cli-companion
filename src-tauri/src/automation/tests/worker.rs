@@ -58,7 +58,7 @@ fn roles_gate_the_tools() {
     assert_eq!(call(&st, &h, &w, "whoami", json!({})).unwrap()["role"], "worker");
     let me = call(&st, &h, INTAKE, "whoami", json!({})).unwrap();
     assert_eq!(me["role"], "session");
-    assert_eq!(me["workspace"], json!({"name":"Proj","kind":"windows","path":"C:\\p"}));
+    assert_eq!((me["workspace"]["name"].as_str(), me["workspace"]["path"].as_str()), (Some("Proj"), Some("C:\\p")));
     assert!(call(&st, &h, "tab-unknown", "propose_tasks", json!({"tasks":[spec("x", &[])]}))
         .unwrap_err()
         .contains("workspace"));

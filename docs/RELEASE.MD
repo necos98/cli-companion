@@ -255,8 +255,10 @@ vanno scritte qui sotto, per versione, prima del tag.
   chiede se usare il database condiviso o uno per worktree (`fresh` o `clone:<db>`), avvertendo
   che il `.env` copiato punta ancora al database del progetto padre.
 - **Variabili dei comandi nella sintassi giusta.** Project Setup scrive le variabili dei comandi
-  di `setup` e `cleanup` nella sintassi della shell del workspace: `%WORKTREE%` in `cmd` su
-  Windows, `$WORKTREE` in `sh` su WSL.
+  di `setup` e `cleanup` nella sintassi della shell del workspace: `%WORKTREE%` con
+  `shell: cmd` (Windows), `$WORKTREE` con `shell: sh` (WSL, Linux, macOS). Le istruzioni MCP dicono il
+  sistema reale e la shell (`Proj (linux, /home/u/p, shell: sh)`); `kind` in `workspaces.json` resta
+  `windows` per il target locale.
 - **Chi ha già le impostazioni.** Nulla da migrare: i file di impostazioni non cambiano. La skill
   `project-setup` aggiornata arriva con l'aggiornamento del pacchetto dell'agente, Claude Code e
   OpenCode (prontezza «da aggiornare» finché non lo si aggiorna); le configurazioni già proposte

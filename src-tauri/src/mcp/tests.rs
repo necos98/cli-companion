@@ -86,7 +86,7 @@ impl Backend for Fake {
                 v["hub"] = json!(true);
             }
             if self.role == "session" {
-                v["workspace"] = json!({"name":"Proj","kind":"wsl","path":"/home/u/app"});
+                v["workspace"] = json!({"name":"Proj","kind":"wsl","shell":"sh","path":"/home/u/app"});
             }
             return Ok(v);
         }
@@ -114,7 +114,7 @@ fn size_budget_of_the_model_facing_text() {
     let worker = serde_json::to_string(&worker_tools()).unwrap().chars().count();
     let reviewer = serde_json::to_string(&reviewer_tools()).unwrap().chars().count();
     let reviewer_instr = instructions(Some(Role::Reviewer), None, false).chars().count();
-    let instr = instructions(Some(Role::Session), Some("Proj (wsl, /home/u/app)"), false).chars().count();
+    let instr = instructions(Some(Role::Session), Some("Proj (wsl, /home/u/app, shell: sh)"), false).chars().count();
     assert!(session <= SESSION_TOOLS_CEILING, "session tools are {session} chars, ceiling {SESSION_TOOLS_CEILING}");
     assert!(worker <= WORKER_TOOLS_CEILING, "worker tools are {worker} chars, ceiling {WORKER_TOOLS_CEILING}");
     assert!(
@@ -208,7 +208,7 @@ fn initialize_negotiates_protocol_version() {
     // La sessione vede il proprio workspace; il testo dice che i task si propongono e non si attende.
     let r = send(&Server::default(), &b, json!({"jsonrpc":"2.0","id":1,"method":"initialize"})).unwrap();
     let text = r["result"]["instructions"].as_str().unwrap();
-    assert!(text.contains("Proj (wsl, /home/u/app)"));
+    assert!(text.contains("Proj (wsl, /home/u/app, shell: sh)"));
     assert!(text.contains("propose_tasks") && text.contains("accepts or discards") && text.contains("Never wait"));
     assert!(text.contains("save_skill") && text.contains("global skills"));
     assert!(text.contains("propose_settings") && text.contains("approves them in the app"));

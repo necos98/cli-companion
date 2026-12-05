@@ -465,8 +465,8 @@ fn project_setup_skill_covers_lampo() {
         ".env",
         "WSL",
         "propose nothing about Lampo",
-        "Windows: commands run in `cmd`, so `%WORKTREE%`",
-        "WSL: commands run in `sh`, so `$WORKTREE`",
+        "`shell: cmd` (a Windows workspace): `%WORKTREE%`",
+        "`shell: sh` (WSL, Linux or macOS): `$WORKTREE`",
     ] {
         assert!(skill.contains(t), "{t}");
     }

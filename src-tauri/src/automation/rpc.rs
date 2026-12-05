@@ -100,7 +100,7 @@ fn whoami<H: Host>(host: &H, session: &str, role: Role) -> Value {
     let mut out = json!({ "role": role.as_str(), "session": session, "hub": host.hub_enabled() });
     if role == Role::Session {
         if let Some(w) = host.tab_workspace(session) {
-            out["workspace"] = json!({ "name": w.name, "kind": w.kind, "path": w.path });
+            out["workspace"] = json!({ "name": w.name, "kind": w.os_name(), "shell": w.shell_name(), "path": w.path });
         }
     }
     out

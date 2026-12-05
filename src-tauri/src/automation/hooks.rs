@@ -346,6 +346,31 @@ mod tests {
         assert_eq!(tail("àèìòù", 2), "...òù");
     }
 
+    /// Su un host Linux/macOS il target locale esegue i comandi in `sh`: `$VAR`
+    /// si espande, nella cartella del worktree.
+    #[cfg(not(windows))]
+    #[test]
+    fn local_hook_runs_in_sh_with_dollar_variables() {
+        use crate::platform::TargetKind;
+        let dir = std::env::temp_dir().join(format!("cc-hook-sh-{}", new_run_marker()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wt = dir.to_string_lossy().into_owned();
+        let ws = Workspace::new("w".into(), "w".into(), TargetKind::Windows, wt.clone());
+        assert_eq!(ws.shell_name(), "sh");
+        let cfg = RepoConfig::default();
+        let vars = HookVars { repo_dir: &wt, worktree: &wt, task_id: "t1", branch: "b", base: "main" };
+        let env = hook_env(&cfg, &vars);
+        let o = run_hook_real(&ws, &wt, "echo $WORKTREE; echo %WORKTREE%; pwd", &env, Duration::from_secs(20), None)
+            .unwrap();
+        assert!(o.ok, "{o:?}");
+        let lines: Vec<&str> = o.stdout.lines().map(str::trim).collect();
+        let real = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+        assert_eq!(lines[0], wt, "$WORKTREE va espanso: {o:?}");
+        assert_eq!(lines[1], "%WORKTREE%", "la sintassi cmd resta letterale: {o:?}");
+        assert_eq!(lines[2], real, "cartella corrente = worktree: {o:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[cfg(windows)]
     fn windows_ws(dir: &std::path::Path) -> Workspace {
         use crate::platform::TargetKind;

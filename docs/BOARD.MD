@@ -1296,8 +1296,8 @@ nomina mai un agente o un modello: li legge da `get_workspace_settings.agents`.
   `container_root`; package manager → comandi `setup` dopo la creazione e `cleanup` prima della
   rimozione; branch di default → `base_branch`); comandi di setup ripetibili (al retry si
   rifanno) e su una riga sola, con le variabili nella sintassi della shell del workspace
-  (`%WORKTREE%` in `cmd` su Windows, `$WORKTREE` in `sh` su WSL). Progetti PHP gestiti da
-  **Lampo** (solo workspace Windows, `lampo.exe` installato e repository registrato in Lampo):
+  (`%WORKTREE%` con `shell: cmd` su Windows, `$WORKTREE` con `shell: sh` su WSL, Linux e macOS). Progetti PHP gestiti da
+  **Lampo** (solo workspace `windows`, `lampo.exe` installato e repository registrato in Lampo):
   propone nel `setup` `lampo.exe worktree up "%WORKTREE%" --db shared --json` e nel `cleanup`
   `lampo.exe worktree down "%WORKTREE%"` (percorso completo tra virgolette), così ogni worktree ha
   il suo sito di anteprima; con `delivery.parallel` e task che toccano lo schema chiede tra DB

@@ -52,7 +52,9 @@ fn parse_whoami(v: &Value) -> Result<(Role, bool, Option<String>), String> {
         .ok_or_else(|| "unknown role in the whoami response".to_string())?;
     let workspace = v.get("workspace").and_then(|w| {
         let field = |k: &str| w.get(k).and_then(Value::as_str);
-        Some(format!("{} ({}, {})", field("name")?, field("kind")?, field("path")?))
+        // `shell`: quella dei comandi di setup, cleanup ed e2e (sintassi `%VAR%` o `$VAR`).
+        let shell = field("shell").map(|s| format!(", shell: {s}")).unwrap_or_default();
+        Some(format!("{} ({}, {}{shell})", field("name")?, field("kind")?, field("path")?))
     });
     let hub = v.get("hub").and_then(Value::as_bool).unwrap_or(false);
     Ok((role, hub, workspace))

@@ -18,6 +18,28 @@ impl Workspace {
             }
         }
     }
+
+    /// Sistema operativo reale in cui girano i comandi: `windows`, `linux`,
+    /// `macos` per il target locale (che nei dati resta `kind: "windows"`),
+    /// `wsl` per una distro. E' cio' che si dice agli agenti.
+    pub fn os_name(&self) -> &'static str {
+        match self.kind {
+            TargetKind::Wsl => "wsl",
+            TargetKind::Windows if cfg!(windows) => "windows",
+            TargetKind::Windows if cfg!(target_os = "macos") => "macos",
+            TargetKind::Windows => "linux",
+        }
+    }
+
+    /// Shell che esegue i comandi di setup, cleanup ed e2e: `cmd` sul target
+    /// locale di Windows, `sh` su WSL e sugli host Linux/macOS.
+    pub fn shell_name(&self) -> &'static str {
+        if self.kind == TargetKind::Windows && cfg!(windows) {
+            "cmd"
+        } else {
+            "sh"
+        }
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +83,19 @@ mod tests {
         assert_eq!(saved[0]["path"], "C:\\proj");
         assert_eq!(saved[1]["distro"], "Ubuntu-24.04");
         assert_eq!(serde_json::from_value::<Vec<Workspace>>(saved).unwrap(), list);
+    }
+
+    #[test]
+    fn os_and_shell_describe_the_real_environment() {
+        let local = workspace(r#"{"id":"a","name":"a","kind":"windows","path":"/x","created_at":1}"#);
+        let wsl = workspace(r#"{"id":"b","name":"b","kind":"wsl","path":"/x","distro":"U","created_at":1}"#);
+        assert_eq!((wsl.os_name(), wsl.shell_name()), ("wsl", "sh"));
+        if cfg!(windows) {
+            assert_eq!((local.os_name(), local.shell_name()), ("windows", "cmd"));
+        } else {
+            assert_eq!(local.shell_name(), "sh");
+            assert_ne!(local.os_name(), "windows");
+        }
     }
 
     #[test]

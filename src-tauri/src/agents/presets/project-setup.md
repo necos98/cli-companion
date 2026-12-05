@@ -39,9 +39,11 @@ propose it. This only works in a cli-companion terminal, with the app running.
    single line, run in order; do not rely on state left by a previous run. Commands receive the
    variables `REPO`, `WORKTREE`, `TASK_ID`, `BRANCH`, `BASE` and `CONTAINER_WORKTREE` (the path of
    the worktree inside the container, empty without `container_root`). Write them in the syntax of
-   the shell of the workspace, named next to your workspace in the instructions of the server:
-   - Windows: commands run in `cmd`, so `%WORKTREE%`, `%REPO%`, `%CONTAINER_WORKTREE%`...
-   - WSL: commands run in `sh`, so `$WORKTREE`, `$REPO`, `$CONTAINER_WORKTREE`...
+   the shell of the workspace, the `shell:` named next to your workspace in the instructions of
+   the server (go by the shell, not by the first word, which is the operating system):
+   - `shell: cmd` (a Windows workspace): `%WORKTREE%`, `%REPO%`, `%CONTAINER_WORKTREE%`...
+   - `shell: sh` (WSL, Linux or macOS): `$WORKTREE`, `$REPO`, `$CONTAINER_WORKTREE`...
+   This holds for `setup`, `cleanup` and the E2E commands alike. The commands run in the worktree.
 4. Ask the user a question only when the answer changes the configuration, one question at a time.
    Otherwise decide, and say what you assumed.
 5. Propose only the fields that must change. Fields you do not pass stay as they are.
@@ -116,8 +118,8 @@ configuration, pytest-playwright, and a JUnit reporter in it.
 ## Lampo
 
 Lampo is a local PHP development environment for Windows. When it manages the repository, each
-task worktree can get its own preview site. Skip this section on a WSL workspace and for a
-repository that is not a PHP project.
+task worktree can get its own preview site. Skip this section unless your workspace is
+`windows` (so not on WSL, Linux or macOS) and for a repository that is not a PHP project.
 
 - **Detection**, read-only (these commands do not start the app):
   - Lampo is installed when `%LOCALAPPDATA%\Programs\Lampo\lampo.exe` or
