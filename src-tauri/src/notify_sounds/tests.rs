@@ -19,6 +19,11 @@ fn defaults_have_no_custom_sound() {
     assert_eq!(parsed, NotifySounds::default());
     assert_eq!(NotifySoundKind::parse("ding").unwrap(), NotifySoundKind::Ding);
     assert_eq!(NotifySoundKind::parse("attention").unwrap(), NotifySoundKind::Attention);
+    assert_eq!(NotifySoundKind::parse("completion").unwrap(), NotifySoundKind::Completion);
+    assert_eq!(
+        parsed.completion_notifications,
+        CompletionNotifications { group: true, goal: false, milestone: true, sound: true }
+    );
     assert!(NotifySoundKind::parse("../ding").is_err());
 }
 
@@ -28,7 +33,7 @@ fn save_writes_the_file_and_survives_a_reload() {
     let store = new_store();
     let bytes = wav(8_000, 4_000);
     let sounds = save(&dir, &store, NotifySoundKind::Attention, &bytes).unwrap();
-    assert_eq!(sounds, NotifySounds { ding: None, attention: Some(HALF_SECOND) });
+    assert_eq!(sounds, NotifySounds { attention: Some(HALF_SECOND), ..NotifySounds::default() });
     assert_eq!(std::fs::read(dir.join("sounds").join("attention.wav")).unwrap(), bytes);
     let reloaded = new_store();
     reloaded.load(&dir);
@@ -38,16 +43,26 @@ fn save_writes_the_file_and_survives_a_reload() {
 }
 
 #[test]
-fn the_two_sounds_are_independent() {
+fn the_sounds_are_independent() {
     let dir = temp_dir("independent");
     let store = new_store();
     save(&dir, &store, NotifySoundKind::Ding, &wav(8_000, 4_000)).unwrap();
-    let both = save(&dir, &store, NotifySoundKind::Attention, &wav(8_000, 8_000)).unwrap();
-    assert_eq!(both.ding, Some(HALF_SECOND));
-    assert_eq!(both.attention, Some(CustomSound { duration_ms: 1000 }));
+    save(&dir, &store, NotifySoundKind::Attention, &wav(8_000, 8_000)).unwrap();
+    let all = save(&dir, &store, NotifySoundKind::Completion, &wav(8_000, 4_000)).unwrap();
+    assert_eq!(all.ding, Some(HALF_SECOND));
+    assert_eq!(all.attention, Some(CustomSound { duration_ms: 1000 }));
+    assert_eq!(all.completion, Some(HALF_SECOND));
     let after = reset(&dir, &store, NotifySoundKind::Ding).unwrap();
-    assert_eq!(after, NotifySounds { ding: None, attention: Some(CustomSound { duration_ms: 1000 }) });
+    assert_eq!(
+        after,
+        NotifySounds {
+            attention: Some(CustomSound { duration_ms: 1000 }),
+            completion: Some(HALF_SECOND),
+            ..NotifySounds::default()
+        }
+    );
     assert!(dir.join("sounds").join("attention.wav").is_file());
+    assert!(dir.join("sounds").join("completion.wav").is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

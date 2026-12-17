@@ -4,6 +4,7 @@ import {
   ArrowUp,
   AtSign,
   Brain,
+  Cpu,
   Check,
   ChevronDown,
   FileUp,
@@ -38,6 +39,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import ChatRoleMenu, { useChatRole } from "./ChatRoleMenu";
+import { resetRoleOverrides } from "../../lib/chatRoles";
 import ChatAttachmentView from "./ChatAttachmentView";
 import ChatUsageIndicator from "./ChatUsageIndicator";
 import type { useComposerDraft } from "./useComposerDraft";
@@ -69,7 +72,7 @@ interface Props {
 const ROUND =
   "grid h-[30px] w-[30px] flex-none place-items-center rounded-full text-text-secondary hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45";
 const PILL =
-  "inline-flex h-7 min-w-0 items-center gap-[5px] rounded-[14px] px-[9px] text-[12.5px] text-text-secondary hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-text-secondary";
+  "inline-flex h-7 min-w-0 items-center gap-[5px] rounded-[14px] px-1 @[540px]:px-2 text-[12.5px] text-text-secondary hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-text-secondary";
 const MENU_ITEM = "flex items-center gap-2 text-[12.5px]";
 
 /**
@@ -176,8 +179,17 @@ export default function ChatComposer({
   );
 
   // Solo i livelli del modello scelto; il predefinito del modello si vede anche se non e' stato scelto.
-  const efforts = effortChoices(controls, value.model);
-  const shownEffort = supportedEffort(efforts, value.effort) ?? efforts.defaultLevel;
+  const role = useChatRole(tabId);
+  const modelId = value.model ?? (role?.model.kind === "id" ? role.model.value : null);
+  const modelName =
+    !modelId && role?.model.kind === "tier"
+      ? role.model.value === "strong"
+        ? "Forte"
+        : "Standard"
+      : modelLabel(controls?.models ?? [], modelId);
+  const efforts = effortChoices(controls, modelId);
+  const shownEffort =
+    supportedEffort(efforts, value.effort ?? (!value.model ? role?.effort : null)) ?? efforts.defaultLevel;
   const effortCtl = controlState(
     prelaunch && efforts.levels.length ? { live: true, reason: null } : controls?.effort,
     "Ragionamento",
@@ -188,7 +200,7 @@ export default function ChatComposer({
   const chooseModel = async (model: string) => {
     if (!prelaunch && !(await setChatModel(tabId, model))) return;
     // Il livello scelto resta solo se il nuovo modello lo supporta.
-    const kept = supportedEffort(effortChoices(controls, model), value.effort);
+    const kept = supportedEffort(effortChoices(controls, model), value.effort ?? (!value.model ? role?.effort : null));
     update((d) => ({ ...d, model, effort: kept }));
   };
   const chooseEffort = async (effort: string) => {
@@ -274,10 +286,11 @@ export default function ChatComposer({
               type="button"
               className={cn(PILL, modeInfo?.full && "text-status-attention disabled:hover:text-status-attention")}
               disabled={modeCtl.disabled}
-              title={modeCtl.title}
+              aria-label={modeInfo?.label ?? "Modalità"}
+              title={[modeInfo?.label, modeCtl.title].filter(Boolean).join(" · ")}
             >
               <ShieldCheck className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-              <span className="truncate">{modeInfo?.label ?? "Modalità"}</span>
+              <span className="hidden truncate @[660px]:inline">{modeInfo?.label ?? "Modalità"}</span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="w-72">
@@ -301,13 +314,23 @@ export default function ChatComposer({
         </DropdownMenu>
 
         <span className="flex-1" />
-        <ChatUsageIndicator tabId={tabId} usage={usage} />
+        {!prelaunch && <ChatUsageIndicator tabId={tabId} usage={usage} />}
+        {prelaunch && (
+          <ChatRoleMenu tabId={tabId} disabled={sending} className={PILL} onChange={() => update(resetRoleOverrides)} />
+        )}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className={PILL} disabled={modelCtl.disabled} title={modelCtl.title}>
-              <span className="truncate">{modelLabel(controls?.models ?? [], value.model)}</span>
-              <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
+            <button
+              type="button"
+              className={PILL}
+              disabled={modelCtl.disabled}
+              aria-label={"Modello: " + modelName}
+              title={modelName + " · " + modelCtl.title}
+            >
+              <Cpu className="size-4 shrink-0 @[410px]:hidden" />
+              <span className="hidden truncate @[410px]:inline">{modelName}</span>
+              <ChevronDown className="hidden @[540px]:block h-3.5 w-3.5 flex-none" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" className="max-h-[60vh] w-72 overflow-y-auto">
@@ -323,7 +346,7 @@ export default function ChatComposer({
                 onSelect={() => void chooseModel(m.id)}
               >
                 {m.label}
-                {value.model === m.id && <Check className="ml-auto h-3.5 w-3.5" aria-label="attuale" />}
+                {modelId === m.id && <Check className="ml-auto h-3.5 w-3.5" aria-label="attuale" />}
               </DropdownMenuItem>
             ))}
             {controls && controls.models.length === 0 && (
@@ -341,11 +364,11 @@ export default function ChatComposer({
                 className={cn(PILL, "shrink-0")}
                 disabled={effortCtl.disabled}
                 aria-label={`Ragionamento: ${selectedEffortLabel}`}
-                title={effortCtl.title}
+                title={selectedEffortLabel + " · " + effortCtl.title}
               >
                 <Brain className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-                {selectedEffortLabel}
-                <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
+                <span className="hidden @[540px]:inline">{selectedEffortLabel}</span>
+                <ChevronDown className="hidden @[540px]:block h-3.5 w-3.5 flex-none" aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end" className="max-h-[60vh] w-56 overflow-y-auto">

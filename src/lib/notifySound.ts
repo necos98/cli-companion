@@ -1,5 +1,4 @@
-// Segnali acustici degli agenti (Web Audio, zero dipendenze): ding di fine
-// lavoro e richiamo quando serve una risposta. Ciascuno dei due può essere un
+// Segnali acustici dell'app (Web Audio, zero dipendenze). Ciascuno può essere un
 // suono personalizzato dell'utente (buffer già decodificato, registrato con
 // `setCustomSound` da `app/actions/notifySounds.ts`); senza, suona la sequenza
 // sintetizzata.
@@ -28,6 +27,18 @@ export const ATTENTION_SEQUENCE: DingNote[] = [
   { freq: 1319, at: 0.14, dur: 0.16 },
 ];
 
+export const COMPLETION_SEQUENCE: DingNote[] = [
+  { freq: 523, at: 0, dur: 0.2 },
+  { freq: 659, at: 0.12, dur: 0.24 },
+  { freq: 784, at: 0.24, dur: 0.36 },
+];
+
+const SEQUENCES: Record<NotifySoundKind, DingNote[]> = {
+  ding: DING_SEQUENCE,
+  attention: ATTENTION_SEQUENCE,
+  completion: COMPLETION_SEQUENCE,
+};
+
 /** Volume dei suoni personalizzati (le sequenze arrivano a 0,25 di picco). */
 const CUSTOM_GAIN = 0.8;
 
@@ -41,7 +52,7 @@ export function pickSound<B>(
 ): SoundChoice<B> {
   const buffer = custom[kind];
   if (buffer !== undefined && buffer !== null) return { kind: "custom", buffer };
-  return { kind: "sequence", sequence: kind === "attention" ? ATTENTION_SEQUENCE : DING_SEQUENCE };
+  return { kind: "sequence", sequence: SEQUENCES[kind] };
 }
 
 const customSounds: Partial<Record<NotifySoundKind, AudioBuffer | null>> = {};

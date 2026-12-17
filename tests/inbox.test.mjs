@@ -163,7 +163,7 @@ describe("inboxItems: fonti", () => {
     assert.deepEqual(
       items.map((i) => [i.kind, i.title, i.subtitle, i.actionLabel]),
       [
-        ["task-proposal", "Nuovo", "Da Task Intake", "Rivedi"],
+        ["task-proposal", "Nuovo", "Dalla sessione", "Rivedi"],
         ["task-proposal", "2 task da aggiungere alla coda", "Dal revisore di Origine", "Rivedi"],
         ["settings-proposal", "Modifica delle impostazioni del workspace", "Serve un worktree per task", "Rivedi"],
         ["project-proposal", "Nuova milestone", "2 operazioni proposte", "Rivedi"],

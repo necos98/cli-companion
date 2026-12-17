@@ -112,6 +112,7 @@ pub(super) mod tests {
             milestone: None,
             state,
             completions: Vec::new(),
+            unsuccessful_tasks: Vec::new(),
         }
     }
 

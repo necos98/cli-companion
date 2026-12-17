@@ -155,7 +155,7 @@ function failedItem(workspaceId: string, task: Task, tasks: readonly Task[]): In
   };
 }
 
-function taskProposalItem(workspaceId: string, proposal: Proposal, tasks: readonly Task[]): InboxItem {
+export function taskProposalItem(workspaceId: string, proposal: Proposal, tasks: readonly Task[]): InboxItem {
   const heading = proposalHeading(proposal, tasks as Task[]);
   const specs = proposal.tasks;
   const title = specs.length === 1 ? specs[0].title : `${plural(specs.length, "task", "task")} da aggiungere alla coda`;
@@ -165,7 +165,7 @@ function taskProposalItem(workspaceId: string, proposal: Proposal, tasks: readon
     workspaceId,
     label: "Proposta di task",
     title,
-    subtitle: heading.origin ? `Dal revisore di ${heading.origin}` : "Da Task Intake",
+    subtitle: heading.origin ? `Dal revisore di ${heading.origin}` : "Dalla sessione",
     at: proposal.created_at,
     action: "review",
     actionLabel: "Rivedi",
@@ -176,7 +176,7 @@ function taskProposalItem(workspaceId: string, proposal: Proposal, tasks: readon
   };
 }
 
-function settingsProposalItem(workspaceId: string, proposal: SettingsProposalView): InboxItem {
+export function settingsProposalItem(workspaceId: string, proposal: SettingsProposalView): InboxItem {
   return {
     id: `settings-proposal:${workspaceId}:${proposal.id}`,
     kind: "settings-proposal",
@@ -194,7 +194,7 @@ function settingsProposalItem(workspaceId: string, proposal: SettingsProposalVie
   };
 }
 
-function projectProposalItem(workspaceId: string, proposal: ProjectProposal): InboxItem {
+export function projectProposalItem(workspaceId: string, proposal: ProjectProposal): InboxItem {
   const ops = proposal.operations.length;
   return {
     id: `project-proposal:${workspaceId}:${proposal.id}`,

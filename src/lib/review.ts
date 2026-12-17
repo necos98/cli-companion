@@ -68,12 +68,12 @@ export function reviewDependencyError(kind: TaskKind | undefined, dependsOn: str
   return kind === "review" && dependsOn.length === 0 ? REVIEW_NEEDS_DEPENDENCY : undefined;
 }
 
-/** Intestazione di una proposta: dal reviewer (con il task di origine) o da Task Intake. */
+/** Intestazione di una proposta: dal reviewer (con il task di origine) o da una sessione. */
 export function proposalHeading(
   proposal: Pick<Proposal, "source_task">,
   tasks: Pick<Task, "id" | "title">[],
 ): { title: string; origin: string | null } {
   const source = proposal.source_task;
-  if (!source) return { title: "Proposta da Task Intake", origin: null };
+  if (!source) return { title: "Proposta di task", origin: null };
   return { title: "Proposta dal reviewer", origin: tasks.find((t) => t.id === source)?.title ?? source };
 }

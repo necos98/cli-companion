@@ -5,6 +5,7 @@
 //! facoltativo: un obiettivo puo' non avere milestone, un progetto nessuna roadmap.
 
 use super::ops::ProjectOp;
+use crate::proposal_history::ProposalHistory;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -22,6 +23,7 @@ pub struct Project {
     pub decisions: Vec<ProjectDecision>,
     /// Proposte di modifica in attesa dell'utente, dalla piu' vecchia.
     pub proposals: Vec<ProjectProposal>,
+    pub proposal_history: Vec<ProposalHistory>,
     /// Eventi in ordine di arrivo, solo in aggiunta; si tengono gli ultimi `HISTORY_MAX`.
     pub history: Vec<ProjectEvent>,
     /// Istante (ms) dell'ultima modifica; 0 = mai modificato.
@@ -92,6 +94,9 @@ pub struct ProjectGoal {
     /// che il task esce dalla board, quindi il progresso non li perde.
     #[serde(default)]
     pub completions: Vec<GoalCompletion>,
+    /// Esiti negativi da ricordare anche dopo l'archiviazione dalla board.
+    #[serde(default)]
+    pub unsuccessful_tasks: Vec<String>,
 }
 
 /// Un task collegato all'obiettivo e concluso `done`, registrato dall'app alla
@@ -185,6 +190,9 @@ pub struct ProjectDecision {
 pub struct ProjectProposal {
     pub id: String,
     pub author: ProjectAuthor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_tab: Option<String>,
     pub reason: String,
     pub operations: Vec<ProjectOp>,
     pub created_at: i64,

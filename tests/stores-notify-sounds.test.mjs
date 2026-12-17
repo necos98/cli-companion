@@ -18,11 +18,17 @@ import {
 } from "../src/stores/notifySounds.ts";
 
 const DRAFT = { wav: new Uint8Array([1, 2, 3]), durationMs: 1200 };
-const CUSTOM_DING = { ding: { duration_ms: 1200 }, attention: null };
+const DEFAULT_SOUNDS = {
+  ding: null,
+  attention: null,
+  completion: null,
+  completion_notifications: { group: true, goal: false, milestone: true, sound: true },
+};
+const CUSTOM_DING = { ...DEFAULT_SOUNDS, ding: { duration_ms: 1200 } };
 
 describe("suoni di notifica: stato della pagina", () => {
   it("parte dai suoni predefiniti, non ancora letti", () => {
-    assert.deepEqual(INITIAL_NOTIFY_SOUNDS.sounds, { ding: null, attention: null });
+    assert.deepEqual(INITIAL_NOTIFY_SOUNDS.sounds, DEFAULT_SOUNDS);
     assert.equal(INITIAL_NOTIFY_SOUNDS.loaded, false);
     assert.equal(isRecording(INITIAL_NOTIFY_SOUNDS), false);
   });
@@ -62,8 +68,8 @@ describe("suoni di notifica: stato della pagina", () => {
 
   it("ripristinare il predefinito aggiorna i suoni e lascia la registrazione da confermare", () => {
     const state = slotBusy(soundsLoaded(draftReady(INITIAL_NOTIFY_SOUNDS, "ding", DRAFT), CUSTOM_DING), "ding");
-    const restored = slotRestored(state, "ding", { ding: null, attention: null });
-    assert.deepEqual(restored.sounds, { ding: null, attention: null });
+    const restored = slotRestored(state, "ding", DEFAULT_SOUNDS);
+    assert.deepEqual(restored.sounds, DEFAULT_SOUNDS);
     assert.equal(restored.slots.ding.draft, DRAFT);
     assert.equal(restored.slots.ding.busy, false);
   });

@@ -573,7 +573,7 @@ function TerminalView({
     >
       <div
         className={cn(
-          "terminal-pane relative flex h-full w-full flex-col overflow-hidden rounded-lg border bg-base",
+          "terminal-pane @container relative flex h-full w-full flex-col overflow-hidden rounded-lg border bg-base",
           focused ? "border-primary" : "border-border",
           dropTarget && "border-dashed border-primary",
         )}
@@ -586,6 +586,7 @@ function TerminalView({
         }}
       >
         <PaneHeader
+          tabId={tabId}
           label={label}
           prefix={labelPrefix}
           focused={focused}

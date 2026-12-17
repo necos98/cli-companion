@@ -70,10 +70,12 @@ impl ProjectState {
         if *forgotten {
             return Err(E::from(format!("progetto {ws_id}: workspace rimosso")));
         }
-        let mut next = lock(&entry.project).clone();
+        let current = lock(&entry.project).clone();
+        let mut next = current.clone();
         let value = f(&mut next)?;
-        let changed = next != *lock(&entry.project);
+        let changed = next != current;
         if changed {
+            next.updated_at = next.updated_at.max(current.updated_at.saturating_add(1));
             entry.file.save(dir, &next)?;
             *lock(&entry.project) = next.clone();
         }

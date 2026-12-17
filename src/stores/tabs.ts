@@ -14,6 +14,7 @@ export interface TabEntry {
   launchId?: string;
   /** Agente dell'avvio integrato da cui è nato il tab (assente = shell o avvio personalizzato). */
   agentId?: string;
+  originalAgentId?: string;
   /** Comando dell'avvio ("" = nessuno): è quello che si salva nella sessione. */
   command: string;
   /**
@@ -101,7 +102,15 @@ export function createTabsStore(random?: () => number) {
       patch: Partial<
         Pick<
           TabEntry,
-          "command" | "startCommand" | "pendingLaunch" | "starting" | "awaitingFirstMessage" | "launchSettings"
+          | "agentId"
+          | "originalAgentId"
+          | "launchId"
+          | "command"
+          | "startCommand"
+          | "pendingLaunch"
+          | "starting"
+          | "awaitingFirstMessage"
+          | "launchSettings"
         >
       >,
     ) => store.update((s) => (findTab(s, key) ? s.map((t) => (t.key === key ? { ...t, ...patch } : t)) : s)),

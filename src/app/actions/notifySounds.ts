@@ -7,6 +7,7 @@
 // quella unica delle Impostazioni.
 
 import { api } from "../../lib/tauri";
+import type { CompletionNotifications } from "../../bindings/CompletionNotifications";
 import type { NotifySoundKind, NotifySounds } from "../../lib/tauri";
 import { errorMessage, ignoreError, report } from "../../lib/errors";
 import { playBuffer, playNotifySound, setCustomSound } from "../../lib/notifySound";
@@ -55,7 +56,7 @@ function draftOf(samples: Float32Array): SoundDraft {
 
 /** Il suono salvato di `kind` nel lettore: decodificato se personalizzato, altrimenti il predefinito. */
 async function installSaved(kind: NotifySoundKind, sounds: NotifySounds): Promise<void> {
-  if (sounds[kind] === null) {
+  if (!sounds[kind]) {
     setCustomSound(kind, null);
     return;
   }
@@ -68,6 +69,18 @@ async function installSaved(kind: NotifySoundKind, sounds: NotifySounds): Promis
   }
 }
 
+export function setCompletionNotification(kind: keyof CompletionNotifications, enabled: boolean): Promise<boolean> {
+  return trackSave(
+    "salvataggio delle notifiche di completamento",
+    async () => {
+      const current = notifySoundsStore.getState().sounds.completion_notifications;
+      const settings = await api.setCompletionNotifications({ ...current, [kind]: enabled });
+      notifySoundsStore.completionSettings(settings);
+    },
+    SOUNDS_SAVE_KEY,
+  );
+}
+
 /** All'avvio: quali suoni sono personalizzati, e i loro buffer pronti da suonare. */
 export async function loadNotifySounds(): Promise<void> {
   let sounds: NotifySounds;
@@ -78,8 +91,8 @@ export async function loadNotifySounds(): Promise<void> {
     report("caricamento dei suoni di notifica", e, { notify: true });
     return;
   }
-  notifySoundsStore.loaded(sounds);
   await Promise.all(NOTIFY_SOUND_KINDS.map((kind) => installSaved(kind, sounds)));
+  notifySoundsStore.loaded(sounds);
 }
 
 /**

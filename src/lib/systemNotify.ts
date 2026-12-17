@@ -4,6 +4,7 @@
 import { api } from "./tauri";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import type { CompletionTarget } from "./completionNotifications";
 
 /** `true` se la finestra dell'app ha il focus (altrimenti: notifica di sistema). */
 async function appHasFocus(): Promise<boolean> {
@@ -15,10 +16,11 @@ async function appHasFocus(): Promise<boolean> {
 }
 
 /** Notifica del plugin ufficiale (senza click), chiedendo il permesso la prima volta. */
-async function sendWithPlugin(title: string, body: string): Promise<void> {
+async function sendWithPlugin(title: string, body: string): Promise<boolean> {
   let granted = await isPermissionGranted();
   if (!granted) granted = (await requestPermission()) === "granted";
   if (granted) sendNotification({ title, body });
+  return granted;
 }
 
 /**
@@ -51,5 +53,24 @@ export async function notifyIfUnfocused(tabId: string, title: string, body: stri
     await sendWithPlugin(title, body);
   } catch {
     // Notifiche non disponibili: il suono resta come segnale.
+  }
+}
+
+/** Mostra il toast di sistema a finestra in secondo piano. */
+export async function notifyCompletionIfUnfocused(
+  target: CompletionTarget,
+  title: string,
+  body: string,
+): Promise<boolean> {
+  try {
+    if (await appHasFocus()) return false;
+    try {
+      await api.showCompletionNotification(target, title, body);
+      return true;
+    } catch {
+      return await sendWithPlugin(title, body);
+    }
+  } catch {
+    return false;
   }
 }

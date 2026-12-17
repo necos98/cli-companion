@@ -130,7 +130,15 @@ function FailedBody({ item }: { item: InboxItem }) {
 }
 
 /** Proposta di task: si decide qui, tutta o in parte, con la card di sempre. */
-function TaskProposalBody({ item, workspace }: { item: InboxItem; workspace: Workspace }) {
+function TaskProposalBody({
+  item,
+  workspace,
+  showFullSpecs,
+}: {
+  item: InboxItem;
+  workspace: Workspace;
+  showFullSpecs?: boolean;
+}) {
   const board = useStore(boardsStore, (s) => s.boards[item.workspaceId]);
   const agents = useTaskAgents(workspace);
   if (item.source.kind !== "task-proposal" || !board) return null;
@@ -141,13 +149,22 @@ function TaskProposalBody({ item, workspace }: { item: InboxItem; workspace: Wor
       board={board}
       agents={agents}
       onBoard={storeBoard}
-      onOpenAll={() => openManager(item.workspaceId)}
+      onOpenAll={showFullSpecs ? undefined : () => openManager(item.workspaceId)}
+      showFullSpecs={showFullSpecs}
     />
   );
 }
 
 /** Corpo di una voce aperta: cosa serve per decidere o andare dove si decide. */
-export default function InboxCardBody({ item, workspace }: { item: InboxItem; workspace: Workspace }) {
+export default function InboxCardBody({
+  item,
+  workspace,
+  showFullSpecs,
+}: {
+  item: InboxItem;
+  workspace: Workspace;
+  showFullSpecs?: boolean;
+}) {
   switch (item.kind) {
     case "question":
     case "permission":
@@ -165,7 +182,7 @@ export default function InboxCardBody({ item, workspace }: { item: InboxItem; wo
     case "failed":
       return <FailedBody item={item} />;
     case "task-proposal":
-      return <TaskProposalBody item={item} workspace={workspace} />;
+      return <TaskProposalBody item={item} workspace={workspace} showFullSpecs={showFullSpecs} />;
     case "settings-proposal":
       return item.source.kind === "settings-proposal" ? (
         <SettingsProposalCard

@@ -31,18 +31,19 @@ long-running team around your repositories:
 
 - **Workspaces** — local folders or WSL2 distros, each with its own terminals, worker rules,
   delivery mode, repositories, and task queue.
-- **Terminals** — every workspace gets a tab; its terminals live in an auto grid (drag to reorder,
+- **Terminals** — every workspace gets a tab; its terminals live in a resizable grid (drag to reorder,
   maximize with the button, a double-click, or <kbd>Ctrl+Shift+M</kbd>). On exit the app saves tabs,
   groups, layout, and scrollback, and restores them on the next launch (including Claude Code
-  session resume).
-- **Chat** — write your first prompt, attach files and choose the model and reasoning level before
+  session resume). Drag a divider or focus it and use the arrow keys to resize. Column widths are independent per row. Double-click a divider or press Home to reset the grid. Proportions are saved per workspace and pane count.
+- **Chat** — write your first prompt, attach files and choose the role, model and reasoning level before
   launching an agent. Click the context ring for token usage and available capacity where supported.
+  Review proposals in the originating chat, accept or discard them, and track accepted tasks. Open the details to select a subset or accept on standby.
   Manual Codex sessions start with full access, without sandboxing or command approvals. Automated
   workers use the workspace permission policy.
 - **Workspace preferences** — choose worker permissions and delivery defaults for new workspaces.
   The sidebar and workspace header show project icons found locally.
 - **Notifications** — choose a file or record up to eight seconds for each notification sound under
-  Settings → App → General → Sounds.
+  Settings → App → General → Sounds. Configure completion alerts for accepted task groups, goals and milestones separately. These alerts leave roadmap states unchanged.
 - **Tasks Manager** — choose per-project queues or a single global queue, with a deterministic scheduler and
   self-delivering workers, with a proposal flow, dependency graph, review and planning task kinds,
   optional E2E gating, and delivery via commit, push, local merge, or PR.

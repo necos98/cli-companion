@@ -56,6 +56,7 @@ import type { IpcStatus } from "../bindings/IpcStatus.ts";
 import type { LaunchSettings } from "../bindings/LaunchSettings.ts";
 import type { NotifySoundKind } from "../bindings/NotifySoundKind.ts";
 import type { NotifySounds } from "../bindings/NotifySounds.ts";
+import type { CompletionNotifications } from "../bindings/CompletionNotifications.ts";
 import type { OutdatedPlugin } from "../bindings/OutdatedPlugin.ts";
 import type { PermissionMode } from "../bindings/PermissionMode.ts";
 import type { PluginUpdateResult } from "../bindings/PluginUpdateResult.ts";
@@ -75,6 +76,7 @@ import type { WorkspaceDefaults } from "../bindings/WorkspaceDefaults.ts";
 import type { WorkspaceFavicon } from "../bindings/WorkspaceFavicon.ts";
 import type { BoardView, E2eRun, NewTaskSpec, TaskAction, TaskNotifyEvent, TaskPatch } from "./board.ts";
 import type { ChosenLocation } from "./workspaceLocation.ts";
+import type { CompletionTarget } from "./completionNotifications.ts";
 
 // I tipi dei dati scambiati con il backend sono generati dal Rust (src/bindings):
 // qui prendono i nomi usati dall'interfaccia.
@@ -366,11 +368,16 @@ export const api = {
   /** Toast cliccabile (solo Windows): al click focus + `notification-activated`. */
   showAgentNotification: (tabId: string, title: string, body: string) =>
     invoke<void>("show_agent_notification", { tabId, title, body }),
+  showCompletionNotification: (target: CompletionTarget, title: string, body: string) =>
+    invoke<void>("show_completion_notification", { target, title, body }),
 
   setShowUsage: (enabled: boolean) => invoke<LaunchSettings>("set_show_usage", { enabled }),
 
   /** Suoni di notifica personalizzati utilizzabili (file presente e valido). */
   notifySoundsGet: () => invoke<NotifySounds>("notify_sounds_get"),
+  setCompletionNotifications: (settings: CompletionNotifications) =>
+    invoke<CompletionNotifications>("completion_notifications_set", { settings }),
+  claimCompletionNotices: (keys: string[]) => invoke<string[]>("claim_completion_notices", { keys }),
 
   /** Salva un suono personalizzato: WAV PCM di al massimo 8 secondi (il backend lo ricontrolla). */
   notifySoundSet: (kind: NotifySoundKind, wav: Uint8Array) =>
@@ -571,6 +578,7 @@ export const api = {
 /** Eventi emessi dal backend con il tipo del loro payload (usati da `useTauriEvent`). */
 export interface TauriEvents {
   "notification-activated": AutomationClose;
+  "completion-notification-activated": CompletionTarget;
   "automation-spawn": AutomationSpawn;
   "automation-close": AutomationClose;
   "automation-update": AutomationTabInfo;

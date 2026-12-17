@@ -20,7 +20,7 @@ import ProposalSpecMeta from "./ProposalSpecMeta";
 import ProposalTaskRow from "./ProposalTaskRow";
 
 /**
- * Props della card "Proposta da Task Intake" / "Proposta dal reviewer" (pannello Task e Tasks Manager):
+ * Props della card per le proposte di task da una sessione o dal reviewer:
  * titoli, estratto della specifica, dipendenze, agente, modello e Scarta / Accetta / Accetta in stand-by
  * (i task entrano ma non partono finche' l'utente non li rilascia). Con piu' task
  * ognuno ha la sua checkbox: si accetta solo la parte scelta (le dipendenze interne seguono la selezione).
@@ -37,18 +37,27 @@ export interface ProposalCardProps {
   onBoard: (board: BoardView) => void;
   /** Apre il Tasks Manager, dove le specifiche si leggono per intero (assente: nel Manager stesso). */
   onOpenAll?: () => void;
+  showFullSpecs?: boolean;
 }
 
 /** Scarta, accetta, o accetta in stand-by. */
 type Decision = "discard" | "accept" | "standby";
 
-export default function ProposalCard({ workspaceId, proposal, board, agents, onBoard, onOpenAll }: ProposalCardProps) {
+export default function ProposalCard({
+  workspaceId,
+  proposal,
+  board,
+  agents,
+  onBoard,
+  onOpenAll,
+  showFullSpecs,
+}: ProposalCardProps) {
   const [pending, setPending] = useState<Decision | null>(null);
   const [error, setError] = useState<string | null>(null);
   const specs = proposal.tasks;
   const heading = useMemo(() => proposalHeading(proposal, board.tasks), [proposal, board.tasks]);
   const single = specs.length === 1 ? specs[0] : null;
-  const excerpt = useMemo(() => (single ? specExcerpt(single.task) : ""), [single]);
+  const excerpt = single ? (showFullSpecs ? single.task : specExcerpt(single.task)) : "";
   const [selected, setSelected] = useState(() => allTaskIds(specs));
   // L'Intake puo' modificare la proposta aperta (stesso id, task sostituiti): la selezione la segue.
   const [selectionSpecs, setSelectionSpecs] = useState(specs);
@@ -93,7 +102,13 @@ export default function ProposalCard({ workspaceId, proposal, board, agents, onB
             {isReview(single) && <ReviewBadge className="ml-2 align-middle text-[10px]" />}
             <SpecE2eBadge spec={single} className="ml-2 align-middle text-[10px]" />
           </div>
-          {excerpt && <p className="line-clamp-3 break-words text-xs leading-normal text-text-secondary">{excerpt}</p>}
+          {excerpt && (
+            <p
+              className={`${showFullSpecs ? "whitespace-pre-wrap" : "line-clamp-3"} break-words text-xs leading-normal text-text-secondary`}
+            >
+              {excerpt}
+            </p>
+          )}
           <ProposalSpecMeta spec={single} board={board} agents={agents} siblings={specs} />
         </>
       ) : (
@@ -111,6 +126,7 @@ export default function ProposalCard({ workspaceId, proposal, board, agents, onB
                 disabled={pending !== null}
                 onToggle={(checked) => setSelected((prev) => toggleProposalTask(specs, prev, spec.id, checked))}
                 onOpenAll={onOpenAll}
+                showFullSpec={showFullSpecs}
               />
             ))}
           </ul>

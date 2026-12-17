@@ -8,6 +8,7 @@ use super::{
     permits, Board, Op, Proposal, SettingsProposalView, Task, TaskAction, TaskKind, TaskPhase, TaskQuestion,
     TaskStatus, MAX_PARALLEL_LIMIT, MIN_PARALLEL_LIMIT,
 };
+use crate::proposal_history::ProposalHistory;
 use crate::validate::clip_with_ellipsis;
 use crate::workspaces::{Delivery, Workspace};
 use serde::Serialize;
@@ -94,6 +95,7 @@ pub struct BoardView {
     pub tasks: Vec<TaskView>,
     pub proposals: Vec<Proposal>,
     pub settings_proposals: Vec<SettingsProposalView>,
+    pub proposal_history: Vec<ProposalHistory>,
     /// Il workspace usa le fasce orarie e adesso e' fuori fascia.
     pub schedule_blocked: bool,
     /// Consegna del workspace (comodita' per la UI).
@@ -258,6 +260,7 @@ impl Board {
             tasks: self.tasks.iter().map(|t| self.view_of(t, &waiters, &blockers, gate)).collect(),
             proposals: self.proposals.clone(),
             settings_proposals: self.settings_proposals.iter().map(|p| p.view(ws)).collect(),
+            proposal_history: self.proposal_history.clone(),
             schedule_blocked,
             delivery: ws.map(|w| w.delivery).unwrap_or_default(),
         }

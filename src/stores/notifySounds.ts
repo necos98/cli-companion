@@ -1,5 +1,5 @@
 // Suoni di notifica personalizzati (App › Generale › Suoni): quali sono salvati
-// e, per ciascuno dei due, la registrazione in corso, la registrazione da
+// e, per ciascuno, la registrazione in corso, la registrazione da
 // ascoltare prima di confermarla, l'operazione in corso e l'errore di
 // preparazione (file illeggibile o troppo lungo, microfono). L'esito dei
 // salvataggi va nella conferma unica delle Impostazioni (`trackSave`).
@@ -8,9 +8,9 @@
 import { createStore } from "../lib/store.ts";
 import type { NotifySoundKind } from "../bindings/NotifySoundKind.ts";
 import type { NotifySounds } from "../bindings/NotifySounds.ts";
+import type { CompletionNotifications } from "../bindings/CompletionNotifications.ts";
 
-/** I due suoni, nell'ordine in cui li mostra la pagina. */
-export const NOTIFY_SOUND_KINDS: readonly NotifySoundKind[] = ["ding", "attention"];
+export const NOTIFY_SOUND_KINDS: readonly NotifySoundKind[] = ["ding", "attention", "completion"];
 
 /** Una registrazione pronta da confermare: WAV già codificato. */
 export interface SoundDraft {
@@ -39,10 +39,15 @@ export interface NotifySoundsState {
 const EMPTY_SLOT: SoundSlot = { draft: null, error: null, busy: false, recordingSince: null };
 
 export const INITIAL_NOTIFY_SOUNDS: NotifySoundsState = {
-  sounds: { ding: null, attention: null },
+  sounds: {
+    ding: null,
+    attention: null,
+    completion: null,
+    completion_notifications: { group: true, goal: false, milestone: true, sound: true },
+  },
   loaded: false,
   loadError: null,
-  slots: { ding: EMPTY_SLOT, attention: EMPTY_SLOT },
+  slots: { ding: EMPTY_SLOT, attention: EMPTY_SLOT, completion: EMPTY_SLOT },
 };
 
 function patchSlot(state: NotifySoundsState, kind: NotifySoundKind, patch: Partial<SoundSlot>): NotifySoundsState {
@@ -106,7 +111,7 @@ export function recordingStopped(state: NotifySoundsState, kind: NotifySoundKind
   return patchSlot(state, kind, { recordingSince: null });
 }
 
-/** C'è una registrazione in corso (in uno qualunque dei due suoni). */
+/** C'è una registrazione in corso. */
 export function isRecording(state: NotifySoundsState): boolean {
   return NOTIFY_SOUND_KINDS.some((kind) => state.slots[kind].recordingSince !== null);
 }
@@ -117,6 +122,8 @@ export function createNotifySoundsStore() {
     ...store,
     loaded: (sounds: NotifySounds) => store.update((s) => soundsLoaded(s, sounds)),
     loadFailed: (error: string) => store.update((s) => soundsLoadFailed(s, error)),
+    completionSettings: (settings: CompletionNotifications) =>
+      store.update((s) => ({ ...s, sounds: { ...s.sounds, completion_notifications: settings } })),
     busy: (kind: NotifySoundKind) => store.update((s) => slotBusy(s, kind)),
     failed: (kind: NotifySoundKind, error: string) => store.update((s) => slotFailed(s, kind, error)),
     settled: (kind: NotifySoundKind) => store.update((s) => slotSettled(s, kind)),

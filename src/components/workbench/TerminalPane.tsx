@@ -190,6 +190,11 @@ function TerminalPane({ tabId }: Props) {
         active={pane?.visible ?? false}
         focused={(pane?.focused ?? false) && !overlayShown}
         label={label}
+        labelPrefix={
+          !tab.pendingLaunch && !isIntakeLaunch(tab.launchId, bots)
+            ? bots.find((b) => "bot:" + b.id === tab.launchId)?.name
+            : undefined
+        }
         status={status}
         cwd={tab.cwd}
         intake={isIntakeLaunch(tab.launchId, bots)}

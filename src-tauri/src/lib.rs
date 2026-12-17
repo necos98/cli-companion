@@ -19,6 +19,7 @@ mod net;
 mod notify_sounds;
 mod platform;
 mod project;
+mod proposal_history;
 mod pty;
 pub mod schedule;
 mod secrets;
@@ -69,6 +70,7 @@ pub fn run() {
         .manage(workspaces::new_defaults_store())
         .manage(launch_settings::new_store())
         .manage(notify_sounds::new_store())
+        .manage(notify_sounds::completions::new_store())
         .manage(bots::new_store())
         .manage(favicon::FaviconState::default())
         .manage(project::ProjectState::default())
@@ -86,6 +88,7 @@ pub fn run() {
             startup::timed("workspace defaults loaded", || workspaces::load_defaults_from_disk(app));
             startup::timed("launch settings loaded", || launch_settings::load_from_disk(app));
             startup::timed("notify sounds loaded", || notify_sounds::load_from_disk(app));
+            startup::timed("completion notices loaded", || notify_sounds::completions::load_from_disk(app));
             startup::timed("bots loaded", || bots::load_from_disk(app));
             startup::timed("default launches reconciled", || launch_migration::reconcile_at_startup(app));
             attachments::app::purge_staging_in_background(app.handle());
@@ -129,6 +132,8 @@ pub fn run() {
             launch_settings::set_global_default_launch,
             launch_settings::set_show_usage,
             notify_sounds::commands::notify_sounds_get,
+            notify_sounds::commands::completion_notifications_set,
+            notify_sounds::completions::claim_completion_notices,
             notify_sounds::commands::notify_sound_set,
             notify_sounds::commands::notify_sound_reset,
             notify_sounds::commands::notify_sound_read,
@@ -219,6 +224,7 @@ pub fn run() {
             automation::auto::schedule_set,
             automation::auto::frontend_ready,
             toast::show_agent_notification,
+            toast::show_completion_notification,
             agents::agent_env_status,
             agents::agent_profiles,
             agents::agent_usage_limits,

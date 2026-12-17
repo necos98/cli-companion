@@ -3,6 +3,8 @@
 //! i valori attuali si calcola al momento della vista.
 
 use super::{Board, MAX_PENDING_PROPOSALS};
+use crate::proposal_history::{ProposalDecision, ProposalHistory, ProposalKind};
+use crate::validate::clip_chars;
 use crate::workspaces::{SettingsPatch, Workspace};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -83,9 +85,24 @@ impl Board {
     }
 
     /// Toglie la proposta (approvata o scartata) e la ritorna.
-    pub fn remove_settings_proposal(&mut self, id: &str, now: i64) -> Result<SettingsProposal, String> {
+    pub fn remove_settings_proposal(&mut self, id: &str, accept: bool, now: i64) -> Result<SettingsProposal, String> {
         let pos = self.settings_position(id)?;
+        let proposal = self.settings_proposals.remove(pos);
+        self.proposal_history.push(ProposalHistory {
+            id: proposal.id.clone(),
+            kind: ProposalKind::Settings,
+            source_tab: proposal.source_tab.clone(),
+            title: clip_chars(&proposal.reason, 140),
+            created_at: proposal.created_at,
+            decided_at: now,
+            decision: ProposalDecision::from(accept),
+            task_ids: Vec::new(),
+            archived_task_ids: Vec::new(),
+            archived_unsuccessful_task_ids: Vec::new(),
+            proposed_task_count: 0,
+            standby: false,
+        });
         self.updated_at = now;
-        Ok(self.settings_proposals.remove(pos))
+        Ok(proposal)
     }
 }

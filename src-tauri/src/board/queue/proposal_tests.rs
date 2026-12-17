@@ -92,3 +92,21 @@ fn discard_removes_only_that_proposal_and_frees_its_ids() {
     assert!(b.tasks.is_empty());
     b.update_proposal("p2", specs(&["a", "b"]), ctx, 10).unwrap();
 }
+#[test]
+fn history_tracks_only_selected_tasks_and_original_conversation() {
+    let list = crate::bots::default_agent_bots();
+    let ctx = SpecContext { workspace_agent: None, bots: &list };
+    let mut b = board_with_proposals(ctx);
+    let how = Acceptance { task_ids: Some(&["b".to_string()]), standby: true };
+    b.accept_selected("p1", how, ctx, 8).unwrap();
+    b.discard_proposal("p2", 9).unwrap();
+    let [accepted, discarded] = b.proposal_history.as_slice() else { panic!("expected two decisions") };
+    assert_eq!(accepted.task_ids, ["b"]);
+    assert_eq!(accepted.proposed_task_count, 2);
+    assert_eq!(accepted.source_tab, "tab-1");
+    assert!(accepted.standby);
+    assert_eq!(accepted.decided_at, b.tasks[0].created_at);
+    assert_eq!(discarded.decision, ProposalDecision::Discarded);
+    assert_eq!(discarded.source_tab, "tab-2");
+    assert!(discarded.task_ids.is_empty());
+}

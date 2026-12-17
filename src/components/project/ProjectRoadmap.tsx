@@ -13,6 +13,7 @@ const HIGHLIGHT_MS = 2500;
 export interface GoalFocus {
   id: string;
   nonce: number;
+  kind?: "goal" | "milestone";
 }
 
 interface Props {
@@ -57,11 +58,17 @@ function GoalRow({ entry, highlighted }: { entry: RoadmapGoal; highlighted: bool
   );
 }
 
-function MilestoneCard({ entry, highlightedGoal }: { entry: RoadmapMilestone; highlightedGoal: string | null }) {
+function MilestoneCard({ entry, highlighted }: { entry: RoadmapMilestone; highlighted: GoalFocus | null }) {
   const { milestone, goals, progress, overdueDays } = entry;
   const frozen = milestone.state === "frozen";
   return (
-    <li className="flex min-w-0 flex-col gap-2 rounded-lg border bg-surface-2/40 p-2.5">
+    <li
+      data-milestone-id={milestone.id}
+      className={cn(
+        "flex min-w-0 flex-col gap-2 rounded-lg border bg-surface-2/40 p-2.5",
+        highlighted?.kind === "milestone" && highlighted.id === milestone.id && "border-primary ring-2 ring-primary",
+      )}
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="min-w-0 break-words text-sm font-semibold">{milestone.title}</h3>
         <span
@@ -93,7 +100,11 @@ function MilestoneCard({ entry, highlightedGoal }: { entry: RoadmapMilestone; hi
       ) : (
         <ul className="flex flex-col gap-1.5">
           {goals.map((g) => (
-            <GoalRow key={g.goal.id} entry={g} highlighted={highlightedGoal === g.goal.id} />
+            <GoalRow
+              key={g.goal.id}
+              entry={g}
+              highlighted={highlighted?.kind !== "milestone" && highlighted?.id === g.goal.id}
+            />
           ))}
         </ul>
       )}
@@ -107,7 +118,7 @@ function MilestoneCard({ entry, highlightedGoal }: { entry: RoadmapMilestone; hi
  */
 export default function ProjectRoadmap({ roadmap, focus, onFocused }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<GoalFocus | null>(null);
 
   // Il timer dell'evidenziazione sopravvive alla fine della richiesta: si ferma solo allo smontaggio.
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -115,14 +126,16 @@ export default function ProjectRoadmap({ roadmap, focus, onFocused }: Props) {
 
   useEffect(() => {
     if (!focus) return;
-    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>("[data-goal-id]") ?? [])].find(
-      (el) => el.dataset.goalId === focus.id,
+    const milestone = focus.kind === "milestone";
+    const selector = milestone ? "[data-milestone-id]" : "[data-goal-id]";
+    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>(selector) ?? [])].find(
+      (el) => (milestone ? el.dataset.milestoneId : el.dataset.goalId) === focus.id,
     );
     onFocused();
     if (!target) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     target.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
-    setHighlighted(focus.id);
+    setHighlighted(focus);
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setHighlighted(null), HIGHLIGHT_MS);
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -139,7 +152,7 @@ export default function ProjectRoadmap({ roadmap, focus, onFocused }: Props) {
         {roadmap.milestones.length > 0 && (
           <ol aria-label="Milestone" className="flex flex-col gap-2.5">
             {roadmap.milestones.map((m) => (
-              <MilestoneCard key={m.milestone.id} entry={m} highlightedGoal={highlighted} />
+              <MilestoneCard key={m.milestone.id} entry={m} highlighted={highlighted} />
             ))}
           </ol>
         )}
@@ -148,7 +161,11 @@ export default function ProjectRoadmap({ roadmap, focus, onFocused }: Props) {
             <h3 className="text-[11px] font-medium text-muted-foreground">Obiettivi senza milestone</h3>
             <ul className="flex flex-col gap-1.5">
               {roadmap.unassigned.map((g) => (
-                <GoalRow key={g.goal.id} entry={g} highlighted={highlighted === g.goal.id} />
+                <GoalRow
+                  key={g.goal.id}
+                  entry={g}
+                  highlighted={highlighted?.kind !== "milestone" && highlighted?.id === g.goal.id}
+                />
               ))}
             </ul>
           </div>

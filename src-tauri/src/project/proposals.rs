@@ -9,7 +9,8 @@ use super::history::Events;
 use super::links::TaskLinks;
 use super::model::{Project, ProjectAuthor, ProjectEntity, ProjectEventKind, ProjectProposal};
 use super::ops::ProjectOp;
-use crate::validate::{ErrorCode, ValidationError};
+use crate::proposal_history::{ProposalDecision, ProposalHistory, ProposalKind};
+use crate::validate::{clip_chars, ErrorCode, ValidationError};
 
 /// Proposte in attesa per progetto.
 pub const PROPOSALS_MAX: usize = 20;
@@ -19,6 +20,7 @@ pub const PROPOSALS_MAX: usize = 20;
 pub struct NewProposal {
     pub id: String,
     pub author: ProjectAuthor,
+    pub source_tab: Option<String>,
     pub reason: String,
     pub operations: Vec<ProjectOp>,
 }
@@ -27,6 +29,7 @@ pub struct NewProposal {
 #[derive(Debug, Clone)]
 pub struct ProposalRequest {
     pub author: ProjectAuthor,
+    pub source_tab: Option<String>,
     pub reason: String,
     pub operations: Vec<ProjectOp>,
     /// Id della proposta in attesa da sostituire.
@@ -38,8 +41,13 @@ pub struct ProposalRequest {
 impl ProposalRequest {
     /// Registra la richiesta in `project` con l'id `id`, generato da chi la registra.
     pub fn submit_to(self, project: &mut Project, id: String, now: i64) -> Result<(), ValidationError> {
-        let ProposalRequest { author, reason, operations, replaces, links } = self;
-        project.submit_proposal(NewProposal { id, author, reason, operations }, replaces.as_deref(), &links, now)
+        let ProposalRequest { author, source_tab, reason, operations, replaces, links } = self;
+        project.submit_proposal(
+            NewProposal { id, author, source_tab, reason, operations },
+            replaces.as_deref(),
+            &links,
+            now,
+        )
     }
 }
 
@@ -63,8 +71,14 @@ impl Project {
         }
         let reason = fields::reason("reason", &new.reason)?;
         apply_ops(self, &new.operations, &new.author, links, now)?;
-        let proposal =
-            ProjectProposal { id: new.id, author: new.author, reason, operations: new.operations, created_at: now };
+        let proposal = ProjectProposal {
+            id: new.id,
+            author: new.author,
+            source_tab: new.source_tab,
+            reason,
+            operations: new.operations,
+            created_at: now,
+        };
         match replaced {
             Some(index) => self.proposals[index] = proposal,
             None => self.proposals.push(proposal),
@@ -83,7 +97,8 @@ impl Project {
         let mut decision = Events::new(&ProjectAuthor::User, now);
         decision.on(ProjectEventKind::ProposalApproved, ProjectEntity::Proposal, id, &proposal.reason);
         let mut project = applied.project;
-        project.proposals.remove(index);
+        let proposal = project.proposals.remove(index);
+        project.record_proposal_decision(proposal, ProposalDecision::Accepted, now);
         let mut events = applied.events;
         events.extend(decision.into_vec());
         project.record(events, now);
@@ -97,8 +112,27 @@ impl Project {
         let proposal = self.proposals.remove(index);
         let mut events = Events::new(&ProjectAuthor::User, now);
         events.on(ProjectEventKind::ProposalDiscarded, ProjectEntity::Proposal, id, &proposal.reason);
+        self.record_proposal_decision(proposal, ProposalDecision::Discarded, now);
         self.record(events.into_vec(), now);
         Ok(())
+    }
+
+    fn record_proposal_decision(&mut self, proposal: ProjectProposal, decision: ProposalDecision, now: i64) {
+        let Some(source_tab) = proposal.source_tab else { return };
+        self.proposal_history.push(ProposalHistory {
+            id: proposal.id,
+            kind: ProposalKind::Project,
+            source_tab,
+            title: clip_chars(&proposal.reason, 140),
+            created_at: proposal.created_at,
+            decided_at: now,
+            decision,
+            task_ids: Vec::new(),
+            archived_task_ids: Vec::new(),
+            archived_unsuccessful_task_ids: Vec::new(),
+            proposed_task_count: 0,
+            standby: false,
+        });
     }
 
     fn proposal_position(&self, id: &str) -> Result<usize, ValidationError> {

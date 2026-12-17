@@ -4,6 +4,7 @@ import { report } from "../lib/errors";
 import { startSubscriptions } from "../lib/subscription";
 import type { Unlisten } from "../lib/subscription";
 import type { TauriEvents } from "../lib/tauri";
+import { openCompletion, watchCompletionNotifications } from "../app/completionNotifications";
 import {
   onAgentEvent,
   onAutomationClose,
@@ -42,6 +43,7 @@ export function useAppEvents(): boolean {
       [
         subscribeTo("agent-event", onAgentEvent),
         subscribeTo("notification-activated", onNotificationActivated),
+        subscribeTo("completion-notification-activated", openCompletion),
         subscribeTo("automation-spawn", onAutomationSpawn),
         subscribeTo("automation-close", onAutomationClose),
         subscribeTo("automation-update", onAutomationUpdate),
@@ -60,6 +62,7 @@ export function useAppEvents(): boolean {
   useEffect(() => {
     void realignAutomationSessions();
   }, []);
+  useEffect(watchCompletionNotifications, []);
 
   return ready;
 }

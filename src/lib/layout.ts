@@ -2,6 +2,8 @@
 // zero dipendenze: importabili sia dall'app sia dai test `node --test`
 // (type-stripping), come src/lib/terminal.ts.
 
+import { sizedRects, type GridSizes } from "./gridSizes.ts";
+
 /** Rettangolo in percentuale dell'area del gruppo. */
 export interface Rect {
   left: number;
@@ -61,6 +63,7 @@ export function reorderIds(order: string[], fromId: string, toId: string): strin
 
 /** Una vista a griglia: ordine dei pannelli, pannello attivo e massimizzato. */
 export interface ViewState {
+  sizes?: GridSizes;
   /** Ordine dei pannelli nella griglia. */
   order: string[];
   activeTabId: string | null;
@@ -230,13 +233,14 @@ export function reorderTabs(state: LayoutState, fromId: string, toId: string): L
  * Rettangolo di ogni pannello della vista. Con un pannello massimizzato quello
  * occupa tutta l'area e gli altri non compaiono nel risultato (nascosti).
  */
-export function paneRects(group: Pick<ViewState, "order" | "maximizedTabId">): Record<string, Rect> {
+export function paneRects(group: Pick<ViewState, "order" | "maximizedTabId" | "sizes">): Record<string, Rect> {
   const out: Record<string, Rect> = {};
   if (group.maximizedTabId && group.order.includes(group.maximizedTabId)) {
     out[group.maximizedTabId] = { left: 0, top: 0, width: 100, height: 100 };
     return out;
   }
-  const rects = gridRects(group.order.length);
+  const custom = group.sizes && sizedRects(group.sizes);
+  const rects = custom?.length === group.order.length ? custom : gridRects(group.order.length);
   group.order.forEach((id, i) => {
     out[id] = rects[i];
   });

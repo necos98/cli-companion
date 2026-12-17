@@ -23,6 +23,7 @@ const COUNTDOWN_TICK_MS = 200;
 const TEXTS: Record<NotifySoundKind, { title: string; help: string }> = {
   ding: { title: "Fine lavoro", help: "Quando un agente ha finito. Lo suona anche la prova delle notifiche." },
   attention: { title: "Serve una risposta", help: "Quando un agente aspetta una tua risposta." },
+  completion: { title: "Completamento", help: "Per gruppi di task, obiettivi e milestone." },
 };
 
 /** L'ora corrente, aggiornata finché `active`: serve al conto alla rovescia. */

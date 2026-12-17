@@ -2,18 +2,34 @@
 //! richiesta (il suono scelto nell'header `SOUND_KIND_HEADER`) e tornano come
 //! `Response` binaria; l'I/O e' in `crate::blocking`.
 
-use super::{NotifySoundKind, NotifySounds, NotifySoundsStore};
+use super::{CompletionNotifications, NotifySoundKind, NotifySounds, NotifySoundsStore};
 use crate::store::data_dir;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager};
 
-/// Header con il suono (`ding` o `attention`) di `notify_sound_set`.
+/// Header con il suono di `notify_sound_set`.
 pub const SOUND_KIND_HEADER: &str = "x-notify-sound-kind";
 
 /// I suoni personalizzati utilizzabili (file presente e valido).
 #[tauri::command]
 pub async fn notify_sounds_get(app: AppHandle) -> Result<NotifySounds, String> {
     crate::blocking(move || Ok(super::effective(&data_dir(&app)?, &app.state::<NotifySoundsStore>()))).await
+}
+
+#[tauri::command]
+pub async fn completion_notifications_set(
+    app: AppHandle,
+    settings: CompletionNotifications,
+) -> Result<CompletionNotifications, String> {
+    crate::blocking(move || {
+        let store = app.state::<NotifySoundsStore>();
+        store.update(&data_dir(&app)?, |sounds| {
+            sounds.completion_notifications = settings;
+            Ok(())
+        })?;
+        Ok(settings)
+    })
+    .await
 }
 
 /// Salva un suono personalizzato: un WAV PCM di al massimo 8 secondi.

@@ -66,8 +66,8 @@ impl Registry {
         self.boards.get(ws).ok_or_else(|| format!("settings proposal not found: {id}"))?.settings_proposal(id).cloned()
     }
 
-    fn remove_settings_proposal(&mut self, ws: &str, id: &str, now: i64) -> Result<(), String> {
-        self.edit(ws, |b| b.remove_settings_proposal(id, now).map(drop))
+    fn remove_settings_proposal(&mut self, ws: &str, id: &str, accept: bool, now: i64) -> Result<(), String> {
+        self.edit(ws, |b| b.remove_settings_proposal(id, accept, now).map(drop))
     }
 
     /// `(id, motivazione)` delle proposte di impostazioni pendenti.
@@ -282,7 +282,7 @@ pub(super) fn settings_proposal_decide<H: Host>(
     workspace_of(host, ws_id)?;
     let proposal = st.run(host, |r| r.settings_proposal(ws_id, proposal_id))?;
     let workspace = accept.then(|| host.apply_settings(ws_id, &proposal.patch)).transpose()?;
-    st.run(host, |r| r.remove_settings_proposal(ws_id, proposal_id, now_millis()))?;
+    st.run(host, |r| r.remove_settings_proposal(ws_id, proposal_id, accept, now_millis()))?;
     if workspace.is_some() && proposal.patch.needs_reconcile() {
         st.reconcile(host);
     }

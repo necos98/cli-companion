@@ -1,3 +1,7 @@
+import { spawnTab } from "../app/actions/tabs";
+import { tabsStore } from "../stores/tabs";
+import { workspacesStore } from "../stores/workspaces";
+import { configStore } from "../stores/config";
 import { useEffect, useState } from "react";
 import { Code2, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, SquareTerminal, X } from "lucide-react";
 import type { TabStatus } from "../lib/agents";
@@ -18,6 +22,7 @@ import {
 } from "./ui/dropdown-menu";
 
 interface Props {
+  tabId: string;
   /** Titolo automatico della sessione (chat, task o avvio + terminale). */
   label: string;
   /** Nome del workspace, mostrato come prefisso "workspace / label" nella vista globale. */
@@ -79,7 +84,7 @@ function ViewSwitch({ current, onChange }: { current: PaneView; onChange: (view:
           )}
         >
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="max-md:sr-only">{label}</span>
+          <span className="@max-[720px]:sr-only">{label}</span>
         </button>
       ))}
     </div>
@@ -126,6 +131,7 @@ const ICON_BTN =
 export default function PaneHeader({
   label,
   prefix,
+  tabId,
   status,
   automation,
   intake,
@@ -157,7 +163,7 @@ export default function PaneHeader({
       onDragEnd={onDragEnd}
       onDoubleClick={onToggleMaximize}
       title={automation ? `${title}\n${automation.tooltip}` : title}
-      className="flex h-[38px] flex-shrink-0 cursor-grab select-none items-center gap-2.5 border-b bg-pane-header pl-3 pr-1.5 active:cursor-grabbing"
+      className="flex h-[38px] flex-shrink-0 cursor-grab select-none items-center gap-1 @[500px]:gap-2.5 border-b bg-pane-header pl-3 pr-1.5 active:cursor-grabbing"
     >
       <StatePill tone={dot} startedAt={startedAt} />
       {prefix && (
@@ -174,14 +180,14 @@ export default function PaneHeader({
         {label}
       </span>
       {agentName && (
-        <span className="flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint max-sm:hidden">
+        <span className="flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint @max-[560px]:hidden">
           {agentName}
         </span>
       )}
       {badge && (
         <span
           title={badge.title}
-          className="flex-shrink-0 font-mono text-[9.5px] uppercase tracking-wide text-faint max-sm:hidden"
+          className="flex-shrink-0 font-mono text-[9.5px] uppercase tracking-wide text-faint @max-[560px]:hidden"
         >
           {badge.text}
         </span>
@@ -189,7 +195,7 @@ export default function PaneHeader({
       {branch && (
         <span
           title={`${branch.title}\n${branch.name}`}
-          className="inline-flex h-[22px] min-w-0 flex-shrink items-center gap-[5px] rounded-[5px] border px-[7px] font-mono text-[11.5px] text-text-secondary max-md:hidden"
+          className="inline-flex h-[22px] min-w-0 flex-shrink items-center gap-[5px] rounded-[5px] border px-[7px] font-mono text-[11.5px] text-text-secondary @max-[800px]:hidden"
         >
           <GitBranch className="h-3 w-3 flex-none" aria-hidden="true" />
           <span className="truncate">{branch.name}</span>
@@ -197,7 +203,7 @@ export default function PaneHeader({
       )}
       {elapsed && (
         <span
-          className="flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint max-sm:hidden"
+          className="flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint @max-[560px]:hidden"
           title="Tempo trascorso"
         >
           {elapsed}
@@ -218,7 +224,7 @@ export default function PaneHeader({
           )}
         >
           <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className={changes > 0 ? "max-md:sr-only" : undefined}>{changes > 0 ? "Modifiche" : "File"}</span>
+          <span className="@max-[720px]:sr-only">{changes > 0 ? "Modifiche" : "File"}</span>
           {changes > 0 && <span className="font-mono">{changes}</span>}
         </button>
       )}
@@ -242,6 +248,20 @@ export default function PaneHeader({
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
             </>
+          )}
+          {view && !automation && (
+            <DropdownMenuItem
+              className="flex items-center gap-2"
+              onSelect={() => {
+                const tab = tabsStore.get(tabId);
+                if (!tab) return;
+                const ws = workspacesStore.get(tab.workspaceId);
+                const launch = configStore.getState().builtinLaunches.find((x) => x.agent_id === tab.agentId);
+                if (ws) spawnTab(ws, launch);
+              }}
+            >
+              <MessageSquare className="size-3.5" /> Nuova chat con altro ruolo
+            </DropdownMenuItem>
           )}
           <DropdownMenuItem className="flex items-center gap-2" onSelect={onToggleMaximize}>
             {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}

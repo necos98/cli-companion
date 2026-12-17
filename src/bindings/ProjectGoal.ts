@@ -11,4 +11,8 @@ milestone?: string, state: GoalState,
  * I task collegati conclusi `done`, dal piu' vecchio: restano anche dopo
  * che il task esce dalla board, quindi il progresso non li perde.
  */
-completions: Array<GoalCompletion>, };
+completions: Array<GoalCompletion>, 
+/**
+ * Esiti negativi da ricordare anche dopo l'archiviazione dalla board.
+ */
+unsuccessful_tasks: Array<string>, };

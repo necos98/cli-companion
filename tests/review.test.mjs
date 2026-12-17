@@ -80,7 +80,7 @@ describe("reviewFindings", () => {
 describe("proposalHeading", () => {
   const tasks = [{ id: "review-x", title: "Verifica login" }];
   it("Task Intake senza source_task", () => {
-    assert.deepEqual(proposalHeading({}, tasks), { title: "Proposta da Task Intake", origin: null });
+    assert.deepEqual(proposalHeading({}, tasks), { title: "Proposta di task", origin: null });
     assert.deepEqual(proposalHeading({ source_task: null }, tasks).origin, null);
   });
   it("dal reviewer col titolo del task, altrimenti l'id", () => {

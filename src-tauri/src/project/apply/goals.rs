@@ -36,6 +36,7 @@ pub(super) fn create(
         milestone: new.milestone.clone(),
         state: GoalState::Open,
         completions: Vec::new(),
+        unsuccessful_tasks: Vec::new(),
     };
     if let Some(milestone) = &goal.milestone {
         p.milestone_position(milestone)?;

@@ -41,6 +41,7 @@ function rustCommands() {
     "automation/auto.rs",
     "launch_settings.rs",
     "notify_sounds/commands.rs",
+    "notify_sounds/completions.rs",
     "bots.rs",
     "bots/commands.rs",
     "project/commands.rs",

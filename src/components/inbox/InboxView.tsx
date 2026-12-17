@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
-import { setInboxFilter } from "../../app/actions/view";
+import { focusTerminal, setInboxFilter } from "../../app/actions/view";
+import { focusChatProposal } from "../../app/actions/chatProposals";
 import { useInbox } from "../../hooks/useInbox";
 import { useStore } from "../../hooks/useStore";
 import { filterInbox, inboxAgo, inboxCountByWorkspace } from "../../lib/inbox";
@@ -7,6 +8,7 @@ import type { InboxItem } from "../../lib/inbox";
 import type { Workspace } from "../../lib/tauri";
 import { cn } from "../../lib/utils";
 import { navStore } from "../../stores/nav";
+import { tabsStore } from "../../stores/tabs";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
 import StatusDot from "../StatusDot";
 import { usePanelNow } from "../tasks/usePanelNow";
@@ -26,6 +28,9 @@ interface CardProps {
 /** Una voce: tipo, titolo, workspace · sottotitolo · da quanto; aperta, ciò che serve per decidere. */
 function InboxCard({ item, workspace, open, onToggle, now }: CardProps) {
   const ago = inboxAgo(item.at, now);
+  const proposal = "proposal" in item.source ? item.source.proposal : undefined;
+  const sourceTab = proposal?.source_tab;
+  const sourceOpen = useStore(tabsStore, (tabs) => !!sourceTab && tabs.some((tab) => tab.key === sourceTab));
   // Chi porta altrove (sessione, task) ha l'azione già sulla riga; Rivedi e Riprova aprono la voce.
   const direct = item.action === "open-session" || item.action === "open-task";
   return (
@@ -69,6 +74,17 @@ function InboxCard({ item, workspace, open, onToggle, now }: CardProps) {
       {open && (
         <div className="flex flex-col gap-3 px-3.5 pb-3.5 pl-[124px] max-[860px]:pl-3.5">
           <InboxCardBody item={item} workspace={workspace} />
+          {proposal && sourceTab && sourceOpen && (
+            <button
+              type="button"
+              className={`${BTN_SECONDARY} self-start`}
+              onClick={() => {
+                if (!focusChatProposal(sourceTab, proposal.id)) focusTerminal(sourceTab);
+              }}
+            >
+              Vai alla sessione d’origine
+            </button>
+          )}
         </div>
       )}
     </article>

@@ -48,7 +48,7 @@ pub(super) fn rpc<H: Host>(
     let params = if params.is_null() { &empty } else { params };
     match method {
         Method::GetProject => get_project(st, host, &ws, params),
-        Method::ProposeProjectChanges => propose_changes(st, host, &ws, params),
+        Method::ProposeProjectChanges => propose_changes(st, host, &ws, session, params),
         other => Err(misrouted(other)),
     }
 }
@@ -69,13 +69,26 @@ fn get_project<H: Host>(st: &AutomationState, host: &H, ws: &Workspace, params: 
 
 /// `propose_project_changes`: una proposta che l'utente approva o scarta
 /// nell'app. Le proposte di una sessione portano l'autore `pm`.
-fn propose_changes<H: Host>(st: &AutomationState, host: &H, ws: &Workspace, params: &Value) -> Result<Value, String> {
+fn propose_changes<H: Host>(
+    st: &AutomationState,
+    host: &H,
+    ws: &Workspace,
+    session: &str,
+    params: &Value,
+) -> Result<Value, String> {
     check_keys(params, &PROPOSE_KEYS)?;
     let reason = req_str(params, "reason")?.to_string();
     let operations = parse_ops(params.get("ops"))?;
     let replaces = opt_str(params, "replaces")?.map(|r| r.trim().to_string());
     let links = st.with_board_tasks(&ws.id, task_links);
-    let request = ProposalRequest { author: ProjectAuthor::Pm, reason, operations, replaces, links };
+    let request = ProposalRequest {
+        author: ProjectAuthor::Pm,
+        source_tab: Some(session.to_string()),
+        reason,
+        operations,
+        replaces,
+        links,
+    };
     let id = host.submit_project_proposal(&ws.id, request)?;
     Ok(json!({
         "proposal": id,

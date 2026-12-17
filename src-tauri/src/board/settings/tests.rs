@@ -66,9 +66,9 @@ fn remove_returns_the_proposal_and_fails_for_unknown_ids() {
     add(&mut b, "s-1", 1).unwrap();
     add(&mut b, "s-2", 1).unwrap();
     assert!(b.settings_proposal("s-9").unwrap_err().contains("settings proposal not found: s-9"));
-    assert!(b.remove_settings_proposal("s-9", 5).is_err());
+    assert!(b.remove_settings_proposal("s-9", false, 5).is_err());
     assert_eq!(b.updated_at, 1, "a failed removal leaves the board alone");
-    assert_eq!(b.remove_settings_proposal("s-1", 6).unwrap().id, "s-1");
+    assert_eq!(b.remove_settings_proposal("s-1", false, 6).unwrap().id, "s-1");
     assert_eq!(b.updated_at, 6);
     assert_eq!(b.settings_proposals.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["s-2"]);
 }

@@ -85,6 +85,7 @@ impl Project {
             .ok_or_else(|| ValidationError::new(ErrorCode::ProjectGoalNotFound).value(id))?;
         let kind = match outcome.result {
             TaskResult::Done => {
+                goal.unsuccessful_tasks.retain(|id| id != &outcome.task_id);
                 goal.add_completion(GoalCompletion {
                     task_id: outcome.task_id.clone(),
                     title: outcome.title.clone(),
@@ -93,8 +94,15 @@ impl Project {
                 });
                 ProjectEventKind::TaskCompleted
             }
-            TaskResult::Failed => ProjectEventKind::TaskFailed,
-            TaskResult::ReviewIssues => ProjectEventKind::ReviewIssues,
+            TaskResult::Failed | TaskResult::ReviewIssues => {
+                if !goal.unsuccessful_tasks.contains(&outcome.task_id) {
+                    goal.unsuccessful_tasks.push(outcome.task_id.clone());
+                }
+                match outcome.result {
+                    TaskResult::Failed => ProjectEventKind::TaskFailed,
+                    _ => ProjectEventKind::ReviewIssues,
+                }
+            }
         };
         events.on(kind, ProjectEntity::Goal, id, &outcome.title);
         Ok(())

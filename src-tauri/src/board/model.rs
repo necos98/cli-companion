@@ -183,6 +183,7 @@ pub struct Board {
     pub proposals: Vec<Proposal>,
     /// Proposte pendenti di modifica delle impostazioni del workspace.
     pub settings_proposals: Vec<SettingsProposal>,
+    pub proposal_history: Vec<crate::proposal_history::ProposalHistory>,
     /// Revisione in memoria (ordina i salvataggi/eventi concorrenti).
     #[serde(skip)]
     pub rev: u64,
@@ -198,6 +199,7 @@ impl Default for Board {
             tasks: Vec::new(),
             proposals: Vec::new(),
             settings_proposals: Vec::new(),
+            proposal_history: Vec::new(),
             rev: 0,
         }
     }

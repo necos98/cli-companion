@@ -1,8 +1,7 @@
-//! Suoni di notifica personalizzati dell'app (impostazione globale): il ding di
-//! fine lavoro e il richiamo "serve una risposta" si possono sostituire,
-//! ciascuno per conto suo, con un WAV PCM di al massimo 8 secondi.
+//! Suoni di notifica personalizzati dell'app (impostazione globale).
+//! Ciascun suono si può sostituire con un WAV PCM di al massimo 8 secondi.
 //!
-//! - I file stanno in `<data_dir>/sounds/<ding|attention>.wav` (scrittura
+//! - I file stanno in `<data_dir>/sounds` (scrittura
 //!   atomica con `store::write_atomic_bytes`).
 //! - Quale suono e' personalizzato, e quanto dura, sta in `notify_sounds.json`
 //!   (busta versionata di `store`).
@@ -14,6 +13,7 @@
 //! comandi Tauri.
 
 pub mod commands;
+pub mod completions;
 mod wav;
 
 use crate::store::{adopt_envelope, data_dir, write_atomic_bytes, JsonFile, JsonStore};
@@ -25,7 +25,7 @@ use ts_rs::TS;
 /// Sottocartella della cartella dati con i file dei suoni.
 const SOUNDS_DIR: &str = "sounds";
 
-/// Quale dei due suoni dell'app.
+/// Quale suono dell'app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -34,6 +34,8 @@ pub enum NotifySoundKind {
     Ding,
     /// Serve una risposta.
     Attention,
+    /// Completamento di un gruppo, obiettivo o milestone.
+    Completion,
 }
 
 impl NotifySoundKind {
@@ -42,6 +44,7 @@ impl NotifySoundKind {
         match self {
             Self::Ding => "ding.wav",
             Self::Attention => "attention.wav",
+            Self::Completion => "completion.wav",
         }
     }
 
@@ -50,6 +53,7 @@ impl NotifySoundKind {
         match raw {
             "ding" => Ok(Self::Ding),
             "attention" => Ok(Self::Attention),
+            "completion" => Ok(Self::Completion),
             _ => Err("suono di notifica sconosciuto".to_string()),
         }
     }
@@ -71,6 +75,26 @@ pub struct NotifySounds {
     pub ding: Option<CustomSound>,
     #[serde(default)]
     pub attention: Option<CustomSound>,
+    #[serde(default)]
+    pub completion: Option<CustomSound>,
+    #[serde(default)]
+    pub completion_notifications: CompletionNotifications,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct CompletionNotifications {
+    pub group: bool,
+    pub goal: bool,
+    pub milestone: bool,
+    pub sound: bool,
+}
+
+impl Default for CompletionNotifications {
+    fn default() -> Self {
+        Self { group: true, goal: false, milestone: true, sound: true }
+    }
 }
 
 impl NotifySounds {
@@ -78,6 +102,7 @@ impl NotifySounds {
         match kind {
             NotifySoundKind::Ding => &mut self.ding,
             NotifySoundKind::Attention => &mut self.attention,
+            NotifySoundKind::Completion => &mut self.completion,
         }
     }
 
@@ -85,6 +110,7 @@ impl NotifySounds {
         match kind {
             NotifySoundKind::Ding => self.ding,
             NotifySoundKind::Attention => self.attention,
+            NotifySoundKind::Completion => self.completion,
         }
     }
 }
@@ -113,7 +139,7 @@ fn sound_path(dir: &Path, kind: NotifySoundKind) -> PathBuf {
 /// nel log), senza toccare le impostazioni. Bloccante.
 pub fn effective(dir: &Path, store: &NotifySoundsStore) -> NotifySounds {
     let mut sounds = store.get();
-    for kind in [NotifySoundKind::Ding, NotifySoundKind::Attention] {
+    for kind in [NotifySoundKind::Ding, NotifySoundKind::Attention, NotifySoundKind::Completion] {
         if sounds.get(kind).is_some() {
             if let Err(e) = read(dir, store, kind) {
                 log::warn!("suono di notifica {kind:?} non utilizzabile, si usa il predefinito: {e}");

@@ -9,6 +9,9 @@ import { notificationBody, shouldSystemNotify, soundForEvent } from "../lib/agen
 import { openTabBackground } from "../lib/layout";
 import { playAttention, playDing } from "../lib/notifySound";
 import { notifyIfUnfocused } from "../lib/systemNotify";
+import { boardsStore } from "../stores/boards";
+import { projectsStore } from "../stores/project";
+import { proposalSummary } from "../lib/proposalSummary";
 import { configStore } from "../stores/config";
 import { layoutStore } from "../stores/layout";
 import { tabLabel } from "../stores/selectors";
@@ -40,7 +43,16 @@ export function onAgentEvent(ev: AgentEvent): void {
   if (shouldSystemNotify(ev.event) && !tab.automated) {
     const ws = workspacesStore.get(tab.workspaceId);
     const label = tabLabel(tab, runtimeStore.get(tab.key), ws, configStore.getState().builtinLaunches);
-    void notifyIfUnfocused(tab.key, ws?.name ?? "", notificationBody(ev.event, label, ev.message));
+    const summary =
+      ev.event === "finished"
+        ? proposalSummary(
+            tab.key,
+            boardsStore.getState().boards[tab.workspaceId],
+            ws?.project_enabled ? projectsStore.getState().views[tab.workspaceId] : undefined,
+          ).label
+        : "";
+    const body = notificationBody(ev.event, label, ev.message);
+    void notifyIfUnfocused(tab.key, ws?.name ?? "", summary ? body + "\n" + summary : body);
   }
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { CircleAlert, TriangleAlert, X } from "lucide-react";
+import { CircleAlert, CircleCheck, TriangleAlert, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { NOTICE_TTL_MS, noticeStore } from "../lib/notices";
 import type { Notice, NoticeSeverity } from "../lib/notices";
@@ -16,6 +16,7 @@ const LEVEL_STYLE: Record<
     iconClass: "text-status-attention",
     label: "Attenzione",
   },
+  success: { icon: CircleCheck, border: "border-primary/50", iconClass: "text-primary", label: "Completato" },
 };
 
 function NoticeItem({ notice }: { notice: Notice }) {
@@ -35,8 +36,21 @@ function NoticeItem({ notice }: { notice: Notice }) {
     >
       <Icon className={cn("mt-0.5 h-4 w-4 flex-shrink-0", iconClass)} aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold">{label}</p>
+        <p className="text-xs font-semibold">{notice.title ?? label}</p>
         <p className="break-words text-xs text-muted-foreground">{notice.text}</p>
+        {notice.onOpen && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2"
+            onClick={() => {
+              notice.onOpen?.();
+              noticeStore.dismiss(notice.id);
+            }}
+          >
+            Apri
+          </Button>
+        )}
       </div>
       <Button
         size="icon"

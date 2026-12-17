@@ -1,10 +1,12 @@
-export type NoticeSeverity = "error" | "warning";
+export type NoticeSeverity = "error" | "warning" | "success";
 
 /** Avviso da mostrare all'utente. `key` identifica lo stesso avviso ripetuto. */
 export interface NoticeInput {
   key: string;
   level: NoticeSeverity;
   text: string;
+  title?: string;
+  onOpen?: () => void;
   /** Resta finché l'utente non lo chiude (gli altri scompaiono da soli). */
   sticky?: boolean;
 }

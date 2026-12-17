@@ -102,3 +102,34 @@ pub async fn show_agent_notification(
     })
     .await
 }
+
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub struct CompletionTarget {
+    workspace_id: String,
+    kind: String,
+    id: String,
+}
+
+/// Al click apre il gruppo, obiettivo o milestone nel workspace.
+#[tauri::command]
+pub async fn show_completion_notification(
+    app: tauri::AppHandle,
+    target: CompletionTarget,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    if target.workspace_id.is_empty()
+        || target.id.is_empty()
+        || !matches!(target.kind.as_str(), "group" | "goal" | "milestone")
+    {
+        return Err("destinazione della notifica non valida".to_string());
+    }
+    show_clickable(app, title, body, move |_handle| {
+        #[cfg(windows)]
+        {
+            use tauri::Emitter;
+            let _ = _handle.emit("completion-notification-activated", target.clone());
+        }
+    })
+    .await
+}

@@ -8,6 +8,7 @@ fn proposal(id: &str, operations: Value) -> NewProposal {
     NewProposal {
         id: id.to_string(),
         author: ProjectAuthor::Pm,
+        source_tab: None,
         reason: "Piano del trimestre".to_string(),
         operations: serde_json::from_value(operations).unwrap(),
     }
@@ -183,6 +184,7 @@ fn a_request_is_submitted_with_its_links_and_replacement() {
     project.submit_proposal(proposal("pp-2", goal("g2", None)), None, &TaskLinks::default(), NOW).unwrap();
     let request = |replaces: Option<&str>, links: TaskLinks| ProposalRequest {
         author: ProjectAuthor::Task { id: "t9".into() },
+        source_tab: Some("session-9".into()),
         reason: "Pulizia".into(),
         operations: serde_json::from_value(json!([{"op": "remove_goal", "id": "g1"}])).unwrap(),
         replaces: replaces.map(str::to_string),
@@ -195,4 +197,8 @@ fn a_request_is_submitted_with_its_links_and_replacement() {
     request(Some("pp-2"), TaskLinks::default()).submit_to(&mut project, "pp-3".into(), NOW + 1).unwrap();
     assert_eq!(ids(&project), ["pp-3"]);
     assert_eq!(project.proposals[0].author, ProjectAuthor::Task { id: "t9".into() });
+    assert_eq!(project.proposals[0].source_tab.as_deref(), Some("session-9"));
+    project.discard_proposal("pp-3", NOW + 2).unwrap();
+    assert_eq!(project.proposal_history[0].source_tab, "session-9");
+    assert_eq!(project.proposal_history[0].decision, ProposalDecision::Discarded);
 }

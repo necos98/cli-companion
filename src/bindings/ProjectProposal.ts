@@ -5,4 +5,4 @@ import type { ProjectOp } from "./ProjectOp";
 /**
  * Proposta di modifiche in attesa dell'utente: si applica tutta o niente.
  */
-export type ProjectProposal = { id: string, author: ProjectAuthor, reason: string, operations: Array<ProjectOp>, created_at: number, };
+export type ProjectProposal = { id: string, author: ProjectAuthor, source_tab?: string, reason: string, operations: Array<ProjectOp>, created_at: number, };

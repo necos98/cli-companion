@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { ChatBlock } from "../../lib/chatBlocks";
+import type { ChatProposal, ChatTimelineBlock } from "../../lib/chatProposals";
 import { VIRTUALIZE_FROM, blockHeights, isAtBottom, variableWindow } from "../../lib/chatVirtual";
 import type { ChatFeatures } from "../../lib/tauri";
 import ChatItemRow from "./ChatItemRow";
@@ -10,13 +10,15 @@ const OVERSCAN_PX = 900;
 
 interface Props {
   tabId: string;
-  blocks: ChatBlock[];
+  blocks: ChatTimelineBlock[];
   features: ChatFeatures | null;
   /** In fondo alla lista (es. "Al lavoro · 1m 12s"). */
   footer?: ReactNode;
   onShowChanges?: () => void;
   onOpenFile?: (path: string) => void;
   onOpenTerminal?: () => void;
+  renderProposal?: (proposal: ChatProposal) => ReactNode;
+  reveal?: { key: string };
 }
 
 /**
@@ -32,6 +34,8 @@ export default function ChatMessageList({
   onShowChanges,
   onOpenFile,
   onOpenTerminal,
+  renderProposal,
+  reveal,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
@@ -43,6 +47,7 @@ export default function ChatMessageList({
   // Un solo osservatore per tutti i blocchi disegnati: le nuove altezze ridisegnano la finestra.
   const observerRef = useRef<ResizeObserver | null>(null);
   const frameRef = useRef(0);
+  const revealed = useRef<typeof reveal>(undefined);
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
@@ -87,9 +92,10 @@ export default function ChatMessageList({
   }, []);
 
   const keys = useMemo(() => blocks.map((b) => b.key), [blocks]);
+  const heights = virtual ? blockHeights(keys, heightsRef.current) : [];
   const range = virtual
     ? variableWindow({
-        heights: blockHeights(keys, heightsRef.current),
+        heights,
         scrollTop: viewport.top,
         viewportHeight: viewport.height,
         overscanPx: OVERSCAN_PX,
@@ -115,6 +121,26 @@ export default function ChatMessageList({
     if (el && virtual) setViewport({ top: el.scrollTop, height: el.clientHeight });
   }, [virtual]);
 
+  useLayoutEffect(() => {
+    if (!reveal || revealed.current === reveal) return;
+    const el = scrollRef.current;
+    const index = keys.indexOf(reveal.key);
+    if (!el || index < 0) return;
+    atBottomRef.current = false;
+    const row = trackedRef.current.get(reveal.key);
+    if (row) {
+      revealed.current = reveal;
+      row.scrollIntoView({ block: "nearest" });
+      row.focus({ preventScroll: true });
+    } else if (virtual) {
+      el.scrollTop = blockHeights(keys, heightsRef.current)
+        .slice(0, index)
+        .reduce((sum, height) => sum + height, 0);
+      const { scrollTop: top, clientHeight: height } = el;
+      setViewport((current) => (current.top === top && current.height === height ? current : { top, height }));
+    }
+  }, [keys, virtual, reveal, range.start, range.end]);
+
   return (
     <div
       ref={scrollRef}
@@ -123,23 +149,28 @@ export default function ChatMessageList({
       onScroll={onScroll}
       className="min-h-0 flex-1 overflow-y-auto"
     >
-      <div className="mx-auto flex max-w-[760px] flex-col px-6 pb-5 pt-7 max-sm:px-3.5">
+      <div className="mx-auto flex max-w-[760px] flex-col px-2 @[520px]:px-6 pb-5 pt-7">
         {range.padTop > 0 && <div aria-hidden="true" style={{ height: range.padTop }} />}
         {blocks.slice(range.start, range.end).map((block) => (
           <div
             key={block.key}
             ref={(el) => track(block.key, el)}
             data-block-key={block.key}
-            className="flex flex-col pb-4"
+            tabIndex={block.kind === "proposal" ? -1 : undefined}
+            className="flex flex-col rounded-md pb-4 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            <ChatItemRow
-              tabId={tabId}
-              block={block}
-              features={features}
-              onShowChanges={onShowChanges}
-              onOpenFile={onOpenFile}
-              onOpenTerminal={onOpenTerminal}
-            />
+            {block.kind === "proposal" ? (
+              renderProposal?.(block.proposal)
+            ) : (
+              <ChatItemRow
+                tabId={tabId}
+                block={block}
+                features={features}
+                onShowChanges={onShowChanges}
+                onOpenFile={onOpenFile}
+                onOpenTerminal={onOpenTerminal}
+              />
+            )}
           </div>
         ))}
         {range.padBottom > 0 && <div aria-hidden="true" style={{ height: range.padBottom }} />}

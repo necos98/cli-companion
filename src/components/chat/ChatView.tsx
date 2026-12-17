@@ -1,9 +1,14 @@
+import { roleSuggestions } from "../../lib/chatRoles";
+import { useChatRole } from "./ChatRoleMenu";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DragEvent } from "react";
 import { ImagePlus } from "lucide-react";
 import { announceChatView, choosePaneView, loadChatControls } from "../../app/actions/chat";
+import { chatProposalFocus } from "../../app/actions/chatProposals";
 import { chatKeeper } from "../../app/chatKeeper";
+import { loadProject } from "../../app/project";
 import { chatBlocks } from "../../lib/chatBlocks";
+import { chatProposalKey, chatTimeline, sessionProposals } from "../../lib/chatProposals";
 import { turnTotals } from "../../lib/chatUsage";
 import { composerPlaceholder, sessionMode } from "../../lib/chatComposer";
 import { hasAnswerablePermission } from "../../lib/chatFormat";
@@ -12,9 +17,12 @@ import type { PermissionMode } from "../../bindings/PermissionMode";
 import { useStore } from "../../hooks/useStore";
 import { cn } from "../../lib/utils";
 import { queueStore } from "../../stores/queue";
+import { projectsStore } from "../../stores/project";
+import { workspacesStore } from "../../stores/workspaces";
 import { Button } from "../ui/button";
 import ChatComposer from "./ChatComposer";
 import ChatMessageList from "./ChatMessageList";
+import ChatProposalCard, { ChatProposalDetail } from "./ChatProposalCard";
 import ChatWorking from "./ChatWorking";
 import QueueOverlay from "./QueueOverlay";
 import { useQueueOverlay } from "./useQueueOverlay";
@@ -56,12 +64,6 @@ interface Props {
 const AUTO_RETRIES = 5;
 const AUTO_RETRY_MS = 1500;
 
-const SUGGESTIONS: [string, string][] = [
-  ["Spiegami il progetto", "Spiegami com'è organizzato questo progetto"],
-  ["Correggi i test che falliscono", "Trova e correggi i test che falliscono"],
-  ["Rivedi le modifiche", "Rivedi le modifiche non ancora committate"],
-];
-
 /** L'istante in cui l'agente ha cominciato a lavorare (o null se e' fermo). */
 function useWorkingSince(working: boolean): number | null {
   const [since, setSince] = useState<number | null>(() => (working ? Date.now() : null));
@@ -98,12 +100,36 @@ export default function ChatView({
   const session = useSyncExternalStore(subscribe, getSnapshot);
   const { status, error, features, chat } = session;
   const draft = useComposerDraft(tabId);
+  const role = useChatRole(tabId);
   const [controls, setControls] = useState<ChatControls | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const retries = useRef(0);
 
   const queue = useQueueOverlay(info?.workspaceId);
+  const workspaceId = info?.workspaceId;
+  const workspace = useStore(workspacesStore, (s) => s.list.find((w) => w.id === workspaceId));
+  const project = useStore(projectsStore, (s) => (workspaceId ? s.views[workspaceId] : undefined));
+  const focusRequest = useStore(chatProposalFocus, (request) => (request?.tabId === tabId ? request : null));
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailTrigger = useRef<HTMLElement | null>(null);
+  const [jump, setJump] = useState<{ key: string }>();
+  const proposals = useMemo(
+    () => sessionProposals(tabId, queue.board ?? undefined, project, workspace?.project_enabled === true),
+    [tabId, queue.board, project, workspace?.project_enabled],
+  );
+  const pendingProposals = proposals.filter((proposal) => proposal.pending);
+  const detail = proposals.find((proposal) => proposal.id === detailId);
+
+  useEffect(() => {
+    if (active && workspaceId && workspace?.project_enabled === false && !project) loadProject(workspaceId);
+  }, [active, project, workspace?.project_enabled, workspaceId]);
+
+  useEffect(() => {
+    if (!active || !focusRequest) return;
+    setJump({ key: chatProposalKey(focusRequest.proposalId) });
+    chatProposalFocus.update((request) => (request === focusRequest ? null : request));
+  }, [active, focusRequest]);
   const overlayOpen = useStore(queueStore, (s) => s.overlayOpen);
   const agentName = info?.agentName ?? "l'agente";
   const working = info?.working === true;
@@ -116,6 +142,7 @@ export default function ChatView({
 
   useEffect(() => {
     let live = true;
+    setControls(null);
     loadChatControls(agentId, tabId, info?.workspaceId).then(
       (c) => live && setControls(c),
       () => live && setControls(null),
@@ -136,7 +163,10 @@ export default function ChatView({
     return () => clearTimeout(id);
   }, [status, tabId]);
 
-  const blocks = useMemo(() => chatBlocks(chat.order, chat.byId), [chat.order, chat.byId]);
+  const blocks = useMemo(
+    () => chatTimeline(chatBlocks(chat.order, chat.byId), proposals),
+    [chat.order, chat.byId, proposals],
+  );
   const openTerminal = useCallback(() => choosePaneView(tabId, "terminal"), [tabId]);
   const onShowChanges = info?.onShowChanges;
   const onOpenFile = info?.onOpenFile;
@@ -168,19 +198,17 @@ export default function ChatView({
       draft.addFiles(Array.from(e.dataTransfer.files));
   };
 
-  if (status === "error" && retries.current >= AUTO_RETRIES) {
+  const chatUnavailable = status === "error" && retries.current >= AUTO_RETRIES;
+  const retryChat = () => {
+    retries.current = 0;
+    chatKeeper.retry(tabId);
+  };
+  if (chatUnavailable && proposals.length === 0) {
     return (
       <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm">
         <p className="text-destructive">{error}</p>
         <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              retries.current = 0;
-              chatKeeper.retry(tabId);
-            }}
-          >
+          <Button variant="outline" size="sm" onClick={retryChat}>
             Riprova
           </Button>
           <Button variant="ghost" size="sm" onClick={openTerminal}>
@@ -214,6 +242,13 @@ export default function ChatView({
     />
   );
   const empty = blocks.length === 0;
+  const jumpToProposal = () => {
+    const index = pendingProposals.findIndex((entry) => chatProposalKey(entry.id) === jump?.key);
+    const next = pendingProposals[(index + 1) % pendingProposals.length];
+    if (next) setJump({ key: chatProposalKey(next.id) });
+  };
+  const proposalCount = pendingProposals.length;
+  const proposalLabel = `${proposalCount} ${proposalCount === 1 ? "proposta" : "proposte"} da decidere`;
 
   return (
     <div className="@container relative h-full min-h-0 bg-base">
@@ -241,15 +276,15 @@ export default function ChatView({
           </div>
         )}
         {empty ? (
-          <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-6 pb-[12vh] pt-6 max-sm:px-3">
-            <h2 className="mb-[22px] text-balance text-center text-2xl font-medium tracking-[-0.02em]">
+          <div className="flex min-h-0 flex-1 flex-col justify-center-safe overflow-y-auto px-2 @[520px]:px-6 pb-[8vh] pt-6">
+            <h2 className="mb-[22px] text-balance text-center text-lg @[540px]:text-2xl font-medium tracking-[-0.02em]">
               {starting || (!prelaunch && status === "loading")
                 ? "Apertura della chat…"
                 : `Cosa facciamo in ${info?.workspaceName ?? "questo progetto"}?`}
             </h2>
             <div className="mx-auto w-full max-w-[760px]">{composer}</div>
             <div className="mt-3.5 flex flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map(([label, text]) => (
+              {roleSuggestions(role).map(([label, text]) => (
                 <Button key={label} variant="ghost" size="sm" onClick={() => draft.setText(text)}>
                   {label}
                 </Button>
@@ -266,10 +301,31 @@ export default function ChatView({
               onShowChanges={onShowChanges}
               onOpenFile={onOpenFile}
               onOpenTerminal={openTerminal}
+              reveal={active ? jump : undefined}
+              renderProposal={(proposal) => (
+                <ChatProposalCard
+                  proposal={proposal}
+                  board={queue.board}
+                  openDetail={(event) => {
+                    detailTrigger.current = event.currentTarget;
+                    setDetailId(proposal.id);
+                  }}
+                />
+              )}
             />
-            {(chat.closed || awaitingTerminal) && (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-2 max-sm:px-3">
-                {chat.closed ? (
+            {(chatUnavailable || chat.closed || awaitingTerminal) && (
+              <div className="mx-auto w-full max-w-[760px] px-2 @[520px]:px-6 pb-2">
+                {chatUnavailable ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-2 text-xs">
+                    <p className="min-w-0 flex-1 break-words text-destructive">{error}</p>
+                    <Button variant="ghost" size="sm" onClick={retryChat}>
+                      Riprova
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={openTerminal}>
+                      Apri il terminale
+                    </Button>
+                  </div>
+                ) : chat.closed ? (
                   <p className="m-0 text-xs text-status-attention">
                     La sessione è terminata{chat.closedReason ? `: ${chat.closedReason}` : "."}
                   </p>
@@ -283,12 +339,37 @@ export default function ChatView({
                 )}
               </div>
             )}
-            <div className="flex-none px-6 pb-4 max-sm:px-3">
-              <div className="mx-auto max-w-[760px]">{composer}</div>
+            <div className="flex-none px-2 @[520px]:px-6 pb-4">
+              <div className="mx-auto max-w-[760px]">
+                {proposalCount > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="mb-1 h-6 px-2 text-primary"
+                    onClick={jumpToProposal}
+                  >
+                    {proposalLabel}
+                  </Button>
+                )}
+                {composer}
+              </div>
             </div>
           </>
         )}
       </div>
+      {workspace && (
+        <ChatProposalDetail
+          proposal={active ? detail : undefined}
+          workspace={workspace}
+          board={queue.board}
+          onClose={() => setDetailId(null)}
+          onClosed={() => {
+            if (detailTrigger.current?.getClientRects().length) detailTrigger.current.focus();
+            detailTrigger.current = null;
+          }}
+        />
+      )}
     </div>
   );
 }

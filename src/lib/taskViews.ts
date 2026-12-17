@@ -30,6 +30,7 @@ export interface TasksManagerIntent {
   nonce: number;
   /** Seleziona il task e apre il dettaglio. */
   taskId?: string;
+  roadmap?: { kind: "goal" | "milestone"; id: string };
   /** Apre il dialogo "Nuovo task". */
   newTask?: boolean;
 }

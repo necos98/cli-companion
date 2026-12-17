@@ -4,6 +4,7 @@ import { useOverlayShown } from "../../hooks/useView";
 import { shallowEqual } from "../../lib/store";
 import { layoutStore, shownPaneLayouts } from "../../stores/layout";
 import { tabsStore } from "../../stores/tabs";
+import GridDividers from "./GridDividers";
 import Logo from "../Logo";
 import TerminalPane from "./TerminalPane";
 import { useInertRef } from "./useInertRef";
@@ -51,6 +52,7 @@ function TerminalGrid() {
         {keys.map((key) => (
           <TerminalPane key={key} tabId={key} />
         ))}
+        <GridDividers />
       </div>
     </div>
   );

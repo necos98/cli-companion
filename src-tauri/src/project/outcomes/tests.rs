@@ -83,7 +83,7 @@ fn completions_are_capped_dropping_the_oldest() {
 }
 
 #[test]
-fn failures_and_review_issues_leave_only_a_history_event() {
+fn failures_and_review_issues_are_remembered_until_a_successful_outcome() {
     let mut p = project();
     for (id, result, kind) in [
         ("t1", TaskResult::Failed, ProjectEventKind::TaskFailed),
@@ -95,6 +95,9 @@ fn failures_and_review_issues_leave_only_a_history_event() {
         assert_eq!(event.refs, [ProjectRef::new(ProjectEntity::Goal, "login")]);
     }
     assert!(goal(&p, "login").completions.is_empty());
+    assert_eq!(goal(&p, "login").unsuccessful_tasks, ["t1", "r1"]);
+    p.record_task_outcome(&outcome("t1", Some("login"), TaskResult::Done), NOW + 1);
+    assert_eq!(goal(&p, "login").unsuccessful_tasks, ["r1"]);
 }
 
 #[test]

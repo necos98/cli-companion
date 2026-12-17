@@ -22,6 +22,7 @@ interface ProposalTaskRowProps {
   onToggle: (checked: boolean) => void;
   /** Apre il Tasks Manager, dove la proposta si legge per intero. */
   onOpenAll?: () => void;
+  showFullSpec?: boolean;
 }
 
 /** Un task di una proposta: checkbox per accettarlo, titolo, meta e ▸ per leggerne l'estratto in linea. */
@@ -34,10 +35,11 @@ export default function ProposalTaskRow({
   disabled,
   onToggle,
   onOpenAll,
+  showFullSpec,
 }: ProposalTaskRowProps) {
   const [expanded, setExpanded] = useState(false);
   const Chevron = expanded ? ChevronDown : ChevronRight;
-  const excerpt = specExcerpt(spec.task, EXPANDED_EXCERPT_MAX);
+  const excerpt = showFullSpec ? spec.task : specExcerpt(spec.task, EXPANDED_EXCERPT_MAX);
   return (
     <li className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-start gap-2">
@@ -68,7 +70,7 @@ export default function ProposalTaskRow({
         </button>
       </div>
       {expanded && (
-        <p className="ml-[22px] break-words rounded-md bg-base px-2 py-1.5 text-[11px] leading-normal text-text-secondary">
+        <p className="ml-[22px] whitespace-pre-wrap break-words rounded-md bg-base px-2 py-1.5 text-[11px] leading-normal text-text-secondary">
           {excerpt || "Nessuna specifica."}
           {onOpenAll && (
             <>

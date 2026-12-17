@@ -44,6 +44,7 @@ fn sample() -> Project {
     let pending = NewProposal {
         id: "pp-1".into(),
         author: ProjectAuthor::Task { id: "t9".into() },
+        source_tab: None,
         reason: "Nuovo obiettivo".into(),
         operations: serde_json::from_value(json!([{"op": "create_goal", "id": "g5", "title": "Api"}])).unwrap(),
     };

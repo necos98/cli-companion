@@ -8,6 +8,7 @@ use super::{
     check_plan_spec, check_review_deps, parse_spec, permits, valid_id, validate_graph, Board, LifecycleError, Op,
     Proposal, Task, TaskAction, TaskSpec, TaskStatus, MAX_PENDING_PROPOSALS, MAX_TASKS_PER_BOARD,
 };
+use crate::proposal_history::{ProposalDecision, ProposalHistory, ProposalKind};
 use crate::validate::clip_chars;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -187,6 +188,7 @@ impl Board {
     ) -> Result<Vec<String>, String> {
         let specs = self.selected_specs(id, how.task_ids)?;
         let specs = self.check_specs(&specs, &HashSet::new(), ctx)?;
+        let proposal = self.proposal(id)?.clone();
         self.proposals.retain(|p| p.id != id);
         let ids = self.push_specs(specs, now);
         if how.standby {
@@ -194,14 +196,45 @@ impl Board {
                 self.hold_task(task, now)?;
             }
         }
+        self.record_task_proposal(proposal, true, ids.clone(), how.standby, now);
         Ok(ids)
     }
 
     pub fn discard_proposal(&mut self, id: &str, now: i64) -> Result<(), String> {
-        self.proposal(id)?;
+        let proposal = self.proposal(id)?.clone();
         self.proposals.retain(|p| p.id != id);
+        self.record_task_proposal(proposal, false, Vec::new(), false, now);
         self.updated_at = now;
         Ok(())
+    }
+
+    fn record_task_proposal(
+        &mut self,
+        proposal: Proposal,
+        accept: bool,
+        task_ids: Vec<String>,
+        standby: bool,
+        now: i64,
+    ) {
+        let count = proposal.tasks.len();
+        let title = match proposal.tasks.as_slice() {
+            [task] => task.title.clone(),
+            _ => format!("{count} task da aggiungere alla coda"),
+        };
+        self.proposal_history.push(ProposalHistory {
+            id: proposal.id,
+            kind: ProposalKind::Task,
+            source_tab: proposal.source_tab,
+            title,
+            created_at: proposal.created_at,
+            decided_at: now,
+            decision: ProposalDecision::from(accept),
+            task_ids,
+            archived_task_ids: Vec::new(),
+            archived_unsuccessful_task_ids: Vec::new(),
+            proposed_task_count: count,
+            standby,
+        });
     }
 
     // --- modifiche dei task ---

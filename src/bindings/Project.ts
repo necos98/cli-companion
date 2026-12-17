@@ -5,6 +5,7 @@ import type { ProjectDecision } from "./ProjectDecision";
 import type { ProjectEvent } from "./ProjectEvent";
 import type { ProjectGoal } from "./ProjectGoal";
 import type { ProjectProposal } from "./ProjectProposal";
+import type { ProposalHistory } from "./ProposalHistory";
 
 /**
  * Tutto il Progetto di un workspace, com'e' salvato in
@@ -22,7 +23,7 @@ decisions: Array<ProjectDecision>,
 /**
  * Proposte di modifica in attesa dell'utente, dalla piu' vecchia.
  */
-proposals: Array<ProjectProposal>, 
+proposals: Array<ProjectProposal>, proposal_history: Array<ProposalHistory>, 
 /**
  * Eventi in ordine di arrivo, solo in aggiunta; si tengono gli ultimi `HISTORY_MAX`.
  */

@@ -2,7 +2,7 @@
 //! task `done` e `failed`, i piu' vecchi escono (li scrive su disco chi
 //! possiede il file, vedi `persist::archive_line`). Qui solo la scelta, pura.
 
-use super::{Board, Task, TaskStatus};
+use super::{Board, Task, TaskStatus, Verdict};
 use std::collections::HashSet;
 
 /// Task conclusi (`done` e `failed`) che restano sulla board.
@@ -26,6 +26,22 @@ impl Board {
         for task in &mut self.tasks {
             task.depends_on.retain(|d| !ids.contains(d.as_str()));
         }
+        for task in &archived {
+            if let Some(record) = self
+                .proposal_history
+                .iter_mut()
+                .rev()
+                .find(|p| p.decided_at == task.created_at && p.task_ids.contains(&task.id))
+            {
+                let success = task.status() == TaskStatus::Done
+                    && !task.report().is_some_and(|r| r.verdict == Some(Verdict::Issues) || r.status == "failed");
+                let ids =
+                    if success { &mut record.archived_task_ids } else { &mut record.archived_unsuccessful_task_ids };
+                if !ids.contains(&task.id) {
+                    ids.push(task.id.clone());
+                }
+            }
+        }
         archived
     }
 
@@ -34,6 +50,10 @@ impl Board {
     pub fn restore_archived(&mut self, tasks: Vec<Task>) {
         for t in tasks {
             if self.task(&t.id).is_none() {
+                for record in self.proposal_history.iter_mut().filter(|p| p.decided_at == t.created_at) {
+                    record.archived_task_ids.retain(|id| id != &t.id);
+                    record.archived_unsuccessful_task_ids.retain(|id| id != &t.id);
+                }
                 self.tasks.push(t);
             }
         }

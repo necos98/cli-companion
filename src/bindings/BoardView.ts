@@ -2,6 +2,7 @@
 import type { BoardLimits } from "./BoardLimits";
 import type { Delivery } from "./Delivery";
 import type { Proposal } from "./Proposal";
+import type { ProposalHistory } from "./ProposalHistory";
 import type { SettingsProposalView } from "./SettingsProposalView";
 import type { TaskView } from "./TaskView";
 
@@ -14,7 +15,7 @@ rev: number, max_parallel: number,
 /**
  * Estremi dei valori impostabili (oggi solo `max_parallel`).
  */
-limits: BoardLimits, paused: boolean, updated_at: number, tasks: Array<TaskView>, proposals: Array<Proposal>, settings_proposals: Array<SettingsProposalView>, 
+limits: BoardLimits, paused: boolean, updated_at: number, tasks: Array<TaskView>, proposals: Array<Proposal>, settings_proposals: Array<SettingsProposalView>, proposal_history: Array<ProposalHistory>, 
 /**
  * Il workspace usa le fasce orarie e adesso e' fuori fascia.
  */

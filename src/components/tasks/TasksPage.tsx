@@ -69,7 +69,9 @@ export default function TasksPage({
   const { view: project } = useProjectOf(workspace.id);
   const [newTaskOpen, setNewTaskOpen] = useState(intent?.newTask === true);
   const [filter, setFilter] = useState<QueueFilter>(NO_FILTER);
-  const [focusGoal, setFocusGoal] = useState<GoalFocus | null>(null);
+  const [focusGoal, setFocusGoal] = useState<GoalFocus | null>(() =>
+    intent?.roadmap ? { ...intent.roadmap, nonce: intent.nonce } : null,
+  );
   const { taskId: selectedId, selectTask, clear } = useManagerSelection(board, intent, intent?.nonce);
 
   const tasks = board?.tasks;
@@ -82,6 +84,7 @@ export default function TasksPage({
   // Richieste da fuori anche a sezione già aperta.
   useEffect(() => {
     if (intent?.newTask) setNewTaskOpen(true);
+    if (intent?.roadmap) setFocusGoal({ ...intent.roadmap, nonce: intent.nonce });
   }, [intent?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onCreated = useCallback(
