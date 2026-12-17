@@ -109,6 +109,18 @@ mod tests {
     }
 
     #[test]
+    fn without_a_favicon_the_project_icon_is_used() {
+        let files = Files::default().with("public/img/logo.png", PNG).with("favicon.ico", ICO);
+        assert_eq!(search(&files, &root_plan()).unwrap().source, "favicon.ico");
+        let files = Files::default().with("public/img/logo.png", PNG).with("assets/icon.svg", SVG);
+        assert_eq!(search(&files, &root_plan()).unwrap().source, "assets/icon.svg");
+        let files = Files::default().with("public/img/logo.png", PNG).with("src-tauri/icons/icon.png", PNG);
+        assert_eq!(search(&files, &root_plan()).unwrap().source, "src-tauri/icons/icon.png");
+        let files = Files::default().with("public/img/logo.png", PNG);
+        assert_eq!(search(&files, &root_plan()).unwrap().source, "public/img/logo.png");
+    }
+
+    #[test]
     fn the_root_wins_over_the_repos_and_a_repo_is_searched_when_the_root_has_nothing() {
         let bases = [String::new(), "apps/web".to_string()];
         let files = Files::default().with("apps/web/public/favicon.ico", ICO).with("src-tauri/icons/icon.png", PNG);

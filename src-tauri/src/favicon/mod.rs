@@ -1,4 +1,4 @@
-//! Favicon dei workspace: l'icona del progetto mostrata nella sidebar e nell'intestazione del workspace.
+//! Favicon dei workspace: l'icona del progetto mostrata nella sidebar, nell'intestazione del workspace e nella Home.
 //! Si cerca solo dentro il progetto, in un elenco fisso di percorsi, mai in rete.
 //!
 //! - `candidates`: dove si cerca e con quale priorita' (puro).

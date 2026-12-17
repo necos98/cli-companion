@@ -1,5 +1,5 @@
 // Favicon dei progetti visibili, pronte per un `<img>`: lette dalla riga del workspace
-// nella sidebar e dalla sua intestazione. Le aggiorna `app/favicons.ts`.
+// nella sidebar, dalla sua intestazione e dalla sua scheda nella Home. Le aggiorna `app/favicons.ts`.
 
 import { createStore } from "../lib/store.ts";
 import { faviconSrc } from "../lib/favicons.ts";

@@ -406,14 +406,17 @@ are detailed here or, for the task queue, in [BOARD.MD](BOARD.MD).
 `refresh_workspace_favicon` in the background. Archived projects are skipped. Missing icons
 are checked every five minutes and recent searches are reused for 15 seconds.
 `favicon/` searches the project root and configured repositories using fixed candidates and
-relative icon links from `index.html` and `public/index.html`. It never requests remote resources.
+relative icon links from `index.html` and `public/index.html`; without a favicon it falls back to the
+project icon (Tauri app icons, then `apple-touch-icon.png`, `icon.*` and `logo.*` in the same folders
+and in `public/images`, `public/img`, `assets/images`, `assets/img`). It never requests remote resources.
 Local reads use the Files tab's path checks and `Root::locate`. WSL uses a single process.
 The backend validates PNG, ICO, JPEG, GIF, WebP or SVG signatures and limits images to 256 KB.
 
 `favicons/<workspace_id>.json` stores the origin, type, SHA-256 fingerprint and base64 data.
 Removing or relocating the workspace invalidates this cache. `stores/favicons.ts` provides a
-data URL to `WorkspaceFavicon.tsx`, which renders a 16 px image in the sidebar and workspace
-header. SVG markup never enters the DOM. Missing icons fall back to the sidebar folder icon.
+data URL to `WorkspaceFavicon.tsx`, which renders a 16 px image in the sidebar, the workspace
+header and the Home cards. SVG markup never enters the DOM. Missing icons fall back to the folder
+icon in the sidebar and to the project's initials (`lib/initials.ts`) in the Home cards.
 
 ### `workspaces/` — the workspaces
 

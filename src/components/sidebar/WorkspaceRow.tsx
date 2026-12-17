@@ -77,7 +77,7 @@ function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
             place === null && "text-text-secondary group-hover/line:text-foreground",
           )}
         >
-          <WorkspaceFavicon workspaceId={ws.id} placeholder />
+          <WorkspaceFavicon workspaceId={ws.id} fallback="folder" />
           <span className="min-w-0 flex-1 truncate">{ws.name}</span>
           {waiting > 0 ? (
             <WaitCount count={waiting} />

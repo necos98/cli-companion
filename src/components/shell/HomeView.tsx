@@ -20,13 +20,17 @@ import type { SidebarTerminal } from "../../stores/selectors";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
 import StatusDot from "../StatusDot";
 import StatusState from "../StatusState";
+import WorkspaceFavicon from "../WorkspaceFavicon";
 import WorkspaceSearchField from "../WorkspaceSearchField";
 import { usePanelNow } from "../tasks/usePanelNow";
 import GlobalQueue from "./GlobalQueue";
 
 const SECTION_TITLE = "mb-2.5 text-[11px] font-medium uppercase tracking-[0.07em] text-faint";
 
-/** Scheda di un workspace: task in corso (con chi aspetta l'utente) e cosa parte dopo. */
+/**
+ * Scheda di un workspace: favicon del progetto (o la sua icona, se no le iniziali) e nome, task in corso (con
+ * chi aspetta l'utente) e cosa parte dopo.
+ */
 function WorkspaceCard({
   ws,
   board,
@@ -51,6 +55,7 @@ function WorkspaceCard({
       className="flex flex-col gap-2.5 rounded-[10px] border bg-base p-3.5 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       <span className="flex items-center gap-2 font-semibold">
+        <WorkspaceFavicon workspaceId={ws.id} fallback="initials" name={ws.name} />
         <span className="min-w-0 truncate">{ws.name}</span>
         {waiting > 0 ? (
           <span className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-status-attention/15 px-2 py-0.5 text-[11.5px] font-normal text-status-attention">
