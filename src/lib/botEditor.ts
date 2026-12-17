@@ -36,11 +36,15 @@ const BOT_CAPABILITIES = ["automation", "interactive-launch"] as const;
 
 /** Livelli di effort nell'ordine in cui si mostrano, con l'etichetta in italiano. */
 export const EFFORT_LABELS: Readonly<Record<Effort, string>> = {
+  off: "Disattivata",
+  minimal: "Minima",
   low: "Bassa",
   medium: "Media",
   high: "Alta",
   xhigh: "Molto alta",
   max: "Massima",
+  ultra: "Ultra",
+  persistent: "Persistente",
 };
 const EFFORT_ORDER = Object.keys(EFFORT_LABELS) as Effort[];
 

@@ -27,13 +27,18 @@ struct Inner {
     mirror: ChatMirror,
     closed: bool,
     last_interrupt: Option<Instant>,
+    /// Transcript della sessione, come path visto dall'agente; arriva dall'hook
+    /// `SessionStart` e puo' mancare all'apertura (tab ripristinato).
+    transcript_path: Option<String>,
+    /// Il transcript gia' letto nella chat: evita di rileggerlo e riemettere la
+    /// storia a ogni hook che ripete lo stesso path.
+    loaded_transcript: Option<String>,
 }
 
 pub(super) struct ClaudeChat {
     sink: ChatSink,
     terminal: Arc<dyn TerminalInput>,
     target: Target,
-    transcript_path: Option<String>,
     inner: Mutex<Inner>,
 }
 
@@ -43,8 +48,13 @@ impl ClaudeChat {
             sink,
             terminal: ctx.terminal,
             target: ctx.target,
-            transcript_path: ctx.transcript_path,
-            inner: Mutex::new(Inner { mirror: ChatMirror::default(), closed: false, last_interrupt: None }),
+            inner: Mutex::new(Inner {
+                mirror: ChatMirror::default(),
+                closed: false,
+                last_interrupt: None,
+                transcript_path: ctx.transcript_path,
+                loaded_transcript: None,
+            }),
         }
     }
 
@@ -68,7 +78,11 @@ impl ClaudeChat {
         }
         let keys = paste(&clean);
         self.terminal.write(&keys.text)?;
-        self.inner().mirror.sent_from_chat(&clean);
+        {
+            let mut inner = self.inner();
+            let events = inner.mirror.sent_from_chat(&clean);
+            self.emit_all(events);
+        }
         self.terminal.write_after(SUBMIT_DELAY, keys.submit);
         Ok(())
     }
@@ -104,9 +118,13 @@ impl ClaudeChat {
 
 impl ChatSession for ClaudeChat {
     fn snapshot(&self) -> Result<Vec<ChatItem>, String> {
-        let Some(path) = &self.transcript_path else { return Ok(Vec::new()) };
-        let items = match read_history(&self.target, path) {
-            Ok(items) => items,
+        let mut inner = self.inner();
+        let Some(path) = inner.transcript_path.clone() else { return Ok(Vec::new()) };
+        let items = match read_history(&self.target, &path) {
+            Ok(items) => {
+                inner.loaded_transcript = Some(path);
+                items
+            }
             Err(e) => {
                 log::warn!("chat: storia non leggibile: {e}");
                 vec![ChatItem::Notice {
@@ -116,8 +134,12 @@ impl ChatSession for ClaudeChat {
                 }]
             }
         };
-        self.inner().mirror.seed(&items);
+        inner.mirror.seed(&items);
         Ok(items)
+    }
+
+    fn ready_to_send(&self) -> bool {
+        self.inner().transcript_path.is_some()
     }
 
     fn send(&self, command: ChatCommand) -> Result<(), String> {
@@ -152,6 +174,31 @@ impl ChatSession for ClaudeChat {
         }
         let events = inner.mirror.apply(frame);
         self.emit_all(events);
+    }
+
+    /// Il transcript indicato da un hook arrivato dopo l'apertura: se e' nuovo
+    /// (o mancava all'apertura) si rilegge la storia e la si rimanda come
+    /// `Snapshot`. La lettura avviene sotto il lock del mirror, cosi' nessun
+    /// frame si interpone fra la lettura e l'emissione.
+    fn on_transcript(&self, path: &str) {
+        let mut inner = self.inner();
+        if inner.closed {
+            return;
+        }
+        inner.transcript_path = Some(path.to_string());
+        if inner.loaded_transcript.as_deref() == Some(path) {
+            return;
+        }
+        let items = match read_history(&self.target, path) {
+            Ok(items) => items,
+            Err(e) => {
+                log::warn!("chat: storia non leggibile dopo l'hook: {e}");
+                return;
+            }
+        };
+        inner.mirror.seed(&items);
+        inner.loaded_transcript = Some(path.to_string());
+        self.sink.emit(ChatEvent::Snapshot { items });
     }
 
     fn close(&self) {

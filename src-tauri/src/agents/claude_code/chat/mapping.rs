@@ -14,6 +14,12 @@ const MAX_SENT: usize = 8;
 /// Output di uno strumento rimasto in corso quando il turno e' finito.
 const INTERRUPTED: &str = "Interrotto";
 
+/// Un messaggio spedito dalla chat: il prompt che lo riecheggia riusa il suo id provvisorio.
+struct Sent {
+    text: String,
+    id: String,
+}
+
 /// Il turno in corso.
 #[derive(Default)]
 struct Turn {
@@ -35,7 +41,9 @@ pub(super) struct ChatMirror {
     notices: u64,
     /// Fini turno emessi: ogni `Stop` puo' ripetersi senza un nuovo prompt.
     ends: u64,
-    sent: VecDeque<String>,
+    sent: VecDeque<Sent>,
+    /// Contatore degli id provvisori `user:local:<n>`.
+    local: u64,
     tools: ToolTracker,
     todos: TaskList,
     messages: Assembler,
@@ -78,12 +86,17 @@ impl ChatMirror {
         self.tools.seed(history);
     }
 
-    /// Un messaggio spedito dalla chat: il suo prompt tornera' dagli hook e va riconosciuto.
-    pub fn sent_from_chat(&mut self, clean: &str) {
-        self.sent.push_back(clean.trim().to_string());
+    /// Un messaggio spedito dalla chat compare subito con un id provvisorio che
+    /// il prompt riecheggiato dagli hook sostituira' al posto di un duplicato.
+    pub fn sent_from_chat(&mut self, clean: &str) -> Vec<ChatEvent> {
+        self.local += 1;
+        let id = format!("user:local:{}", self.local);
+        let text = clean.trim().to_string();
+        self.sent.push_back(Sent { text: text.clone(), id: id.clone() });
         if self.sent.len() > MAX_SENT {
             self.sent.pop_front();
         }
+        vec![upsert(ChatItem::User { id, text, origin: ChatOrigin::Chat, truncated: false })]
     }
 
     /// C'e' un turno iniziato e non ancora concluso (l'agente lavora o attende un permesso).
@@ -132,14 +145,15 @@ impl ChatMirror {
         upsert(ChatItem::TurnEnd { id: format!("turn:{}", self.ends), outcome, usage: None })
     }
 
-    /// Il prompt scritto nella chat torna dagli hook: si riconosce una volta sola.
-    fn origin(&mut self, text: &str) -> ChatOrigin {
-        match self.sent.iter().position(|sent| sent == text.trim()) {
+    /// Il prompt scritto nella chat torna dagli hook: si riconosce una volta sola
+    /// e restituisce l'id provvisorio da riusare, se c'era.
+    fn origin(&mut self, text: &str) -> (Option<String>, ChatOrigin) {
+        match self.sent.iter().position(|sent| sent.text == text.trim()) {
             Some(at) => {
-                self.sent.remove(at);
-                ChatOrigin::Chat
+                let sent = self.sent.remove(at).unwrap();
+                (Some(sent.id), ChatOrigin::Chat)
             }
-            None => ChatOrigin::Terminal,
+            None => (None, ChatOrigin::Terminal),
         }
     }
 
@@ -147,9 +161,9 @@ impl ChatMirror {
     /// quello che era rimasto in corso del turno prima si chiude qui.
     fn prompt(&mut self, text: String) -> Vec<ChatEvent> {
         let mut events = self.settle();
-        let origin = self.origin(&text);
+        let (local, origin) = self.origin(&text);
         self.turn = Turn { number: self.turn.number + 1, open: true, ..Turn::default() };
-        let id = format!("prompt:{}", self.turn.number);
+        let id = local.unwrap_or_else(|| format!("prompt:{}", self.turn.number));
         events.push(upsert(ChatItem::User { id, text, origin, truncated: false }));
         events
     }

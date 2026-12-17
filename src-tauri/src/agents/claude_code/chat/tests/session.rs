@@ -86,6 +86,8 @@ fn a_message_is_pasted_and_submitted_after_the_delay() {
 fn a_message_from_the_chat_is_recognized_when_its_prompt_comes_back() {
     let f = open(None);
     f.send("  hello  ").unwrap();
+    // L'anteprima immediata e' un evento a parte: qui interessa solo l'eco.
+    f.take_events();
     f.frame("UserPromptSubmit", json!({ "prompt": "hello" }));
     f.frame("UserPromptSubmit", json!({ "prompt": "hello" }));
     let events = f.take_events();
@@ -97,6 +99,39 @@ fn a_message_from_the_chat_is_recognized_when_its_prompt_comes_back() {
         })
         .collect();
     assert_eq!(origins, [ChatOrigin::Chat, ChatOrigin::Terminal]);
+}
+
+#[test]
+fn a_sent_message_appears_immediately_and_the_echo_reuses_its_id() {
+    let f = open(None);
+    f.send("hello").unwrap();
+    let provisional = {
+        let events = f.take_events();
+        let items = upserts(&events);
+        match items.as_slice() {
+            [ChatItem::User { id, text, origin, truncated }] => {
+                assert_eq!(*origin, ChatOrigin::Chat);
+                assert!(!*truncated);
+                assert_eq!(text.as_str(), "hello");
+                assert!(id.starts_with("user:local:"), "{id}");
+                id.to_string()
+            }
+            other => panic!("atteso un solo User immediato, ricevuto {other:?}"),
+        }
+    };
+    // Il prompt riecheggiato riusa lo stesso id: nessun duplicato.
+    f.frame("UserPromptSubmit", json!({ "prompt": "hello" }));
+    let events = f.take_events();
+    let items = upserts(&events);
+    match items.as_slice() {
+        [ChatItem::User { id, text, origin, truncated }] => {
+            assert_eq!(id.as_str(), provisional.as_str());
+            assert_eq!(text.as_str(), "hello");
+            assert_eq!(*origin, ChatOrigin::Chat);
+            assert!(!*truncated);
+        }
+        other => panic!("atteso un solo User in eco, ricevuto {other:?}"),
+    }
 }
 
 #[test]
@@ -214,6 +249,42 @@ fn the_snapshot_is_the_transcript_history_and_live_hooks_do_not_duplicate_it() {
     // Il Pre di uno strumento gia' concluso nella storia non lo riporta in corso.
     f.frame("PreToolUse", json!({ "tool_name": "Bash", "tool_input": { "command": "ls" }, "tool_use_id": "toolu_1" }));
     assert!(f.take_events().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_transcript_that_arrives_after_the_open_republishes_the_history_once() {
+    let lines = [json!({ "type": "user", "uuid": "u1", "message": { "content": "hi" } }).to_string()];
+    let (dir, path) = transcript("late", &lines.join("\n"));
+    // La chat si apre prima dell'hook SessionStart: nessuna storia.
+    let f = open(None);
+    assert_eq!(f.chat.snapshot().unwrap(), []);
+    assert!(!f.chat.ready_to_send());
+    // L'hook arriva dopo: la storia si legge e si rimanda come Snapshot.
+    f.chat.on_transcript(&path);
+    assert!(f.chat.ready_to_send());
+    let events = f.take_events();
+    let items = match events.as_slice() {
+        [ChatEvent::Snapshot { items }] => items.clone(),
+        other => panic!("atteso un solo Snapshot, ricevuto {other:?}"),
+    };
+    assert_eq!(items.iter().map(ChatItem::id).collect::<Vec<_>>(), ["prompt:t:u1"]);
+    // Lo stesso path ripetuto non riemette la storia sopra i messaggi nuovi.
+    f.chat.on_transcript(&path);
+    assert!(f.take_events().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_failed_initial_read_can_retry_the_same_transcript() {
+    let (dir, path) = transcript("retry", "");
+    std::fs::remove_file(&path).unwrap();
+    let f = open(Some(&path));
+    assert!(matches!(f.chat.snapshot().unwrap().as_slice(), [ChatItem::Notice { .. }]));
+    let line = json!({ "type": "user", "uuid": "u1", "message": { "content": "hi" } });
+    std::fs::write(&path, line.to_string()).unwrap();
+    f.chat.on_transcript(&path);
+    assert!(matches!(f.take_events().as_slice(), [ChatEvent::Snapshot { items }] if items.len() == 1));
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -108,6 +108,16 @@ const DialogDescription = React.forwardRef<
 ));
 DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
+/**
+ * Override per una modale centrata e compatta: `DialogContent` di default
+ * riempie lo schermo (`inset-10`), pensato per dialoghi a schermo intero come
+ * le Impostazioni. I dialoghi semplici (aggiornamento plugin, workspace) lo
+ * usano per tornare a una larghezza massima e al centramento.
+ * `inset-auto` e' necessario per annullare `inset-10` del default.
+ */
+export const DIALOG_COMPACT =
+  "inset-auto left-1/2 top-1/2 max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2";
+
 export {
   Dialog,
   DialogPortal,

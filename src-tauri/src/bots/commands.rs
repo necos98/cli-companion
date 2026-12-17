@@ -93,6 +93,16 @@ pub fn bot_launches(state: State<BotSettingsStore>, workspace_agent: Option<Stri
     state.read(|s| launches::bot_launches(&s.agents, &agent, &AgentCatalog::current()))
 }
 
+fn apply_chat_settings(bot: &mut AgentBot, settings: crate::chat::ChatLaunchSettings) {
+    // Il nuovo modello potrebbe non supportare il livello del ruolo.
+    if settings.model.is_some() || settings.effort.is_some() {
+        bot.effort = settings.effort;
+    }
+    if let Some(model) = settings.model {
+        bot.model = super::agent::ModelChoice::Id(model);
+    }
+}
+
 /// Prepara il lancio di un Bot nel tab `tab_id` che il frontend sta per aprire:
 /// le variabili d'ambiente dell'agente vengono messe da parte per `pty_spawn`. Un Bot
 /// con `work` riceve lo standard di ingegneria interattivo (vedi `engineering_standard`).
@@ -102,16 +112,20 @@ pub async fn bot_interactive_launch(
     workspace_id: String,
     bot_id: String,
     tab_id: String,
+    settings: Option<crate::chat::ChatLaunchSettings>,
 ) -> Result<BotTabLaunch, String> {
     crate::blocking(move || {
         if !crate::ipc::is_valid_tab_id(&tab_id) {
             return Err("Identificativo del tab non valido.".to_string());
         }
         let ws = app.state::<WorkspaceStore>().find(&workspace_id).ok_or("Workspace non trovato.")?;
-        let bot = app
+        let mut bot = app
             .state::<BotSettingsStore>()
             .read(|s| s.agents.iter().find(|b| b.id == bot_id).cloned())
             .ok_or("Bot non trovato.")?;
+        if let Some(settings) = settings {
+            apply_chat_settings(&mut bot, settings);
+        }
         // Il disco serve solo se il Bot ha una skill dell'utente.
         let user_skills = match &bot.skill {
             Some(SkillRef::User(_)) => crate::user_skills::list(&crate::user_skills::store_dir(&data_dir(&app)?))?,
@@ -147,13 +161,17 @@ pub async fn bot_restore_env(
     bot_id: String,
     agent_id: String,
     tab_id: String,
+    settings: Option<crate::chat::ChatLaunchSettings>,
 ) -> Result<BotTabRestore, String> {
     crate::blocking(move || {
         if !crate::ipc::is_valid_tab_id(&tab_id) {
             return Err("Identificativo del tab non valido.".to_string());
         }
         let ws = app.state::<WorkspaceStore>().find(&workspace_id).ok_or("Workspace non trovato.")?;
-        let bot = app.state::<BotSettingsStore>().read(|s| s.agents.iter().find(|b| b.id == bot_id).cloned());
+        let mut bot = app.state::<BotSettingsStore>().read(|s| s.agents.iter().find(|b| b.id == bot_id).cloned());
+        if let (Some(bot), Some(settings)) = (bot.as_mut(), settings) {
+            apply_chat_settings(bot, settings);
+        }
         // Sempre, anche se il Bot e' cambiato: la riga salvata di un agente che porta
         // il file nel comando lo nomina e la CLI rifiuta un file che non c'e'.
         let standard = standard_file(&app, &ws);

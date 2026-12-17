@@ -11,9 +11,16 @@ import type { TabEntry } from "../stores/tabs";
  */
 export async function stageBotRestoreEnvs(tabs: readonly TabEntry[]): Promise<string | null> {
   const warnings = await Promise.all(
-    botRestoreTargets(tabs).map(async (target) => {
+    botRestoreTargets(tabs.filter((tab) => !tab.pendingLaunch)).map(async (target) => {
       try {
-        const restored = await api.botRestoreEnv(target.workspaceId, target.botId, target.agentId, target.tabId);
+        const settings = tabs.find((tab) => tab.key === target.tabId)?.launchSettings;
+        const restored = await api.botRestoreEnv(
+          target.workspaceId,
+          target.botId,
+          target.agentId,
+          target.tabId,
+          settings,
+        );
         return restored.warning;
       } catch (e) {
         report("ripristino dell'ambiente di un Bot", e);
@@ -33,13 +40,19 @@ export async function stageBotRestoreEnvs(tabs: readonly TabEntry[]): Promise<st
 export async function stageBuiltinRestoreEnvs(tabs: readonly TabEntry[]): Promise<string | null> {
   const warnings = await Promise.all(
     tabs
-      .filter((t) => t.launchId?.startsWith("builtin:") && t.agentId !== undefined)
+      .filter((t) => !t.pendingLaunch && t.launchId?.startsWith("builtin:") && t.agentId !== undefined)
       .map(async (t) => {
         let warning: string | null = null;
         try {
           warning = await api.headroomStageEnv(t.workspaceId, t.agentId!, t.key);
         } catch (e) {
           report("ripristino dell'ambiente Headroom", e);
+        }
+        if (t.launchSettings) {
+          await api.chatInteractiveCommand(t.agentId!, t.launchSettings, t.key).catch((e) => {
+            report("ripristino delle impostazioni della chat", e);
+            warning ??= "Non è stato possibile ripristinare il modello e il ragionamento della chat.";
+          });
         }
         await api.chatStageLaunch(t.agentId!, t.key).catch((e) => report("ripristino della chat", e));
         return warning;

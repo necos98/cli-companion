@@ -47,6 +47,10 @@ use session::CodexChat;
 pub(super) use catalog::server_models;
 
 impl ChatBridge for Codex {
+    fn interactive_mode(&self) -> Option<crate::agents::PermissionMode> {
+        Some(crate::agents::PermissionMode::Bypass)
+    }
+
     /// Le card di permesso rispondono al server (`accept` / `acceptForSession` /
     /// `decline`) e `turn/interrupt` ferma il turno.
     fn features(&self) -> ChatFeatures {

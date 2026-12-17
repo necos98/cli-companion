@@ -1,7 +1,15 @@
 import { IS_LINUX } from "../lib/platform";
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
-import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DIALOG_COMPACT,
+} from "./ui/dialog";
 import { Input } from "./ui/input";
 import { api } from "../lib/tauri";
 import type { Workspace } from "../lib/tauri";
@@ -51,7 +59,7 @@ export default function AddWorkspaceDialog({ isOpen, onClose, onAdded }: Props) 
         if (!o) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className={DIALOG_COMPACT}>
         <DialogHeader>
           <DialogTitle>Nuovo workspace</DialogTitle>
         </DialogHeader>

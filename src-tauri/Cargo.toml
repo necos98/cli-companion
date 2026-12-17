@@ -1,6 +1,6 @@
 [package]
 name = "cli-companion"
-version = "1.1.0"
+version = "1.2.0"
 description = "CLI companion con terminali integrati Windows + WSL"
 authors = ["necos98"]
 edition = "2021"

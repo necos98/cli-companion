@@ -142,12 +142,16 @@ export function useComposerDraft(tabId: string) {
 
   /** Dopo un invio riuscito: via testo e allegati inviati (gli altri restano). */
   const clearSent = useCallback(
-    (sentIds: readonly string[]) =>
+    (sentText: string, sentIds: readonly string[]) =>
       update((d) => {
         for (const a of d.attachments) {
           if (a.id && sentIds.includes(a.id) && a.previewUrl?.startsWith("blob:")) URL.revokeObjectURL(a.previewUrl);
         }
-        return { ...d, text: "", attachments: d.attachments.filter((a) => !a.id || !sentIds.includes(a.id)) };
+        return {
+          ...d,
+          text: d.text === sentText ? "" : d.text,
+          attachments: d.attachments.filter((a) => !a.id || !sentIds.includes(a.id)),
+        };
       }),
     [update],
   );

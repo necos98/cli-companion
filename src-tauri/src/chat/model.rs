@@ -115,6 +115,16 @@ pub struct ChatUsage {
     pub output_tokens: u64,
 }
 
+/// Totali della sessione e dimensione del contesto, quando disponibili.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ChatSessionUsage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub context_tokens: Option<u64>,
+    pub context_window: Option<u64>,
+}
+
 /// Un elemento della conversazione. Ogni elemento ha un `id` non vuoto: un
 /// `Upsert` con lo stesso id lo sostituisce (idempotente).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -187,6 +197,8 @@ pub enum ChatEvent {
     AppendText { id: String, delta: String },
     /// Toglie un elemento.
     Remove { id: String },
+    /// Aggiorna i contatori della sessione.
+    UsageUpdated { usage: ChatSessionUsage },
     /// La sorgente e' finita: la lista resta leggibile.
     Closed { reason: Option<String> },
 }

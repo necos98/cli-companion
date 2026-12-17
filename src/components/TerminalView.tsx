@@ -17,6 +17,7 @@ import { RESTORE_SEPARATOR, SCROLLBACK_LINES, SCROLLBACK_SAVE_MS } from "../lib/
 import { cn } from "../lib/utils";
 import PaneHeader from "./PaneHeader";
 import ChatView from "./chat/ChatView";
+import { settleChatLaunch } from "../app/actions/chatLaunch";
 import type { ChatPaneInfo } from "./chat/ChatView";
 import { useInertRef } from "./workbench/useInertRef";
 import type { PaneView } from "../stores/paneView";
@@ -39,6 +40,8 @@ interface Props {
   workspaceId: string;
   /** Comando dell'avvio da eseguire all'apertura ("" = shell semplice). */
   initialCommand: string;
+  pendingLaunch?: boolean;
+  starting?: boolean;
   /** Tab ripristinato da una sessione precedente: mostra prima la cronologia salvata. */
   restore?: boolean;
   /** Posizione e dimensione nell'area del gruppo, in percentuale. */
@@ -118,6 +121,8 @@ function TerminalView({
   tabId,
   workspaceId,
   initialCommand,
+  pendingLaunch,
+  starting,
   restore = false,
   rect,
   active,
@@ -180,11 +185,14 @@ function TerminalView({
   // Catturato al mount: modifiche successive agli avvii valgono
   // solo per i terminali aperti dopo.
   const pendingCommandRef = useRef(initialCommand);
+  pendingCommandRef.current = initialCommand;
+  const terminalEnabled = !pendingLaunch || starting === true;
   const cwdRef = useRef(cwd);
   // I tab automatici non si ripristinano: niente salvataggio dello scrollback.
   const skipScrollbackRef = useRef(automation !== undefined);
 
   useEffect(() => {
+    if (!terminalEnabled) return;
     const el = containerRef.current;
     if (!el) return;
 
@@ -288,9 +296,12 @@ function TerminalView({
       // L'agente del tab può riscrivere la riga (es. per collegare il TUI al server della chat).
       void resolveLaunchCommand(wantedCommand, (command) => api.chatLaunchCommand(tabId, command))
         .then((command) => api.ptyWrite(s, buildLaunchInput(command)))
+        .then(() => {
+          if (!disposed) settleChatLaunch(tabId);
+        })
         // Tab chiuso mentre si attendeva la riga: la scrittura fallisce e non e' un errore da mostrare.
         .catch((e) => {
-          if (!disposed) report("avvio del comando nel terminale", e);
+          if (!disposed && !settleChatLaunch(tabId, e)) report("avvio del comando nel terminale", e);
         });
       status.markEnter();
     };
@@ -398,7 +409,9 @@ function TerminalView({
           if (disposed) return;
           if (e.kind === "exit") {
             status.markIdle();
-            onExitRef.current(tabId);
+            if (!settleChatLaunch(tabId, new Error("Il terminale è terminato durante l'avvio."))) {
+              onExitRef.current(tabId);
+            }
             return;
           }
           term.write(e.data);
@@ -452,6 +465,7 @@ function TerminalView({
         }
       } catch (err) {
         if (disposed) return;
+        settleChatLaunch(tabId, err);
         term.writeln(`\x1b[1;31m${String(err)}\x1b[0m`);
       }
     })();
@@ -492,7 +506,7 @@ function TerminalView({
     // `tabId` e' la chiave React del componente e il workspace di un tab non cambia
     // mai: finche' il terminale e' montato le dipendenze sono costanti, quindi
     // l'effetto gira una volta sola (un cambio ucciderebbe il pty).
-  }, [tabId, workspaceId]);
+  }, [tabId, workspaceId, terminalEnabled]);
 
   // Quando il pannello torna visibile, riadatta il terminale alla dimensione reale.
   useEffect(() => {
@@ -511,14 +525,14 @@ function TerminalView({
   }, [active]);
 
   // Con la chat mostrata la tastiera e' del composer: xterm resta montato ma inerte.
-  const chatShown = chatAgentId !== null && paneView === "chat";
+  const chatShown = chatAgentId !== null && (pendingLaunch || paneView === "chat");
   const hostInertRef = useInertRef(chatShown);
   const switcher = useMemo(
     () =>
-      chatAgentId !== null && onPaneViewChange
+      chatAgentId !== null && !pendingLaunch && onPaneViewChange
         ? { current: paneView, onChange: (view: PaneView) => onPaneViewChange(tabId, view) }
         : undefined,
-    [chatAgentId, paneView, onPaneViewChange, tabId],
+    [chatAgentId, pendingLaunch, paneView, onPaneViewChange, tabId],
   );
 
   // La tastiera va solo al pannello attivo del gruppo attivo; tornando al
@@ -608,6 +622,8 @@ function TerminalView({
                 <ChatView
                   tabId={tabId}
                   agentId={chatAgentId}
+                  prelaunch={pendingLaunch}
+                  starting={starting}
                   focused={focused}
                   active={active}
                   awaitingAnswer={awaitingAnswer}

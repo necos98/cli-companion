@@ -161,7 +161,12 @@ impl PiChat {
         if line.len() > COMMAND_LINE_MAX {
             return Err("Il messaggio e' troppo lungo una volta codificato: accorcialo".to_string());
         }
-        self.shared.link()?.send(&line)
+        self.shared.link()?.send(&line)?;
+        // Il messaggio compare subito; l'eco dell'estensione lo sostituira'.
+        let mut inner = self.shared.inner();
+        let (_, events) = inner.mirror.sent_from_chat(text);
+        self.shared.emit_all(events);
+        Ok(())
     }
 }
 
@@ -170,6 +175,10 @@ impl ChatSession for PiChat {
     /// `Snapshot`); fino ad allora la chat dice che si sta collegando.
     fn snapshot(&self) -> Result<Vec<ChatItem>, String> {
         Ok(vec![link_notice(NoticeLevel::Info, CONNECTING)])
+    }
+
+    fn ready_to_send(&self) -> bool {
+        self.shared.link().is_ok()
     }
 
     fn send(&self, command: ChatCommand) -> Result<(), String> {

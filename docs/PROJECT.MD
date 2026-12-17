@@ -1,162 +1,173 @@
-# Progetto
+# Project
 
-Il **Progetto** è uno strato organizzativo opzionale sopra la coda dei task di un workspace: una **roadmap** fatta di
-**milestone**, gli **obiettivi**, un **backlog** (bug, feature, debito, idee), le **decisioni** prese e una **storia**
-degli eventi. Serve a tenere una visione a lungo termine del progetto senza file di tracciamento sparsi nel
-repository: tutto vive nei dati dell'app.
+The **Project** is an optional organisational layer above a workspace's task queue: a **roadmap**
+made of **milestones**, the **goals**, a **backlog** (bugs, features, debt, ideas), the recorded
+**decisions**, and a **history** of events. It keeps a long-term view of the project without
+scattering tracking files in the repository: everything lives in the app's data.
 
-È **puramente organizzativo**: scheduler, coda, branch, worktree e consegna non lo conoscono e non cambiano. I "goal"
-della v0.26, rimossi nella v0.28 (commit `387a201`), erano invece legati all'esecuzione (branch `goal/`, task
-`deliver`, correzione a giri): è il precedente da non ripetere.
+It is **purely organisational**: the scheduler, queue, branches, worktrees, and delivery don't know
+it and don't change. The v0.26 "goals", removed in v0.28 (commit `387a201`), were instead tied to
+execution (`goal/` branches, `deliver` tasks, round-based correction): that's the precedent not to
+repeat.
 
-Il codice sta in `src-tauri/src/project.rs` e `src-tauri/src/project/`; il cablaggio con la board e i tool MCP in
-`src-tauri/src/automation/project.rs`. Dipendenze e posto nella mappa dei moduli sono in [DESIGN.MD](DESIGN.MD),
-"`project/`". Questo documento descrive il backend: modello, regole, persistenza, proposte, comandi ed evento, i due
-tool MCP, il collegamento tra obiettivi e task, il flusso dei task che aggiorna il progetto da solo, il Bot Project
-Manager che lo gestisce in conversazione con l'utente e l'interfaccia nell'app.
+The code lives in `src-tauri/src/project.rs` and `src-tauri/src/project/`; the wiring with the board
+and the MCP tools in `src-tauri/src/automation/project.rs`. Dependencies and place in the module map
+are in [DESIGN.MD](DESIGN.MD), "`project/`". This document describes the backend: model, rules,
+persistence, proposals, commands and event, the two MCP tools, the link between goals and tasks, the
+task flow that updates the project by itself, the Project Manager Bot that manages it in
+conversation with the user, and the in-app interface.
 
-## Interruttore
+## Switch
 
-`project_enabled` nel workspace (`workspaces.json`), **spento di default** e scritto solo quando è acceso. Si cambia
-con il comando `set_project_enabled(id, value)`, che restituisce il `Workspace` aggiornato.
+`project_enabled` in the workspace (`workspaces.json`), **off by default** and written only when on.
+It's changed with the `set_project_enabled(id, value)` command, which returns the updated
+`Workspace`.
 
-Con il Progetto **spento**:
+With the Project **off**:
 
-- non si crea nessun file;
-- `project_get` funziona (legge, se c'è, il file già salvato) e non crea nulla;
-- le modifiche (`project_proposal_decide`, `project_backlog_add`, `project_backlog_close` e la registrazione di una
-  proposta) sono rifiutate: «il Progetto e' spento per questo workspace: attivalo nelle impostazioni»;
-- i tool MCP `get_project` e `propose_project_changes` e il campo `goal` dei task non compaiono: elenco dei tool,
-  schemi e istruzioni restano quelli di sempre (vedi "Tool MCP");
-- la conclusione dei task non scrive nulla nel progetto e `get_task` non porta il blocco `goal` (vedi "Il flusso
-  dei task");
-- nessun comportamento esistente cambia.
+- no file is created;
+- `project_get` works (it reads the already-saved file, if any) and creates nothing;
+- mutations (`project_proposal_decide`, `project_backlog_add`, `project_backlog_close`, and
+  registering a proposal) are refused: "the Project is disabled for this workspace: enable it in the
+  workspace settings";
+- the MCP tools `get_project` and `propose_project_changes` and the tasks' `goal` field don't
+  appear: the tool list, schemas, and instructions stay as always (see "MCP tools");
+- task completion writes nothing to the project and `get_task` doesn't carry the `goal` block (see
+  "The task flow");
+- no existing behaviour changes.
 
-Spegnerlo **non cancella** i dati già salvati: riaccendendolo si ritrovano.
+Turning it off **doesn't delete** the already-saved data: turning it back on finds it again.
 
-## Modello
+## Model
 
-La gerarchia è roadmap → milestone → obiettivi → task, e **ogni livello è facoltativo**: un obiettivo può non avere
-milestone, un progetto può non avere roadmap. Un task si collega a un obiettivo con il suo campo `goal` (vedi
-"Obiettivo dei task").
+The hierarchy is roadmap → milestone → goals → tasks, and **every level is optional**: a goal can
+have no milestone, a project can have no roadmap. A task links to a goal with its `goal` field (see
+"Tasks' goal").
 
-### Id
+### Ids
 
-Gli id li sceglie chi propone, con la stessa regola dei task: `^[a-z0-9][a-z0-9-]{0,39}$`, unici **per tipo** (una
-milestone e un obiettivo possono chiamarsi entrambi `auth`). Servono perché una stessa proposta possa creare un
-obiettivo e riferirlo nell'operazione successiva. Un elemento del backlog aggiunto dall'interfaccia riceve un id
-ricavato dal titolo (`crash-all-avvio`, poi `crash-all-avvio-2`...). Le proposte hanno id generati dall'app
-(`pp-<millisecondi>-<n>`).
+Ids are chosen by whoever proposes them, with the same rule as tasks: `^[a-z0-9][a-z0-9-]{0,39}$`,
+unique **per type** (a milestone and a goal can both be called `auth`). They're needed so a single
+proposal can create a goal and reference it in the next operation. A backlog item added from the UI
+receives an id derived from its title (`crash-all-avvio`, then `crash-all-avvio-2`…). Proposals have
+app-generated ids (`pp-<milliseconds>-<n>`).
 
 ### Milestone
 
-`id`, `title`, `description`, `target_date` facoltativa (`YYYY-MM-DD`, una data che esiste), `state`. La posizione
-nella roadmap è l'ordine dell'elenco: una milestone nuova va in fondo, `reorder_roadmap` cambia l'ordine.
+`id`, `title`, `description`, optional `target_date` (`YYYY-MM-DD`, a date that exists), `state`. The
+position in the roadmap is the list order: a new milestone goes at the end, `reorder_roadmap`
+changes the order.
 
-Stati: `draft` (bozza, di partenza) → `frozen` (congelata) → `done`. Le transizioni ammesse sono:
+States: `draft` (draft, the starting point) → `frozen` (frozen) → `done`. The allowed transitions
+are:
 
-| Da | A | Significato |
+| From | To | Meaning |
 |---|---|---|
-| `draft` | `frozen` | congela: perimetro e data diventano un impegno |
-| `frozen` | `draft` | scongela: rilascia l'impegno, quindi è una ripianificazione (vedi sotto) |
-| `draft` o `frozen` | `done` | chiude |
+| `draft` | `frozen` | freeze: scope and date become a commitment |
+| `frozen` | `draft` | unfreeze: releases the commitment, so it's a replan (see below) |
+| `draft` or `frozen` | `done` | close |
 
-Ogni altro cambio (per esempio da `done`, o verso lo stesso stato) è rifiutato.
+Any other change (e.g. from `done`, or to the same state) is refused.
 
-### Obiettivo
+### Goal
 
-`id`, `title`, `description`, `milestone` facoltativa, `state`: `open` (di partenza) | `done` | `dropped`,
-`completions`: i task collegati conclusi `done`, registrati dall'app (`task_id`, `title`, `summary` del report,
-`at`; vedi "Il flusso dei task").
+`id`, `title`, `description`, optional `milestone`, `state`: `open` (starting) | `done` | `dropped`,
+`completions`: the linked tasks concluded `done`, recorded by the app (`task_id`, `title`, `summary`
+of the report, `at`; see "The task flow").
 
-Un obiettivo **non si rimuove** se qualcosa lo riferisce: un task della board collegato, un completamento
-registrato, un elemento del backlog promosso in esso o una decisione collegata. In quel caso lo si porta a `dropped`. La regola sta in un punto solo
-(`ensure_removable` in `project/apply/goals.rs`).
+A goal **is not removed** if something references it: a linked board task, a recorded completion, a
+backlog item promoted into it, or a linked decision. In that case it's taken to `dropped`. The rule
+lives in a single place (`ensure_removable` in `project/apply/goals.rs`).
 
-### Elemento del backlog
+### Backlog item
 
-`id`, `kind`: `bug` | `feature` | `debt` | `idea`, `title`, `body`, `goal` facoltativo (l'obiettivo in cui è stato
-promosso), `state`: `inbox` (appena arrivato, di partenza) | `backlog` (accolto) | `closed`, `source` (chi l'ha
-portato: `{"kind": "user"}`, `{"kind": "task", "id": "<task>"}` o `{"kind": "pm"}`), `created_at`.
+`id`, `kind`: `bug` | `feature` | `debt` | `idea`, `title`, `body`, optional `goal` (the goal it was
+promoted into), `state`: `inbox` (just arrived, starting) | `backlog` (accepted) | `closed`,
+`source` (who brought it: `{"kind": "user"}`, `{"kind": "task", "id": "<task>"}` or
+`{"kind": "pm"}`), `created_at`.
 
-### Decisione
+### Decision
 
-`id`, `title`, `context`, `decision`, `alternatives`, `goals` (obiettivi collegati), `decided_at` (l'istante in cui
-è entrata nel progetto). È **immutabile**: non si modifica né si rimuove; al massimo viene marcata `superseded_by`
-un'altra decisione, che deve esistere ed essere **in vigore** (non a sua volta sostituita). Così le sostituzioni non
-formano cicli. Una decisione non sostituisce se stessa.
+`id`, `title`, `context`, `decision`, `alternatives`, `goals` (linked goals), `decided_at` (the
+instant it entered the project). It's **immutable**: it's neither modified nor removed; at most it's
+marked `superseded_by` another decision, which must exist and be **in force** (not itself
+superseded). That way replacements form no cycles. A decision doesn't supersede itself.
 
-### Storia
+### History
 
-Eventi solo in aggiunta: `at` (istante), `kind`, `text` breve (titolo dell'elemento o motivo, al massimo 200
-caratteri), `refs` (riferimenti `{entity, id}`, con `entity` `milestone` | `goal` | `backlog` | `decision` |
-`proposal`) e `author`. Ogni modifica, che arrivi da una proposta approvata o da un'azione diretta, produce i suoi
-eventi; scartare una proposta produce `proposal_discarded`. Il file tiene le **ultime 1000** voci.
+Append-only events: `at` (instant), `kind`, a short `text` (the element's title or a reason, at most
+200 characters), `refs` (references `{entity, id}`, with `entity` `milestone` | `goal` | `backlog` |
+`decision` | `proposal`), and `author`. Every change, whether from an approved proposal or a direct
+action, produces its events; discarding a proposal produces `proposal_discarded`. The file keeps the
+**last 1000** entries.
 
-Tipi: `milestone_created`, `milestone_updated`, `milestone_frozen`, `milestone_unfrozen`, `milestone_done`,
-`milestone_removed`, `roadmap_reordered`, `goal_created`, `goal_updated`, `goal_removed`, `backlog_created`,
-`backlog_updated`, `backlog_closed`, `backlog_removed`, `decision_added`, `decision_superseded`, `replanned`,
-`proposal_approved`, `proposal_discarded`, `task_completed`, `task_failed`, `review_issues`. Gli eventi delle
-operazioni portano come autore chi ha proposto; `proposal_approved` e `proposal_discarded` l'utente; gli eventi
-dei task conclusi (vedi "Il flusso dei task") il task (`{"kind": "task", "id": "<task>"}`), con il titolo del task
-come testo e l'obiettivo come riferimento.
+Kinds: `milestone_created`, `milestone_updated`, `milestone_frozen`, `milestone_unfrozen`,
+`milestone_done`, `milestone_removed`, `roadmap_reordered`, `goal_created`, `goal_updated`,
+`goal_removed`, `backlog_created`, `backlog_updated`, `backlog_closed`, `backlog_removed`,
+`decision_added`, `decision_superseded`, `replanned`, `proposal_approved`, `proposal_discarded`,
+`task_completed`, `task_failed`, `review_issues`. The events of operations carry as author whoever
+proposed them; `proposal_approved` and `proposal_discarded` the user; the events of concluded tasks
+(see "The task flow") the task (`{"kind": "task", "id": "<task>"}`), with the task title as text and
+the goal as reference.
 
-### Limiti
+### Limits
 
-| Cosa | Limite |
+| What | Limit |
 |---|---|
-| Titolo | 120 caratteri |
-| Descrizione, corpo, contesto, decisione, alternative | 10.000 caratteri |
-| Motivo di una proposta o di una ripianificazione | 2.000 caratteri |
-| Milestone / obiettivi / elementi del backlog / decisioni | 100 / 500 / 2.000 / 1.000 |
-| Obiettivi collegati a una decisione | 50 |
-| Operazioni in una proposta | 100 |
-| Proposte in attesa | 20 |
-| Voci della storia conservate | 1.000 |
-| Completamenti conservati per obiettivo (i più vecchi escono) | 500 |
-| Riepilogo di un completamento | 1.000 caratteri |
+| Title | 120 characters |
+| Description, body, context, decision, alternatives | 10,000 characters |
+| Reason of a proposal or a replan | 2,000 characters |
+| Milestones / goals / backlog items / decisions | 100 / 500 / 2,000 / 1,000 |
+| Goals linked to a decision | 50 |
+| Operations in a proposal | 100 |
+| Pending proposals | 20 |
+| History entries kept | 1,000 |
+| Completions kept per goal (the oldest fall out) | 500 |
+| Summary of a completion | 1,000 characters |
 
-I testi si salvano senza spazi iniziali e finali; un titolo vuoto è rifiutato.
+Texts are saved without leading or trailing spaces; an empty title is refused.
 
-## Milestone congelata e ripianificazione
+## Frozen milestone and replanning
 
-Una milestone **congelata** ha perimetro (gli obiettivi che contiene) e data come impegno. Un'operazione che li tocca
-è ammessa solo come **ripianificazione esplicita**: il campo `replan: {"reason": "..."}` sull'operazione, con un
-motivo non vuoto. Senza `replan` la validazione la rifiuta («milestone m1 is frozen...»); con `replan` passa e la
-storia registra un evento `replanned` con il motivo e i riferimenti alle milestone congelate toccate e all'elemento
-cambiato.
+A **frozen** milestone has scope (the goals it contains) and date as a commitment. An operation that
+touches them is allowed only as an **explicit replan**: the `replan: {"reason": "..."}` field on the
+operation, with a non-empty reason. Without `replan`, validation refuses it ("milestone m1 is
+frozen..."); with `replan` it passes and the history records a `replanned` event with the reason and
+the references to the touched frozen milestones and to the changed element.
 
-Toccano l'impegno:
+These touch the commitment:
 
-- `update_milestone` che cambia `target_date` (anche toglierla);
-- `set_milestone_state` da `frozen` a `draft` (scongelare);
-- `remove_milestone` di una milestone congelata (che, come ogni milestone, deve essere già senza obiettivi);
-- `create_goal` dentro una milestone congelata;
-- `update_goal` che sposta l'obiettivo dentro o fuori una milestone congelata (spostarlo tra due congelate è una
-  sola ripianificazione su entrambe);
-- `remove_goal` di un obiettivo dentro una milestone congelata.
+- `update_milestone` changing `target_date` (even removing it);
+- `set_milestone_state` from `frozen` to `draft` (unfreezing);
+- `remove_milestone` of a frozen milestone (which, like any milestone, must already be without
+  goals);
+- `create_goal` inside a frozen milestone;
+- `update_goal` moving the goal into or out of a frozen milestone (moving it between two frozen ones
+  is a single replan on both);
+- `remove_goal` of a goal inside a frozen milestone.
 
-Non lo toccano, e non vogliono `replan`: titolo e descrizione della milestone, una `target_date` uguale a quella
-attuale, titolo, descrizione e stato di un obiettivo (portarlo a `done` o `dropped` è avanzamento, non perimetro),
-chiudere una milestone (`done`), riordinare la roadmap. Un `replan` su un'operazione che non tocca una milestone
-congelata è rifiutato: la storia non deve registrare ripianificazioni che non ci sono state.
+These don't touch it, and want no `replan`: the milestone's title and description, a `target_date`
+equal to the current one, a goal's title, description, and state (taking it to `done` or `dropped`
+is progress, not scope), closing a milestone (`done`), reordering the roadmap. A `replan` on an
+operation that doesn't touch a frozen milestone is refused: history must not record replans that
+didn't happen.
 
-Le operazioni di una proposta si valutano in ordine, ciascuna sullo stato lasciato dalle precedenti: congelare una
-milestone e poi aggiungerle un obiettivo nella stessa proposta richiede `replan`.
+A proposal's operations are evaluated in order, each on the state left by the previous ones:
+freezing a milestone and then adding a goal to it in the same proposal requires `replan`.
 
-## Proposte
+## Proposals
 
-L'agente propone, l'utente approva, come per le proposte di impostazioni. Una proposta ha `id`, `author`, `reason`
-(obbligatorio), la lista ordinata di `operations` e `created_at`.
+The agent proposes, the user approves, as with settings proposals. A proposal has `id`, `author`,
+`reason` (required), the ordered list of `operations`, and `created_at`.
 
-Operazioni (`{"op": "<nome>", ...}`; campi sconosciuti rifiutati):
+Operations (`{"op": "<name>", ...}`; unknown fields refused):
 
-| Operazione | Campi |
+| Operation | Fields |
 |---|---|
 | `create_milestone` | `id`, `title`, `description?`, `target_date?` |
 | `update_milestone` | `id`, `set: {title?, description?, target_date?}`, `replan?` |
 | `set_milestone_state` | `id`, `state` (`draft` \| `frozen` \| `done`), `replan?` |
-| `reorder_roadmap` | `order`: tutti gli id delle milestone, ciascuno una volta |
+| `reorder_roadmap` | `order`: all the milestone ids, each once |
 | `remove_milestone` | `id`, `replan?` |
 | `create_goal` | `id`, `title`, `description?`, `milestone?`, `replan?` |
 | `update_goal` | `id`, `set: {title?, description?, milestone?, state?}`, `replan?` |
@@ -167,297 +178,319 @@ Operazioni (`{"op": "<nome>", ...}`; campi sconosciuti rifiutati):
 | `add_decision` | `id`, `title`, `context?`, `decision`, `alternatives?`, `goals?` |
 | `supersede_decision` | `id`, `by` |
 
-Nelle patch (`set`) cambiano solo i campi presenti; `null` azzera i campi facoltativi (`target_date`, `milestone`,
-`goal`); una patch vuota è rifiutata. Portare un elemento del backlog a `closed` produce `backlog_closed`. Le
-decisioni non si rimuovono.
+In patches (`set`) only the present fields change; `null` clears optional fields (`target_date`,
+`milestone`, `goal`); an empty patch is refused. Taking a backlog item to `closed` produces
+`backlog_closed`. Decisions are not removed.
 
-Regole:
+Rules:
 
-- **Una sola funzione pura** applica le operazioni: `apply_ops` (`project/apply.rs`). Lavora su una copia e
-  restituisce la copia con gli eventi; la stessa funzione valida (si scarta il risultato) e applica (lo si tiene).
-- **Tutto o niente**: al primo errore nulla cambia. L'errore indica l'operazione: `operations[2]: goal not found: g9`.
-- **Validazione alla creazione e all'approvazione**: una proposta si registra solo se è valida sullo stato di quel
-  momento e, all'approvazione, si rivalida sullo stato corrente (come `proposal_decide` per i task). Se nel frattempo
-  qualcosa è cambiato (un id ora occupato, una milestone congelata), l'approvazione è rifiutata con l'errore e la
-  proposta resta in attesa: l'utente la può scartare.
-- **Sostituzione**: una proposta in attesa si può sostituire con una nuova (`replaces`, per il tool MCP). La nuova si
-  valida come ogni altra, prende la posizione della vecchia e non conta nel tetto delle 20 in attesa; se non è valida
-  la vecchia resta.
-- Approvare applica le operazioni, toglie la proposta e scrive gli eventi delle operazioni più `proposal_approved`;
-  scartare toglie la proposta e scrive solo `proposal_discarded`.
+- **A single pure function** applies the operations: `apply_ops` (`project/apply.rs`). It works on a
+  copy and returns the copy with the events; the same function validates (the result is discarded)
+  and applies (it's kept).
+- **All or nothing**: at the first error nothing changes. The error names the operation:
+  `operations[2]: goal not found: g9`.
+- **Validation at creation and at approval**: a proposal is registered only if it's valid on the
+  state of that moment and, at approval, it's revalidated on the current state (like
+  `proposal_decide` for tasks). If meanwhile something changed (an id now taken, a milestone
+  frozen), approval is refused with the error and the proposal stays pending: the user can discard
+  it.
+- **Replacement**: a pending proposal can be replaced by a new one (`replaces`, for the MCP tool).
+  The new one validates like any other, takes the old one's position, and doesn't count toward the
+  20-pending cap; if it's invalid the old one remains.
+- Approving applies the operations, removes the proposal, and writes the operation events plus
+  `proposal_approved`; discarding removes the proposal and writes only `proposal_discarded`.
 
-## Obiettivo dei task
+## Tasks' goal
 
-Un task della board può portare il campo facoltativo **`goal`**: l'id dell'obiettivo a cui contribuisce. È solo
-organizzativo: scheduler, worktree e consegna non lo guardano. Si scrive in `propose_tasks`, `update_proposal` e
-`update_task` (e in ogni altra via che legge una specifica di task, `parse_spec`); `null` in una modifica lo toglie.
+A board task can carry the optional **`goal`** field: the id of the goal it contributes to. It's only
+organisational: scheduler, worktree, and delivery don't look at it. It's written in `propose_tasks`,
+`update_proposal`, and `update_task` (and in any other path that reads a task spec, `parse_spec`);
+`null` in a change removes it.
 
-Regole (`automation/project.rs`, `check_task_goals`; la regola dell'obiettivo è `Project::check_task_goal` in
+Rules (`automation/project.rs`, `check_task_goals`; the goal's rule is `Project::check_task_goal` in
 `project/links.rs`):
 
-- l'obiettivo **esiste ed è `open`**; altrimenti `task 'a': goal not found: g9` o
+- the goal **exists and is `open`**; otherwise `task 'a': goal not found: g9` or
   `task 'a': goal g2 is not open: link tasks only to open goals`;
-- con il Progetto **spento** un `goal` valorizzato è rifiutato (`task 'a': cannot link goal g1: the Project is
+- with the Project **off**, a set `goal` is refused (`task 'a': cannot link goal g1: the Project is
   disabled for this workspace: ...`);
-- si **rivalida all'accettazione** di una proposta di task: se nel frattempo l'obiettivo è stato chiuso o rimosso
-  l'accettazione è rifiutata e la proposta resta in attesa;
-- una modifica del task che **non cambia** l'obiettivo non lo rivalida: un task resta collegato a un obiettivo che
-  poi si chiude;
-- un task senza `goal` non legge il Progetto: chi non lo usa non paga nulla.
+- it's **revalidated at acceptance** of a task proposal: if meanwhile the goal was closed or removed,
+  acceptance is refused and the proposal stays pending;
+- a task change that **doesn't change** the goal doesn't revalidate it: a task stays linked to a goal
+  that later closes;
+- a task without `goal` doesn't read the Project: whoever doesn't use it pays nothing.
 
-Il progetto riceve i task collegati come `TaskLinks` (`project/links.rs`: id, titolo, stato, riepilogo dell'ultimo
-report, obiettivo): sono i task **presenti nella board**. Li usano il progresso di `get_project` e la regola di
-rimozione di un obiettivo, sia alla registrazione di una proposta sia all'approvazione.
+The project receives the linked tasks as `TaskLinks` (`project/links.rs`: id, title, state, summary
+of the last report, goal): they're the tasks **present in the board**. They're used by the
+`get_project` progress and by a goal's removal rule, both at proposal registration and at approval.
 
-Il **progresso** di un obiettivo (`{done, total}`, `TaskLinks::progress`) è:
+A goal's **progress** (`{done, total}`, `TaskLinks::progress`) is:
 
-- `done`: i completamenti registrati nell'obiettivo (vedi "Il flusso dei task");
-- `total`: `done` più i task collegati della board non ancora conclusi (`queued` o `running`) e non già registrati.
+- `done`: the completions recorded in the goal (see "The task flow");
+- `total`: `done` plus the linked board tasks not yet concluded (`queued` or `running`) and not
+  already recorded.
 
-I task archiviati escono dalla board, ma il loro completamento resta nell'obiettivo: il progresso sopravvive
-all'archiviazione. Un task `failed` non conta finché non riparte; un task `done` non registrato (concluso con il
-Progetto spento) non conta. Il progresso di una milestone è la somma di quello dei suoi obiettivi. All'approvazione dall'interfaccia (`project_proposal_decide`) li fornisce una sorgente registrata
-da `lib.rs` (`project::set_task_source(automation::goal_tasks)`), perché `project` non dipende da `automation`; i tool
-MCP li leggono dalla board e li passano nella `ProposalRequest`.
+Archived tasks leave the board, but their completion stays in the goal: progress survives
+archiving. A `failed` task doesn't count until it restarts; a `done` task not recorded (concluded
+with the Project off) doesn't count. A milestone's progress is the sum of its goals' progress. At
+approval from the UI (`project_proposal_decide`) they're provided by a source registered by `lib.rs`
+(`project::set_task_source(automation::goal_tasks)`), because `project` doesn't depend on
+`automation`; the MCP tools read them from the board and pass them in the `ProposalRequest`.
 
-Sul file della board `goal` è un campo del task (e della specifica nelle proposte), scritto solo se c'è. Lo schema
-resta 4: il passo 3 → 4 toglie ancora il `goal` dei vecchi goal della v0.26 dai file con schema 3, mentre una board
-già allo schema 4 conserva il nuovo campo.
+On the board file, `goal` is a task field (and of the spec in proposals), written only when present.
+The schema stays 4: step 3 → 4 still removes the old v0.26 goals' `goal` from schema-3 files, while
+a board already at schema 4 keeps the new field.
 
-## Tool MCP
+## MCP tools
 
-Due tool, solo per la sessione normale (`Role::Session`) e **solo con il Progetto acceso** nel workspace del tab:
-`whoami` lo dichiara con `project: true` (assente se spento) e il server MCP li mostra solo allora, insieme al campo
-`goal` dei task in `propose_tasks` e `update_task` e a una frase in più nelle istruzioni. Worker, revisore e
-pianificatore non li vedono mai. Nella tabella dei ruoli sono metodi con l'interruttore `Gate::Project`
-(`automation/roles.rs`); chiamati con il Progetto spento rispondono «the Project is disabled for this workspace: the
-user can enable it in the workspace settings». L'interruttore si legge all'avvio del server MCP: dopo averlo
-cambiato, i tool compaiono nelle sessioni aperte da quel momento.
+Two tools, only for the normal session (`Role::Session`) and **only with the Project enabled** in
+the tab's workspace: `whoami` declares it with `project: true` (absent when off) and the MCP server
+shows them only then, along with the tasks' `goal` field in `propose_tasks` and `update_task` and
+one more sentence in the instructions. Workers, reviewers, and planners never see them. In the role
+table they're methods with the `Gate::Project` switch (`automation/roles.rs`); called with the
+Project off they answer "the Project is disabled for this workspace: the user can enable it in the
+workspace settings". The switch is read at MCP server startup: after changing it, the tools appear
+in the sessions opened from then on.
 
 ### `get_project`
 
-Sola lettura (`project/agent_view.rs`). Senza argomenti restituisce un'**istantanea** compatta:
+Read-only (`project/agent_view.rs`). Without arguments it returns a compact **snapshot**:
 
-| Campo | Contenuto |
+| Field | Contents |
 |---|---|
-| `enabled` | l'interruttore |
-| `roadmap` | le milestone in ordine: `id`, `title`, `state`, `target_date?`, `tasks` (il progresso dei suoi obiettivi, vedi "Obiettivo dei task") e `goals` (`id`, `title`, `state`, `tasks`) |
-| `goals_without_milestone` | gli obiettivi **aperti** fuori dalla roadmap |
-| `backlog` | prima l'inbox, poi il backlog accolto (`id`, `kind`, `title`, `state`, `goal?`); i chiusi sono omessi; al massimo 100, gli altri contati in `backlog_not_shown` |
-| `decisions` | le ultime 10: `id`, `title`, `decision` (al massimo 300 caratteri), `superseded_by?` |
-| `history` | gli ultimi 20 eventi: `at`, `kind`, `text`, `by` (`user`, `pm`, `task:<id>`), `refs` (`goal:g1`...) |
-| `pending_proposals` | `id`, `by`, `reason` (al massimo 300 caratteri), numero di `operations` |
+| `enabled` | the switch |
+| `roadmap` | the milestones in order: `id`, `title`, `state`, `target_date?`, `tasks` (the progress of its goals, see "Tasks' goal") and `goals` (`id`, `title`, `state`, `tasks`) |
+| `goals_without_milestone` | the **open** goals outside the roadmap |
+| `backlog` | inbox first, then the accepted backlog (`id`, `kind`, `title`, `state`, `goal?`); closed ones are omitted; at most 100, the others counted in `backlog_not_shown` |
+| `decisions` | the last 10: `id`, `title`, `decision` (at most 300 characters), `superseded_by?` |
+| `history` | the last 20 events: `at`, `kind`, `text`, `by` (`user`, `pm`, `task:<id>`), `refs` (`goal:g1`...) |
+| `pending_proposals` | `id`, `by`, `reason` (at most 300 characters), number of `operations` |
 
-Descrizioni e corpi non ci sono: stanno nel dettaglio. Con `id` restituisce il **dettaglio** completo degli elementi
-con quell'id, uno per tipo (gli id sono unici per tipo): `milestone` (campi, `position`, obiettivi, progresso, task
-collegati ai suoi obiettivi), `goal` (campi, `completions` compresi, progresso, `linked_tasks` della board con id,
-titolo, stato e riepilogo, backlog promosso, decisioni collegate), `backlog_item`, `decision`; ognuno con gli ultimi 20 eventi della sua storia. Un id
-che non esiste è un errore.
+Descriptions and bodies aren't there: they're in the detail. With `id` it returns the full
+**detail** of the elements with that id, one per type (ids are unique per type): `milestone`
+(fields, `position`, goals, progress, tasks linked to its goals), `goal` (fields, `completions`
+included, progress, `linked_tasks` from the board with id, title, state, and summary, promoted
+backlog, linked decisions), `backlog_item`, `decision`; each with the last 20 events of its history.
+A non-existent id is an error.
 
 ### `propose_project_changes`
 
-Argomenti: `reason` (obbligatorio), `ops` (le operazioni della tabella sopra, al massimo 100) e `replaces`
-facoltativo (l'id di una proposta di progetto in attesa da sostituire). Lo schema delle operazioni è l'unione piatta
-dei loro campi, con i nomi presi da `ProjectOp::NAMES` (un test li confronta con il tipo); il server le legge una per
-una con il tipo `ProjectOp` (`operations[i]: unknown field ...`) e le valida tutte o niente con `apply_ops`. Restituisce
-`{proposal, status: "pending"}`: l'utente decide nell'app e l'agente non aspetta. Le proposte di una sessione portano
-l'autore `pm`.
+Arguments: `reason` (required), `ops` (the operations of the table above, at most 100), and optional
+`replaces` (the id of a pending project proposal to replace). The operation schema is the flat union
+of their fields, with the names taken from `ProjectOp::NAMES` (a test compares them with the type);
+the server reads them one by one with the `ProjectOp` type (`operations[i]: unknown field ...`) and
+validates them all-or-nothing with `apply_ops`. It returns `{proposal, status: "pending"}`: the user
+decides in the app and the agent doesn't wait. A session's proposals carry the author `pm`.
 
-## Il flusso dei task
+## The task flow
 
-Il progetto resta aggiornato **senza che nessuno debba ricordarselo**: alla conclusione di un task è l'app, non
-l'agente, a portarne l'esito nel progetto. Vale solo con il Progetto **acceso**; da spento nulla cambia.
+The project stays updated **without anyone having to remember it**: at a task's conclusion it's the
+app, not the agent, that carries its outcome into the project. It applies only with the Project
+**enabled**; when off nothing changes.
 
-Ogni conclusione passa di qui: `complete_task` (`completed` o `failed`), ogni altro passaggio a `failed` ("Ferma",
-avvio fallito, worker uscito) e "Segna come fatto" su un task fallito (`TaskAction::MarkDone`, dalla board). Il registro dell'automazione accoda `Effect::ProjectOutcome` con il task (id,
-titolo, `goal`, esito, riepilogo e `follow_ups` del report); l'effetto si applica fuori dal lock, su un thread
-dell'host, con `Host::record_task_outcome` → `project::commands::record_task_outcome`, che passa dalla persistenza
-di ogni altra modifica ed emette `project-update`. Un task senza `goal` e senza `follow_ups` non produce nulla. Il
-dominio è la funzione pura `Project::record_task_outcome` (`project/outcomes.rs`):
+Every conclusion passes through here: `complete_task` (`completed` or `failed`), every other
+transition to `failed` ("Stop", failed start, worker exited), and "Mark as done" on a failed task
+(`TaskAction::MarkDone`, from the board). The automation registry enqueues `Effect::ProjectOutcome`
+with the task (id, title, `goal`, outcome, summary, and `follow_ups` of the report); the effect is
+applied outside the lock, on a host thread, with `Host::record_task_outcome` →
+`project::commands::record_task_outcome`, which goes through the persistence of every other change
+and emits `project-update`. A task without `goal` and without `follow_ups` produces nothing. The
+domain is the pure function `Project::record_task_outcome` (`project/outcomes.rs`):
 
-| Esito del task | Con `goal` | `follow_ups` del report |
+| Task outcome | With `goal` | Report `follow_ups` |
 |---|---|---|
-| `done` | completamento nell'obiettivo (`task_id`, `title`, `summary` accorciato, `at`) ed evento `task_completed` | idee nell'inbox |
-| `done` di una revisione con verdetto `issues` | solo l'evento `review_issues` | idee nell'inbox |
-| `failed` | solo l'evento `task_failed` | idee nell'inbox (se c'è un report) |
-| `failed` poi segnato come fatto | come `done`, con il riepilogo del report del tentativo fallito (vuoto se non c'è) | nessuna: il report è quello del fallimento, che le ha già portate |
+| `done` | completion in the goal (`task_id`, `title`, shortened `summary`, `at`) and a `task_completed` event | ideas in the inbox |
+| `done` of a review with verdict `issues` | only the `review_issues` event | ideas in the inbox |
+| `failed` | only the `task_failed` event | ideas in the inbox (if there's a report) |
+| `failed` then marked as done | like `done`, with the failed attempt's report summary (empty if there is none) | none: the report is the failure's, which already carried them |
 
-- **Completamenti**: un task conta una volta sola (ripartito e concluso di nuovo, il nuovo completamento sostituisce
-  il vecchio); si registrano anche su un obiettivo nel frattempo chiuso. Se l'obiettivo è stato rimosso il
-  completamento si salta (nel log).
-- **Follow-up**: ogni voce diventa un elemento del backlog in `inbox`, `kind` `idea`, `source` il task, id ricavato
-  dal titolo. Il titolo è il testo su una riga, accorciato a 120 caratteri (in quel caso il testo intero va nel
-  corpo). **Niente doppioni**: se un elemento non chiuso ha già lo stesso titolo normalizzato (minuscolo, spazi
-  compattati), la voce non si aggiunge. Vale anche per i task senza `goal`. Passano da `apply_one`, quindi dalle
-  regole e dagli eventi (`backlog_created`) di ogni altra aggiunta; con il backlog pieno la voce si salta (nel log).
-- **Errori**: una scrittura del progetto che fallisce (disco, file illeggibile, Progetto spento nel frattempo) va
-  nel log e basta. Non blocca né fa fallire il completamento del task, la consegna o la pulizia; scheduler, coda,
-  branch e worktree non ne risentono.
+- **Completions**: a task counts once (restarted and concluded again, the new completion replaces the
+  old); they're recorded even on a goal closed meanwhile. If the goal was removed the completion is
+  skipped (in the log).
+- **Follow-ups**: each entry becomes a backlog item in `inbox`, `kind` `idea`, `source` the task, id
+  derived from the title. The title is the text on one line, shortened to 120 characters (in that
+  case the full text goes into the body). **No duplicates**: if a non-closed item already has the
+  same normalised title (lowercased, spaces compacted), the entry isn't added. It also applies to
+  tasks without `goal`. They go through `apply_one`, hence through the rules and events
+  (`backlog_created`) of every other addition; with the backlog full the entry is skipped (in the
+  log).
+- **Errors**: a project write that fails (disk, unreadable file, Project disabled meanwhile) goes to
+  the log and nothing more. It doesn't block or fail the task's completion, delivery, or cleanup;
+  scheduler, queue, branches, and worktrees are unaffected.
 
-### Il blocco `goal` di `get_task`
+### The `goal` block of `get_task`
 
-Al worker di un task con `goal` (di ogni tipo: lavoro, revisione, pianificazione), con il Progetto acceso,
-`get_task` aggiunge il blocco `goal` (`project/goal_brief.rs`, chiavi in inglese perché lo legge un modello):
+To the worker of a task with `goal` (of any kind: work, review, planning), with the Project enabled,
+`get_task` adds the `goal` block (`project/goal_brief.rs`, keys in English because a model reads
+it):
 
-| Campo | Contenuto |
+| Field | Contents |
 |---|---|
-| `id`, `title`, `description` | l'obiettivo |
-| `milestone` | `title` e `target_date` (se c'è) della sua milestone; assente se l'obiettivo è fuori dalla roadmap |
-| `decisions` | le decisioni collegate all'obiettivo e non sostituite (`title`, `decision`, al massimo 2.000 caratteri), le 20 più recenti |
+| `id`, `title`, `description` | the goal |
+| `milestone` | `title` and `target_date` (if any) of its milestone; absent if the goal is outside the roadmap |
+| `decisions` | the decisions linked to the goal and not superseded (`title`, `decision`, at most 2,000 characters), the 20 most recent |
 
-Il blocco è omesso senza `goal`, con il Progetto spento o se l'obiettivo non esiste più. Lo compone
-`automation/project.rs` (`add_goal_brief`) fuori dal lock del registro: `board`, che costruisce il resto della
-risposta, non dipende dal progetto. Un progetto illeggibile non ferma il worker: il blocco manca e l'errore va nel
-log.
+The block is omitted without `goal`, with the Project off, or if the goal no longer exists. It's
+composed by `automation/project.rs` (`add_goal_brief`) outside the registry lock: `board`, which
+builds the rest of the response, doesn't depend on the project. An unreadable project doesn't stop
+the worker: the block is missing and the error goes to the log.
 
-## Bot Project Manager
+## Project Manager Bot
 
-Il Bot predefinito **Project Manager** (`project-manager`) è l'agente con cui l'utente parla per gestire il progetto
-nel lungo periodo. È un **aiuto in più, non un processo obbligatorio**: si può non usarlo affatto, e chi lo usa può
-limitarsi al backlog o agli obiettivi senza roadmap.
+The default **Project Manager** Bot (`project-manager`) is the agent the user talks to for managing
+the project over the long term. It's an **extra help, not a required process**: you can not use it
+at all, and whoever uses it can limit themselves to the backlog or the goals without a roadmap.
 
-| Campo | Valore |
+| Field | Value |
 |---|---|
-| Nome | Project Manager |
-| `kinds` | `[]`: solo interattivo, mai per un task automatico |
-| Modello, effort | fascia `strong`, `high` |
-| Skill | `project-manager` (`src-tauri/src/agents/presets/project-manager.md`, in inglese) |
-| Acceso alla creazione | sì |
+| Name | Project Manager |
+| `kinds` | `[]`: interactive only, never for an automatic task |
+| Model, effort | `strong` tier, `high` |
+| Skill | `project-manager` (`src-tauri/src/agents/presets/project-manager.md`, in English) |
+| On at creation | yes |
 
-Arriva agli utenti con un `bots.json` già salvato con il passo di migrazione 7 → 8 (`add_project_manager_bot`): una
-volta sola, in fondo all'elenco, "Project Manager 2" se il nome è preso; un Bot cancellato non ricompare (vedi
-[BOARD.MD](BOARD.MD), "Bot predefiniti"). Nessun tool MCP nuovo: usa quelli di una sessione normale.
+It reaches users with a `bots.json` already saved by migration step 7 → 8 (`add_project_manager_bot`):
+once, at the end of the list, "Project Manager 2" if the name is taken; a deleted Bot doesn't come
+back (see [BOARD.MD](BOARD.MD), "Default Bots"). No new MCP tool: it uses those of a normal session.
 
-**Come si usa.** Si accende il Progetto nelle impostazioni del workspace, poi si apre un tab del Bot Project Manager
-(come ogni Bot interattivo) e gli si parla. Il Bot:
+**How to use it.** Enable the Project in the workspace settings, then open a Project Manager Bot tab
+(like any interactive Bot) and talk to it. The Bot:
 
-- all'inizio di ogni conversazione legge `get_project`, `list_tasks` e `get_workspace_settings`, ed esplora il
-  repository in sola lettura quando serve;
-- dà il **quadro della situazione**: avanzamento e ritardi delle milestone rispetto alle date, obiettivi fermi,
-  inbox da smistare, ultime cose fatte, proposte in attesa;
-- **smista l'inbox** (anche le idee arrivate dai `follow_ups` dei task): promuove a obiettivo (l'elemento chiuso porta
-  il `goal`), sposta nel backlog, chiude i doppioni;
-- pianifica **roadmap, milestone e obiettivi**, congela una milestone solo quando l'utente si impegna su perimetro e
-  data, e ripianifica una milestone congelata solo con `replan` e un motivo detto prima all'utente;
-- registra le **decisioni** prese con l'utente (immutabili: una nuova sostituisce la vecchia);
-- trasforma un **obiettivo pronto in task** con `propose_tasks` e `goal`, con lo stesso metodo della skill
-  `task-intake` (specifica, scelta del Bot e del modello, dimensionamento, review, scenari E2E). L'obiettivo deve
-  già esistere ed essere aperto: un obiettivo ancora in una proposta in attesa non riceve task.
+- at the start of every conversation reads `get_project`, `list_tasks`, and
+  `get_workspace_settings`, and explores the repository read-only when needed;
+- gives the **picture of the situation**: milestone progress and delays against the dates, stalled
+  goals, inbox to triage, latest things done, pending proposals;
+- **triages the inbox** (including the ideas arrived from task `follow_ups`): promotes to a goal
+  (the closed item carries the `goal`), moves to the backlog, closes duplicates;
+- plans **roadmap, milestones, and goals**, freezes a milestone only when the user commits to scope
+  and date, and replans a frozen milestone only with `replan` and a reason told to the user first;
+- records the **decisions** taken with the user (immutable: a new one replaces the old);
+- turns a **ready goal into tasks** with `propose_tasks` and `goal`, using the same method as the
+  `task-intake` skill (spec, Bot and model choice, sizing, review, E2E scenarios). The goal must
+  already exist and be open: a goal still in a pending proposal receives no tasks.
 
-Regole: non implementa e non fa merge; propone e basta (le modifiche al progetto si approvano nell'app, i task nel
-pannello Task); è passivo, non aspetta e non interroga; raggruppa le modifiche in una sola `propose_project_changes`
-quando può e corregge una proposta in attesa con `replaces`; **non crea mai file di tracciamento** (roadmap, note,
-known issues, handoff) nel repository, perché tutto vive nel Progetto; non impone milestone, date o decisioni che
-l'utente non vuole.
+Rules: it doesn't implement and doesn't merge; it only proposes (project changes are approved in the
+app, tasks in the Task panel); it's passive, doesn't wait or poll; it groups changes into a single
+`propose_project_changes` when it can and corrects a pending proposal with `replaces`; it **never
+creates tracking files** (roadmap, notes, known issues, handoff) in the repository, because
+everything lives in the Project; it doesn't impose milestones, dates, or decisions the user doesn't
+want.
 
-Con il Progetto **spento** il Bot non ha i tool del Progetto: spiega che il Progetto si accende dalle impostazioni del
-workspace (i tool compaiono nelle sessioni aperte dopo) e si ferma.
+With the Project **off** the Bot has no Project tools: it explains that the Project is enabled from
+the workspace settings (the tools appear in the sessions opened after) and stops.
 
-**Task Intake e il Progetto.** Con il Progetto acceso l'Intake legge `get_project` all'inizio e imposta `goal` sui task
-quando la richiesta appartiene chiaramente a un obiettivo aperto; per pianificazione, backlog e decisioni rimanda al
-Project Manager e non usa `propose_project_changes`. Con il Progetto spento l'Intake lavora come sempre.
+**Task Intake and the Project.** With the Project enabled, Intake reads `get_project` at the start
+and sets `goal` on tasks when the request clearly belongs to an open goal; for planning, backlog,
+and decisions it points to the Project Manager and doesn't use `propose_project_changes`. With the
+Project off, Intake works as always.
 
-## Azioni dirette dell'utente
+## Direct user actions
 
-Senza proposta, dall'interfaccia:
+Without a proposal, from the UI:
 
-- **aggiungere un elemento al backlog** (`project_backlog_add`): in `inbox`, fonte `user`, id ricavato dal titolo;
-- **chiudere un elemento** (`project_backlog_close`): passa a `closed`; uno già chiuso resta com'è, senza un nuovo
-  evento;
-- **approvare o scartare una proposta** (`project_proposal_decide`).
+- **add a backlog item** (`project_backlog_add`): in `inbox`, source `user`, id derived from the
+  title;
+- **close an item** (`project_backlog_close`): goes to `closed`; an already-closed one stays as is,
+  without a new event;
+- **approve or discard a proposal** (`project_proposal_decide`).
 
-Le prime due passano dalla stessa funzione delle proposte (`apply_one`, un'operazione sola), quindi dalle stesse
-regole e dagli stessi eventi.
+The first two go through the same function as proposals (`apply_one`, a single operation), hence
+through the same rules and events.
 
-## Comandi ed evento
+## Commands and event
 
-| Comando | Argomenti | Risultato |
+| Command | Arguments | Result |
 |---|---|---|
-| `project_get` | `workspace_id` | `ProjectView` (anche con il Progetto spento) |
+| `project_get` | `workspace_id` | `ProjectView` (even with the Project off) |
 | `project_proposal_decide` | `workspace_id`, `proposal_id`, `accept` | `ProjectView` |
 | `project_backlog_add` | `workspace_id`, `kind`, `title`, `body` | `ProjectView` |
 | `project_backlog_close` | `workspace_id`, `item_id` | `ProjectView` |
 | `set_project_enabled` | `id`, `value` | `Workspace` |
 
-`ProjectView` è il progetto (`milestones`, `goals`, `backlog`, `decisions`, `proposals`, `history`, `updated_at`)
-con `workspace_id` ed `enabled`. L'evento **`project-update`** (payload `ProjectView`) parte a ogni modifica; una
-chiamata che non cambia nulla non salva e non emette.
+`ProjectView` is the project (`milestones`, `goals`, `backlog`, `decisions`, `proposals`, `history`,
+`updated_at`) with `workspace_id` and `enabled`. The **`project-update`** event (payload
+`ProjectView`) fires on every change; a call that changes nothing doesn't save and doesn't emit.
 
-Per i tool MCP ci sono le funzioni interne `project::commands::load(app, workspace_id)` (il progetto com'è, anche
-spento) e `project::commands::submit_proposal(app, workspace_id, ProposalRequest { author, reason, operations,
-replaces, links })`: registra o sostituisce una proposta e ne restituisce l'id. Gli errori sono un `ProjectError`:
-`message_en()` per il modello, `message_it()` per l'interfaccia. Per l'automazione c'è anche
-`project::commands::record_task_outcome(app, workspace_id, &TaskOutcome)`, l'esito di un task concluso (vedi "Il
-flusso dei task"). L'automazione le raggiunge dal trait `Host` (`project`, `submit_project_proposal`,
-`record_task_outcome`).
+For the MCP tools there are the internal functions `project::commands::load(app, workspace_id)` (the
+project as it is, even off) and `project::commands::submit_proposal(app, workspace_id,
+ProposalRequest { author, reason, operations, replaces, links })`: registers or replaces a proposal
+and returns its id. Errors are a `ProjectError`: `message_en()` for the model, `message_it()` for the
+UI. For automation there's also `project::commands::record_task_outcome(app, workspace_id,
+&TaskOutcome)`, the outcome of a concluded task (see "The task flow"). Automation reaches them via
+the `Host` trait (`project`, `submit_project_proposal`, `record_task_outcome`).
 
-Gli errori di validazione sono `validate::ValidationError` con i due testi: in italiano nell'interfaccia, in inglese
-per il modello.
+Validation errors are `validate::ValidationError` with both texts: Italian in the UI, English for
+the model.
 
-## Interfaccia
+## Interface
 
-Solo con il Progetto **acceso** nel workspace. Spento non compare nulla: nessuna vista, nessun chip dell'obiettivo,
-nessuna voce in "Serve a te", il progetto non si legge nemmeno; l'interfaccia è identica a quella senza Progetto.
+Only with the Project **enabled** in the workspace. When off nothing appears: no view, no goal chip,
+no "Needs you" entry, the project isn't even read; the interface is identical to the one without
+Project.
 
-**Interruttore.** Impostazioni del workspace › Worker, sotto "Rispetta le fasce orarie": casella "Progetto" con una
-riga che spiega a cosa serve e che è facoltativo. Chiama `set_project_enabled`.
+**Switch.** Workspace settings › Worker, under "Respect the time windows": the "Project" checkbox
+with a line explaining what it's for and that it's optional. It calls `set_project_enabled`.
 
-**Vista Progetto.** Nel Tasks Manager, accanto a Kanban, Lista e Dipendenze (con un contatore delle proposte in attesa),
-la scelta si ricorda per workspace; se era la vista ricordata e il Progetto si spegne, il manager torna al Kanban. La
-ricerca dei task non c'è in questa vista. Sezioni:
+**Project view.** In the Tasks Manager, next to Kanban, List, and Dependencies (with a counter of
+pending proposals), the choice is remembered per workspace; if it was the remembered view and the
+Project turns off, the manager falls back to Kanban. Task search isn't in this view. Sections:
 
-- **Proposte del progetto**, in alto, solo se ce ne sono: motivo, autore, operazioni in forma leggibile (le prime
-  cinque, poi "Mostra tutte") e **Approva** / **Scarta** (`project_proposal_decide`). Una proposta che **ripianifica**
-  una milestone congelata (un'operazione con `replan`) è evidenziata con un avviso e, accanto a ogni operazione
-  interessata, il motivo. Se l'approvazione non passa la rivalidazione, l'errore resta nella scheda e la proposta
-  resta in attesa.
-- **Roadmap**: le milestone nell'ordine del progetto, con stato (Bozza / Congelata / Chiusa), data obiettivo e, se la
-  data è passata e la milestone non è chiusa, «In ritardo di N giorni»; sotto ognuna i suoi obiettivi con una barra di
-  avanzamento (`fatti/totali task`) e, in fondo, il gruppo «Obiettivi senza milestone». L'avanzamento di un obiettivo
-  ha la regola di "Obiettivo dei task" (completamenti registrati più task collegati ancora in coda o in corso), calcolata
-  dall'interfaccia con i task della board; quello della milestone è la somma dei suoi obiettivi.
-- **Backlog**: filtro per tipo (Tutti, Bug, Feature, Debito, Idea), l'**inbox** da smistare con il conteggio e poi gli
-  elementi accolti; gli elementi chiusi non compaiono. Ogni riga mostra tipo, titolo, testo, **provenienza** (Utente,
-  `Task <id>` cliccabile se il task è ancora sulla board, Project Manager), quando è arrivato e l'obiettivo in cui è
-  stato promosso. **Aggiungi** (titolo, tipo, testo: `project_backlog_add`, nasce in inbox) e **Chiudi**
-  (`project_backlog_close`).
-- **Decisioni**: dalla più recente, con data e contesto, e «Decisione e alternative» a scomparsa; una superata è
-  attenuata e rimanda alla decisione che la sostituisce.
-- **Storia**: gli ultimi 50 eventi, dal più recente, con tipo, testo, autore (un task è cliccabile) e quando.
+- **Project proposals**, at the top, only if any: reason, author, operations in readable form (the
+  first five, then "Show all") and **Approve** / **Discard** (`project_proposal_decide`). A proposal
+  that **replans** a frozen milestone (an operation with `replan`) is highlighted with a warning and,
+  next to each affected operation, the reason. If approval fails revalidation, the error stays in the
+  card and the proposal stays pending.
+- **Roadmap**: the milestones in project order, with state (Draft / Frozen / Closed), target date,
+  and, if the date passed and the milestone isn't closed, "N days late"; under each, its goals with a
+  progress bar (`done/total tasks`) and, at the bottom, the "Goals without milestone" group. A goal's
+  progress uses the "Tasks' goal" rule (recorded completions plus linked tasks still queued or
+  running), computed by the UI with the board's tasks; a milestone's is the sum of its goals.
+- **Backlog**: a type filter (All, Bug, Feature, Debt, Idea), the **inbox** to triage with the count,
+  then the accepted items; closed items don't appear. Each row shows type, title, text, **origin**
+  (User, `Task <id>` clickable if the task is still on the board, Project Manager), when it arrived,
+  and the goal it was promoted into. **Add** (title, type, text: `project_backlog_add`, born in the
+  inbox) and **Close** (`project_backlog_close`).
+- **Decisions**: from the most recent, with date and context, and "Decision and alternatives"
+  collapsible; a superseded one is dimmed and points to the decision that replaces it.
+- **History**: the last 50 events, from the most recent, with kind, text, author (a task is
+  clickable), and when.
 
-**Stati.** Caricamento, errore (con «Riprova») e, per un progetto acceso ma senza niente dentro, uno **stato vuoto** che
-spiega che il Project Manager costruisce roadmap e backlog parlando con l'utente e ha un pulsante che apre un nuovo tab
-del primo Bot abilitato con la skill `project-manager` (senza un Bot così avvisa, come Task Intake).
+**States.** Loading, error (with "Retry"), and, for an enabled project with nothing in it, an
+**empty state** that explains that the Project Manager builds roadmap and backlog by talking with
+the user and has a button that opens a new tab of the first enabled Bot with the `project-manager`
+skill (without such a Bot it warns, like Task Intake).
 
-**Chip dell'obiettivo.** Un task con `goal` mostra, su scheda del Kanban, riga della Lista e dettaglio, un chip con il
-titolo dell'obiettivo (l'id se non lo si trova). Il clic apre la vista Progetto e porta in vista l'obiettivo,
-evidenziandolo per un attimo. Nelle schede e nelle righe, che sono già bottoni, il chip è un collegamento (`role="link"`)
-raggiungibile da tastiera (Invio o Spazio) che non attiva la selezione del task.
+**Goal chip.** A task with `goal` shows, on the Kanban card, the List row, and the detail, a chip
+with the goal's title (the id if not found). Clicking opens the Project view and brings the goal
+into view, highlighting it briefly. In cards and rows, which are already buttons, the chip is a link
+(`role="link"`) reachable by keyboard (Enter or Space) that doesn't trigger task selection.
 
-**Serve a te.** Le proposte di progetto in attesa compaiono anche nella sezione "SERVE A TE" del pannello Task (e nel
-suo contatore), dopo quelle di task e di impostazioni, con la stessa scheda e gli stessi pulsanti.
+**Needs you.** Pending project proposals also appear in the Task panel's "NEEDS YOU" section (and its
+counter), after the task and settings ones, with the same card and the same buttons.
 
-**Aggiornamento dal vivo.** Un unico gestore dell'evento `project-update` scrive in un archivio per workspace: la vista,
-il contatore, le voci di "Serve a te" e i chip leggono da lì. Un progetto più vecchio di quello noto (`updated_at`) non
-lo sostituisce, così la risposta tardiva di un comando non cancella una modifica più recente.
+**Live update.** A single `project-update` event handler writes into a per-workspace store: the view,
+the counter, the "Needs you" entries, and the chips read from it. A project older than the known one
+(`updated_at`) doesn't replace it, so a command's late response doesn't erase a more recent change.
 
-**Cosa non fa.** Dall'interfaccia non si modificano roadmap, milestone, obiettivi o decisioni: si passa dal Project
-Manager e dalle proposte. Si possono solo aggiungere e chiudere elementi di backlog e decidere le proposte.
+**What it doesn't do.** From the UI you can't modify roadmap, milestones, goals, or decisions: that
+goes through the Project Manager and the proposals. You can only add and close backlog items and
+decide proposals.
 
-La logica pura (avanzamento, raggruppamento della roadmap, ritardo, filtro del backlog, decisioni, storia, testo delle
-operazioni) sta in `src/lib/project.ts` e `src/lib/projectOps.ts`; i componenti in `src/components/project/`. Vedi
-anche [DESIGN.MD](DESIGN.MD), "Frontend".
+The pure logic (progress, roadmap grouping, lateness, backlog filter, decisions, history, operation
+texts) is in `src/lib/project.ts` and `src/lib/projectOps.ts`; the components in
+`src/components/project/`. See also [DESIGN.MD](DESIGN.MD), "Frontend".
 
-## Persistenza
+## Persistence
 
-`<app_data>/projects/<workspace_id>.json`, separato dalla board, nella busta di `store/` (`{schema_version, data}`,
-schema 1 con `adopt_envelope`, scrittura atomica, backup dei file corrotti; vedi DESIGN.MD, "`store/`"). Il file
-nasce solo al primo salvataggio: con il Progetto spento, o acceso ma mai modificato, non esiste.
+`<app_data>/projects/<workspace_id>.json`, separate from the board, in the `store/` envelope
+(`{schema_version, data}`, schema 1 with `adopt_envelope`, atomic writes, backups of corrupt files;
+see DESIGN.MD, "`store/`"). The file is born only at the first save: with the Project off, or on but
+never modified, it doesn't exist.
 
-In memoria i progetti stanno in `ProjectState` (`project/state.rs`): un progetto si legge la prima volta che serve e
-resta caricato con il suo `JsonFile`, che ricorda se il file non si è potuto leggere (e quindi non va sovrascritto).
-Una modifica si applica a una copia, si salva e solo poi si pubblica; le modifiche di un progetto sono serializzate e
-chi legge non aspetta l'I/O.
+In memory the projects live in `ProjectState` (`project/state.rs`): a project is read the first time
+it's needed and stays loaded with its `JsonFile`, which remembers whether the file couldn't be read
+(and therefore must not be overwritten). A change applies to a copy, saves, and only then publishes;
+a project's changes are serialised and readers don't wait on I/O.
 
-Alla **rimozione di un workspace** il suo file si cancella, come la sua board (`project::forget_workspace`, chiamato da
+On **workspace removal** its file is deleted, like its board (`project::forget_workspace`, called by
 `remove_workspace`).

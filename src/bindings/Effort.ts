@@ -4,4 +4,4 @@
  * Livello di ragionamento del modello. Il vocabolario e' del core: ogni agente
  * dichiara quali livelli sa applicare (`EffortLevels::levels`).
  */
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type Effort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";

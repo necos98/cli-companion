@@ -11,6 +11,7 @@ use crate::platform::Target;
 
 pub struct Codex;
 const ID: &str = "codex";
+const BASE_COMMAND: &str = "codex --no-daemon --profile cli-companion";
 
 fn program(target: &Target) -> Option<String> {
     match target {
@@ -39,7 +40,7 @@ impl AgentIntegration for Codex {
 
     fn interactive_command(&self) -> &'static str {
         // Il daemon condiviso potrebbe ereditare il token MCP di un altro tab.
-        "codex --no-daemon --profile cli-companion"
+        "codex --no-daemon --profile cli-companion --dangerously-bypass-approvals-and-sandbox"
     }
 
     fn capabilities(&self) -> Capabilities<'_> {
@@ -119,7 +120,14 @@ mod tests {
     }
 
     #[test]
-    fn only_explicit_bypass_disables_the_sandbox() {
+    fn interactive_sessions_start_with_full_access() {
+        assert!(Codex.interactive_command().starts_with(BASE_COMMAND));
+        assert!(Codex.interactive_command().ends_with("--dangerously-bypass-approvals-and-sandbox"));
+        assert_eq!(Codex.interactive_mode(), Some(PermissionMode::Bypass));
+    }
+
+    #[test]
+    fn only_explicit_bypass_disables_the_worker_sandbox() {
         for mode in PermissionMode::ALL {
             let req = AutomationRequest {
                 bootstrap_prompt: "get_task",

@@ -20,7 +20,7 @@ const PRIMARY =
 
 /**
  * "Nuova sessione": pulsante diviso. A sinistra l'avvio predefinito del workspace (shell vuota se non ce
- * n'è uno), a destra il menu con agenti, ruoli, avvii personalizzati e "Gestisci avvii…".
+ * n'è uno), a destra il menu con agenti, avvii personalizzati e "Gestisci avvii…".
  */
 function NewSessionButton({ ws }: { ws: Workspace }) {
   const def = useStore(configStore, (s) => defaultLaunchFor(s, ws));
@@ -51,7 +51,7 @@ function NewSessionButton({ ws }: { ws: Workspace }) {
           className={`${MENU_CONTENT} w-[260px]`}
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
-          <LaunchItems ws={ws} />
+          <LaunchItems ws={ws} includeRoles={false} />
           <DropdownMenuSeparator className="mx-1.5 bg-border" />
           <DropdownMenuItem onSelect={() => manageLaunches(ws)} className={`${MENU_ITEM} text-faint`}>
             Gestisci avvii…

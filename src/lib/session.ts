@@ -47,6 +47,8 @@ export interface SessionTab {
   title?: string;
   agentId?: string;
   agentSessionId?: string;
+  pendingLaunch?: boolean;
+  launchSettings?: { model: string | null; effort: string | null };
   /** Nome del bot della sessione (vedi bots.ts); assente nelle sessioni vecchie. */
   botName?: string;
 }
@@ -117,6 +119,12 @@ function parseTab(raw: unknown, workspaceIds: Set<string>): SessionTab | null {
   const agentId = optStr(raw.agentId, 64);
   if (agentId) tab.agentId = agentId;
   if (isSafeAgentSessionId(raw.agentSessionId)) tab.agentSessionId = raw.agentSessionId;
+  if (raw.pendingLaunch === true && agentId) tab.pendingLaunch = true;
+  if (isObj(raw.launchSettings)) {
+    const model = optStr(raw.launchSettings.model, 200) ?? null;
+    const effort = optStr(raw.launchSettings.effort, 32) ?? null;
+    if (model || effort) tab.launchSettings = { model, effort };
+  }
   const botName = sanitizeBotName(raw.botName);
   if (botName) tab.botName = botName;
   return tab;

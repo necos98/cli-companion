@@ -122,7 +122,13 @@ describe("controlli del composer", () => {
       "Massimo",
     ]);
     // Un livello che l'agente aggiunge si mostra con il suo nome.
-    assert.deepEqual(["off", "ultra"].map(effortLabel), ["Spento", "ultra"]);
+    assert.deepEqual(["off", "minimal", "ultra", "persistent", "future"].map(effortLabel), [
+      "Spento",
+      "Minimo",
+      "Ultra",
+      "Persistente",
+      "future",
+    ]);
   });
 
   it("per ogni modello solo i livelli che supporta, con il predefinito", () => {

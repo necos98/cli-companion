@@ -156,6 +156,10 @@ impl ChatSession for CodexChat {
         Ok(lock(&self.core.state).items())
     }
 
+    fn ready_to_send(&self) -> bool {
+        self.core.rpc().is_ok() && lock(&self.core.state).thread().is_some()
+    }
+
     fn send(&self, command: ChatCommand) -> Result<(), String> {
         match command {
             ChatCommand::Send { text } => self.core.send_turn(&text, &[]),
@@ -377,7 +381,14 @@ impl Core {
     fn adopt(&self, candidate: &Candidate) {
         let switched = self.update(|state| {
             let switched = state.follow(&candidate.id, candidate.cwd.as_deref());
-            let events = if switched { vec![ChatEvent::Snapshot { items: state.items() }] } else { Vec::new() };
+            let events = if switched {
+                vec![
+                    ChatEvent::Snapshot { items: state.items() },
+                    ChatEvent::UsageUpdated { usage: Default::default() },
+                ]
+            } else {
+                Vec::new()
+            };
             (switched, events)
         });
         if switched {

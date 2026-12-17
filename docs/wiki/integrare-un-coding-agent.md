@@ -1,160 +1,151 @@
-# Integrare un nuovo coding agent
+# Integrating a new coding agent
 
-> **cli-companion non sa come funziona un coding agent. Offre dei contratti;
-> l'integrazione implementa quelli che le servono, ed è il contratto
-> implementato a far funzionare l'agente.**
+> **cli-companion doesn't know how a coding agent works. It offers contracts; the integration
+> implements the ones it needs, and it's the implemented contract that makes the agent work.**
 
-Questa guida spiega come aggiungere un agente (Claude Code è la prima integrazione
-di riferimento, OpenCode la seconda, Pi la terza e Codex la quarta, descritte in fondo con ciò che è stato provato).
-Vale una regola sola:
-**il core non nomina mai un agente specifico**. Tutto ciò che è proprio di un
-agente (comandi, flag, formato degli hook, cartelle di configurazione, sintassi
-dei permessi) vive in `src-tauri/src/agents/<id>/`. Un test architetturale
-(`src-tauri/src/agents/architecture.rs` e `tests/architecture.test.mjs`) fallisce se fuori da quella cartella compare un
-riferimento a un agente.
+This guide explains how to add an agent (Claude Code is the first reference integration, OpenCode the
+second, Pi the third, and Codex the fourth, described at the end with what was tested). One rule
+applies:
+**the core never names a specific agent**. Everything specific to an agent (commands, flags, hook
+format, configuration folders, permission syntax) lives in `src-tauri/src/agents/<id>/`. An
+architectural test (`src-tauri/src/agents/architecture.rs` and `tests/architecture.test.mjs`) fails if
+a reference to an agent appears outside that folder.
 
-Indice: [Il modello](#il-modello) · [I contratti](#i-contratti) ·
-[Procedura](#procedura-passo-passo) · [Checklist](#checklist-finale) ·
-[Integrazione di riferimento n. 2: OpenCode](#integrazione-di-riferimento-n-2-opencode) ·
-[Integrazione di riferimento n. 3: Pi](#integrazione-di-riferimento-n-3-pi) ·
-[Integrazione di riferimento n. 4: Codex](#integrazione-di-riferimento-n-4-codex)
+Index: [The model](#the-model) · [The contracts](#the-contracts) ·
+[Procedure](#step-by-step-procedure) · [Final checklist](#final-checklist) ·
+[Reference integration n. 2: OpenCode](#reference-integration-n-2-opencode) ·
+[Reference integration n. 3: Pi](#reference-integration-n-3-pi) ·
+[Reference integration n. 4: Codex](#reference-integration-n-4-codex)
 
-## Il modello
+## The model
 
-Un'integrazione è una struct che implementa il trait `AgentIntegration`
+An integration is a struct implementing the `AgentIntegration` trait
 (`agents/contracts/integration.rs`).
 
-**Nucleo obbligatorio** (senza non esiste l'agente):
+**Mandatory core** (without it the agent doesn't exist):
 
-| Metodo | Scopo |
+| Method | Purpose |
 | --- | --- |
-| `id()` | Id stabile, `[a-z0-9-]` senza trattini ai bordi. Compare in `--notify`, nelle cartelle del pacchetto, nell'API e nel campo `agent` dei task. Non si cambia più. |
-| `display_name()` | Nome mostrato nell'interfaccia. |
-| `detect(&Target)` | Rileva l'agente in un target (Windows o una distro WSL) e ritorna `Detection { found, version, path }`. Può lanciare processi: il core lo chiama fuori dal main thread, con timeout (`detection::DETECT_TIMEOUT`). |
-| `interactive_command()` | Riga digitata nella shell del tab per avviare l'agente. Deve valere in PowerShell, cmd e bash (niente `$`, backtick, `%`, `!`). È anche la base dell'avvio integrato `builtin:<id>`. |
+| `id()` | Stable id, `[a-z0-9-]` without leading/trailing hyphens. Appears in `--notify`, in the package folders, in the API, and in the `agent` field of tasks. It doesn't change anymore. |
+| `display_name()` | Name shown in the interface. |
+| `detect(&Target)` | Detects the agent in a target (Windows or a WSL distro) and returns `Detection { found, version, path }`. It can launch processes: the core calls it off the main thread, with a timeout (`detection::DETECT_TIMEOUT`). |
+| `interactive_command()` | Line typed into the tab's shell to start the agent. It must work in PowerShell, cmd, and bash (no `$`, backtick, `%`, `!`). It's also the basis of the built-in launch `builtin:<id>`. |
 
-**Capabilities** (tutto il resto): `capabilities()` ritorna una struct
-`Capabilities` con un campo `Option<&dyn Trait>` per ogni contratto
-(`agents/contracts/capabilities.rs`). `Capabilities` **non ha `Default`**: ogni
-integrazione elenca tutti i campi, `Some(self)` o `None`. Quando si aggiunge un
-contratto al core, ogni integrazione smette di compilare finché non decide, ed è
-voluto: non esistono implementazioni di default "non supportato" che nascondano
-una lacuna. Il test di conformità controlla che `declared()` coincida con i campi
-presenti.
+**Capabilities** (everything else): `capabilities()` returns a `Capabilities` struct with one
+`Option<&dyn Trait>` field per contract (`agents/contracts/capabilities.rs`). `Capabilities` has
+**no `Default`**: every integration lists all the fields, `Some(self)` or `None`. When a contract is
+added to the core, every integration stops compiling until it decides, and that's intended: there are
+no "unsupported" default implementations that hide a gap. The conformance test checks that `declared()`
+matches the present fields.
 
-Regola per chi integra: **dichiara solo ciò che sai fare davvero**. Un contratto
-`None` è una scelta legittima e il core la gestisce (vedi la tabella di ogni
-contratto); un contratto dichiarato ma fatto male è un difetto.
+Rule for whoever integrates: **declare only what you can really do**. A `None` contract is a
+legitimate choice and the core handles it (see each contract's table); a declared but poorly done
+contract is a defect.
 
-| Contratto | Campo | Trait | File del contratto |
+| Contract | Field | Trait | Contract file |
 | --- | --- | --- | --- |
-| Pacchetto | `package` | `IntegrationPackage` | `contracts/package.rs` |
-| Eventi degli hook | `hook_events` | `HookEvents` | `contracts/hook_events.rs` |
-| Ripresa della sessione | `session_resume` | `SessionResume` | `contracts/session_resume.rs` |
-| Automazione dei worker | `automation` | `WorkerAutomation` | `contracts/automation.rs` |
-| Permessi dei worker | `worker_permissions` | `WorkerPermissions` | `contracts/worker_permissions.rs` |
-| Skill del plugin | `plugin_skills` | `PluginSkills` | `contracts/plugin_skills.rs` |
-| Skill utente | `user_skills` | `UserSkills` | `contracts/user_skills.rs` |
-| Limiti di utilizzo | `usage_limits` | `UsageLimits` | `contracts/usage_limits.rs` |
-| Consumi della sessione | `session_usage` | `SessionUsageReader` | `contracts/session_usage.rs` |
-| Profilo di input | `input_profile` | `InputProfileSource` | `contracts/input_profile.rs` |
-| Modelli | `models` | `ModelCatalog` | `contracts/models.rs` |
+| Package | `package` | `IntegrationPackage` | `contracts/package.rs` |
+| Hook events | `hook_events` | `HookEvents` | `contracts/hook_events.rs` |
+| Session resume | `session_resume` | `SessionResume` | `contracts/session_resume.rs` |
+| Worker automation | `automation` | `WorkerAutomation` | `contracts/automation.rs` |
+| Worker permissions | `worker_permissions` | `WorkerPermissions` | `contracts/worker_permissions.rs` |
+| Plugin skills | `plugin_skills` | `PluginSkills` | `contracts/plugin_skills.rs` |
+| User skills | `user_skills` | `UserSkills` | `contracts/user_skills.rs` |
+| Usage limits | `usage_limits` | `UsageLimits` | `contracts/usage_limits.rs` |
+| Session usage | `session_usage` | `SessionUsageReader` | `contracts/session_usage.rs` |
+| Input profile | `input_profile` | `InputProfileSource` | `contracts/input_profile.rs` |
+| Models | `models` | `ModelCatalog` | `contracts/models.rs` |
 | Effort | `effort` | `EffortLevels` | `contracts/effort.rs` |
-| Avvio interattivo dei Bot | `interactive_launch` | `InteractiveLauncher` | `contracts/interactive_launch.rs` |
-| Instradamento su un proxy | `proxy_routing` | `ProxyRouting` | `contracts/proxy_routing.rs` |
-| Delega dell'esplorazione | `exploration_delegation` | `ExplorationDelegation` | `contracts/exploration_delegation.rs` |
+| Bot interactive launch | `interactive_launch` | `InteractiveLauncher` | `contracts/interactive_launch.rs` |
+| Proxy routing | `proxy_routing` | `ProxyRouting` | `contracts/proxy_routing.rs` |
+| Exploration delegation | `exploration_delegation` | `ExplorationDelegation` | `contracts/exploration_delegation.rs` |
 | Chat | `chat_bridge` | `ChatBridge` | `contracts/chat_bridge.rs` |
 
-Il frontend non conosce i contratti per nome di agente: riceve i dati
-dichiarativi (`agent_profiles`: contratti dichiarati, regole di input, dati di
-ripresa, avviso sui limiti, testi dei permessi) e agisce su quelli.
+The frontend doesn't know the contracts by agent name: it receives the declarative data
+(`agent_profiles`: declared contracts, input rules, resume data, limits notice, permission texts) and
+acts on those.
 
-### Registrata, abilitata, scelta, pronta
+### Registered, enabled, chosen, ready
 
-Aggiungere l'integrazione al registro (`INTEGRATIONS`) dice solo che **esiste**. Quello che l'utente
-vede e usa dipende da quattro passi, tutti nel core: nessuno è codice dell'integrazione.
+Adding the integration to the registry (`INTEGRATIONS`) only says it **exists**. What the user sees
+and uses depends on four steps, all in the core: none is integration code.
 
-1. **Abilitata.** L'utente abilita le integrazioni da Impostazioni → Generale → Integrazioni
-   (`integrations.json`, vedi `agents/enablement.rs`). Una integrazione appena registrata **non** si
-   abilita da sola per chi ha già il file; al primo avvio (file assente) sono abilitate quelle con un
-   pacchetto già installato, e se non ce n'è nessuna la prima del registro. Il predefinito è sempre fra
-   le abilitate. Una disabilitata non compare in avvii, form dei task, scelte dei worker né in
-   `get_workspace_settings.agents`.
-2. **Scelta.** `registry::resolve_agent(explicit, workspace_agent, uso)` sceglie l'agente di ogni
-   uso: prima la scelta esplicita (l'agente di un task o di un Bot), poi `Workspace.agent`, poi
-   il predefinito globale. L'uso decide il contratto che l'integrazione deve dichiarare
-   (`AgentUse::required`): oggi esiste solo `Worker` → `automation`. Una scelta sconosciuta,
-   disabilitata o senza il contratto è un errore (`AgentUnavailable`: `unknown agent: <id>`,
-   `<nome> is disabled: enable it in the integrations settings`, `<nome> does not support automated
-   sessions`), **mai un ripiego** su un altro agente. Nel core non scrivere mai un
-   `if agent == ...` per scegliere: passa dal risolutore.
-3. **Pronta.** Per sapere se si può avviare qualcosa in un ambiente il core usa `Readiness`
-   (`agents/readiness.rs`), nell'ordine: disabilitata, agente non trovato (`detect`), pacchetto non
-   installato (`package.is_installed`), pacchetto di un'altra versione (`package.version` diverso da quello
-   installato), pronta. Senza il contratto `package` conta solo il rilevamento. Il sondaggio lancia
-   processi: è cache di 30 s e si azzera a ogni installazione o rimozione. Conseguenze per chi
-   integra: `detect` deve essere affidabile e a tempo limitato, e `version` deve essere stabile e deve
-   cambiare **solo** quando cambia ciò che si genera; una `version` instabile lascia l'integrazione
-   per sempre “Da aggiornare” e i suoi task in attesa.
-4. **Contratti dichiarati.** Cosa compare dipende da `capabilities()`:
+1. **Enabled.** The user enables integrations from Settings → General → Integrations
+   (`integrations.json`, see `agents/enablement.rs`). A newly registered integration does **not**
+   enable itself for whoever already has the file; at first launch (missing file) the ones with a
+   package already installed are enabled, and if there are none, the first of the registry. The default
+   is always among the enabled. A disabled one doesn't appear in launches, task forms, worker choices,
+   or `get_workspace_settings.agents`.
+2. **Chosen.** `registry::resolve_agent(explicit, workspace_agent, use)` chooses the agent of each use:
+   first the explicit choice (a task's or a Bot's agent), then `Workspace.agent`, then the global
+   default. The use decides the contract the integration must declare (`AgentUse::required`: today
+   only `Worker` → `automation`). An unknown, disabled, or contract-less choice is an error
+   (`AgentUnavailable`: `unknown agent: <id>`, `<name> is disabled: enable it in the integrations
+   settings`, `<name> does not support automated sessions`), **never a fallback** to another agent.
+   Never write an `if agent == ...` in the core to choose: go through the resolver.
+3. **Ready.** To know whether something can start in an environment the core uses `Readiness`
+   (`agents/readiness.rs`), in order: disabled, agent not found (`detect`), package not installed
+   (`package.is_installed`), package of another version (`package.version` different from the installed
+   one), ready. Without the `package` contract only detection counts. The probe launches processes:
+   it's a 30 s cache and is cleared at every install or removal. Consequences for whoever integrates:
+   `detect` must be reliable and time-limited, and `version` must be stable and must change **only**
+   when what you generate changes; an unstable `version` leaves the integration forever "To update" and
+   its tasks waiting.
+4. **Declared contracts.** What appears depends on `capabilities()`:
 
-| Cosa vede l'utente | Contratto che serve | Senza il contratto |
+| What the user sees | Contract needed | Without the contract |
 | --- | --- | --- |
-| Scheda nelle Integrazioni, avvio `builtin:<id>` (“+ Terminale”) | solo il nucleo | — |
-| Installa / Aggiorna / Rimuovi, stato “Pronto” | `package` | nessuna azione; pronta appena rilevata |
-| Notifiche di fine lavoro, ripresa dei tab | `hook_events`, `session_resume` (con `package` per gli hook) | niente notifiche / ripresa |
-| Skill del plugin nei Bot (un Bot con una skill del plugin) | `plugin_skills` (richiede `package`) | il Bot non può usare quell'agente: `does not ship the plugin skills` |
-| Agente dei worker e dei task, campo **Agente** dei form | `automation` | non selezionabile; come agente del workspace o del task: `does not support automated sessions` |
-| Elenco `agents` di `get_workspace_settings` (modelli, `rule_format`, prontezza) per l'Intake e Project Setup | nessuno: ci sono tutte le abilitate | — |
-| Regole allow/deny dei worker per l'agente | `worker_permissions` | le regole sono rifiutate; `rule_format` è `null` |
-| Suggerimenti di modello (form dei task, impostazioni dei worker, tool MCP), validazione del nome | `models` | nessun suggerimento; il nome vale solo come forma sicura |
-| Voci “Bot” del menu di avvio (`bot:<id>`) e relativo avvio | `interactive_launch` | la voce c'è ma è bloccata: `<nome> non supporta l'avvio dei Bot.` |
-| Sessioni dell'agente instradate dal proxy Headroom (Windows) | `proxy_routing` | l'agente parte sempre diretto, senza avvisi |
-| Paragrafo di delega dell'esplorazione in `get_task` (revisione, ricerca, correzione di bug, refactoring, lavoro generico) | `exploration_delegation` | nessun paragrafo: il worker esplora da solo |
-| Limiti di utilizzo, token per sessione, tasti propri | `usage_limits`, `session_usage`, `input_profile` | assenti |
+| Card in Integrations, launch `builtin:<id>` ("+ Terminal") | only the core | — |
+| Install / Update / Remove, "Ready" state | `package` | no action; ready as soon as detected |
+| End-of-work notifications, tab resume | `hook_events`, `session_resume` (with `package` for the hooks) | no notifications / resume |
+| Plugin skills in Bots (a Bot with a plugin skill) | `plugin_skills` (requires `package`) | the Bot can't use that agent: `does not ship the plugin skills` |
+| Worker and task agent, the forms' **Agent** field | `automation` | not selectable; as workspace or task agent: `does not support automated sessions` |
+| `agents` list of `get_workspace_settings` (models, `rule_format`, readiness) for Intake and Project Setup | none: all the enabled ones are there | — |
+| Worker allow/deny rules for the agent | `worker_permissions` | the rules are refused; `rule_format` is `null` |
+| Model suggestions (task forms, worker settings, MCP tools), name validation | `models` | no suggestion; the name counts only as a safe shape |
+| "Bot" entries of the launch menu (`bot:<id>`) and its launch | `interactive_launch` | the entry is there but blocked: `<name> does not support launching Bots.` |
+| Agent sessions routed through the Headroom proxy (Windows) | `proxy_routing` | the agent always starts direct, without warnings |
+| Exploration delegation paragraph in `get_task` (review, research, bug fix, refactoring, generic work) | `exploration_delegation` | no paragraph: the worker explores on its own |
+| Usage limits, per-session tokens, own keys | `usage_limits`, `session_usage`, `input_profile` | absent |
 
-L'ordine delle voci nel registro è l'ordine in cui si mostrano le integrazioni e quello da cui si parte la
-prima volta; non decide più l'agente predefinito, che sceglie l'utente.
+The order of the entries in the registry is the order in which the integrations are shown and the one
+from which one starts the first time; it no longer decides the default agent, which the user chooses.
 
-### I due canali tra agente e app
+### The two channels between agent and app
 
-Due meccanismi dell'app, indipendenti dall'agente, sono ciò che l'integrazione
-deve collegare all'agente:
+Two mechanisms of the app, independent of the agent, are what the integration must connect to the
+agent:
 
-- **Canale degli hook** (`src-tauri/src/ipc/`). L'agente esegue
-  `<exe> --notify <evento> <agent_id>` ogni volta che succede qualcosa. Eventi
-  ammessi: `session-start`, `finished`, `session-end`, `needs-input`,
-  `permission-request` (`HookEventKind`); a parte c'è `chat`, che porta i frame della chat (capitolo 16)
-  e non passa da `HookEvents`. L'exe legge le variabili
-  `CLI_COMPANION_SESSION` (tab di appartenenza; senza, l'evento è ignorato con
-  exit 0), `CLI_COMPANION_TOKEN` (il segreto di quella sessione, non un token globale dell'app) e `CLI_COMPANION_PORT`, che l'app imposta nel
-  terminale (su WSL anche in `WSLENV`). Lo stdin dell'hook, se presente, passa da
-  `HookEvents::normalize`. L'unico output ammesso su stdout è la decisione di
-  blocco del fine turno. Dettagli in `docs/DESIGN.MD`, sezione `ipc/`.
-- **Server MCP** (`src-tauri/src/mcp/`). L'agente avvia `<exe> --mcp` come server
-  MCP stdio chiamato `cli-companion`. Eredita le stesse variabili d'ambiente del
-  terminale: fuori da cli-companion espone zero tool. I tool (`get_task`,
-  `complete_task`, `propose_tasks`, ...) dipendono dal ruolo della sessione
-  (worker, revisore, sessione normale): vedi `docs/BOARD.MD`.
+- **Hook channel** (`src-tauri/src/ipc/`). The agent runs `<exe> --notify <event> <agent_id>` every
+  time something happens. Allowed events: `session-start`, `finished`, `session-end`, `needs-input`,
+  `permission-request` (`HookEventKind`); separate is `chat`, which carries the chat frames (chapter
+  16) and doesn't go through `HookEvents`. The exe reads the variables `CLI_COMPANION_SESSION`
+  (owning tab; without it, the event is ignored with exit 0), `CLI_COMPANION_TOKEN` (that session's
+  secret, not a global app token), and `CLI_COMPANION_PORT`, which the app sets in the terminal (on
+  WSL also in `WSLENV`). The hook's stdin, if present, goes through `HookEvents::normalize`. The only
+  allowed output on stdout is the end-of-turn block decision. Details in `docs/DESIGN.MD`, `ipc/`.
+- **MCP server** (`src-tauri/src/mcp/`). The agent starts `<exe> --mcp` as a stdio MCP server named
+  `cli-companion`. It inherits the same terminal environment variables: outside cli-companion it
+  exposes zero tools. The tools (`get_task`, `complete_task`, `propose_tasks`, ...) depend on the
+  session's role (worker, reviewer, normal session): see `docs/BOARD.MD`.
 
-Un agente che non sa eseguire un comando a un evento, o non sa caricare un server
-MCP, non può dichiarare `package` in modo utile: la maggior parte dei contratti
-sotto dipende dal pacchetto.
+An agent that can't run a command at an event, or can't load an MCP server, can't usefully declare
+`package`: most of the contracts below depend on the package.
 
-## I contratti
+## The contracts
 
-Per ognuno: scopo, firma, cosa fa il core quando c'è e quando manca, quali test
-di conformità (`agents/conformance.rs`) lo riguardano. I test girano su ogni
-integrazione registrata e su una `FakeIntegration` (`agents/testing.rs`), e la
-suite stessa è provata contro integrazioni volutamente rotte (`Flaw`).
+For each: purpose, signature, what the core does when it's there and when it's missing, which
+conformance tests (`agents/conformance.rs`) concern it. The tests run on every registered integration
+and on a `FakeIntegration` (`agents/testing.rs`), and the suite itself is tested against deliberately
+broken integrations (`Flaw`).
 
-### 1. Pacchetto: `IntegrationPackage`
+### 1. Package: `IntegrationPackage`
 
-**Scopo.** I file che l'app genera e installa *dentro* l'agente perché
-l'agente parli con l'app: gli hook che chiamano `--notify`, la dichiarazione del
-server MCP `cli-companion` (`<exe> --mcp`) e le skill dei preset.
+**Purpose.** The files the app generates and installs *inside* the agent so the agent talks to the
+app: the hooks that call `--notify`, the declaration of the MCP server `cli-companion` (`<exe> --mcp`),
+and the preset skills.
 
-**Firma** (`contracts/package.rs`).
+**Signature** (`contracts/package.rs`).
 
 ```rust
 fn version(&self, ctx: &InstallCtx, target: &Target) -> Option<String>;
@@ -164,133 +155,117 @@ fn install(&self, ctx: &InstallCtx, target: &Target, det: &Detection) -> Result<
 fn uninstall(&self, ctx: &InstallCtx, target: &Target, det: &Detection) -> Result<String, String>;
 ```
 
-- `InstallCtx { exe, data_dir }` porta l'exe corrente (il comando degli hook) e la
-  cartella dati; `exe_for(target)` lo traduce per WSL (`/mnt/c/...`),
-  `plugin_root(agent_id, target)` dà la cartella del pacchetto generato:
-  `<dati app>/agent-plugins/<id>/<target>/`.
-- `version` e `files` sono **pure**: nessun processo, nessun disco. `version`
-  deve cambiare quando cambiano gli hook, la dichiarazione MCP o le skill (per
-  Claude Code è `<release>-h<hash>`): il core la confronta con quella installata
-  per segnalare i pacchetti da aggiornare. `None` = non calcolabile, mai da
-  aggiornare. L'hash si calcola con `fnv32` (`contracts/package.rs`, esportata da
-  `agents`), la stessa funzione per tutte le integrazioni: non scriverne un'altra.
-- `files` ritorna path relativi, con slash dritti, senza `..`, senza duplicati e
-  senza BOM.
-- `install`/`uninstall` ritornano il log dei passi. Il core li serializza per
-  coppia (agente, target) con `with_target_lock`.
+- `InstallCtx { exe, data_dir }` carries the current exe (the hooks' command) and the data folder;
+  `exe_for(target)` translates it for WSL (`/mnt/c/...`), `plugin_root(agent_id, target)` gives the
+  generated package folder: `<app data>/agent-plugins/<id>/<target>/`.
+- `version` and `files` are **pure**: no process, no disk. `version` must change when the hooks, the
+  MCP declaration, or the skills change (for Claude Code it's `<release>-h<hash>`): the core compares
+  it with the installed one to report the packages to update. `None` = not computable, never to
+  update. The hash is computed with `fnv32` (`contracts/package.rs`, exported by `agents`), the same
+  function for all integrations: don't write another one.
+- `files` returns relative paths, with straight slashes, no `..`, no duplicates, no BOM.
+- `install`/`uninstall` return the log of the steps. The core serialises them per (agent, target) pair
+  with `with_target_lock`.
 
-**Core con il contratto.** Interfaccia di installazione/rimozione/aggiornamento
-(comandi `install_agent_plugin`, `remove_agent_plugin`, `agent_plugins_update`),
-stato "installato" per ogni ambiente, avviso "da aggiornare".
+**Core with the contract.** Install/remove/update interface (the `install_agent_plugin`,
+`remove_agent_plugin`, `agent_plugins_update` commands), "installed" state per environment, "to
+update" warning.
 
-**Core senza il contratto.** L'agente compare nell'elenco, ma `installed` è sempre
-`false` e l'installazione risponde "non ha un pacchetto da installare". Senza
-pacchetto non arrivano hook né MCP: niente notifiche di fine lavoro, niente
-worker, niente preset.
+**Core without the contract.** The agent appears in the list, but `installed` is always `false` and
+installation answers "it has no package to install". Without a package no hooks or MCP arrive: no
+end-of-work notifications, no workers, no presets.
 
-**Conformità** (`package`): `version` non vuota, senza spazi e stabile su due
-target; `files` riuscito per Windows e WSL; path relativi, con slash dritti, senza
-`..`, senza duplicati, senza BOM.
+**Conformance** (`package`): `version` non-empty, without spaces, and stable across two targets;
+`files` succeeds for Windows and WSL; relative paths, with straight slashes, no `..`, no duplicates,
+no BOM.
 
-### 2. Eventi degli hook: `HookEvents`
+### 2. Hook events: `HookEvents`
 
-**Scopo.** Normalizzare lo stdin grezzo che l'agente passa all'hook in un
-`HookEvent` neutro, e dire come si fa proseguire un turno che l'app ha bloccato.
+**Purpose.** Normalise the raw stdin the agent passes to the hook into a neutral `HookEvent`, and say
+how to make a turn the app blocked continue.
 
-**Firma** (`contracts/hook_events.rs`).
+**Signature** (`contracts/hook_events.rs`).
 
 ```rust
 fn normalize(&self, kind: HookEventKind, raw: &str) -> HookEvent;
 fn stop_block_output(&self, reason: &str) -> String;
 ```
 
-- `HookEvent` ha solo campi opzionali: `agent_session_id`, `wait`,
-  `message`, `already_continuing`, `background_work`, `start_source`, `end_reason`,
-  `transcript_path`, `tool_name`, `tool_summary`. Si riempie ciò che l'agente
-  fornisce. I nomi dei campi dell'agente (`session_id`, ...) restano nel file
-  dell'integrazione.
-- `wait` dice cosa aspetta l'agente in un `needs-input`, con un tipo neutro
-  `WaitKind`: `Permission` (un dialogo di permesso), `Idle` (turno finito, la
-  sessione aspetta da tempo un messaggio: non è ferma su un dialogo), `Question`
-  (una domanda all'utente), `Other` (attesa non classificata). È l'integrazione a
-  tradurre i propri tipi di notifica: Claude Code mappa `permission_prompt`,
-  `idle_prompt` ed `elicitation_dialog`, e un tipo sconosciuto in `Other`. Il core
-  non vede mai il valore grezzo: un worker in attesa `Idle` resta `running`, ogni
-  altra attesa lo porta a `needs_input`, e un `needs-input` di attesa
-  `Permission` che segue di poco un `permission-request` dello stesso tab è un
-  duplicato e si scarta. Sul filo `notification_type` porta il nome del tipo
-  neutro (`permission`, `idle`, `question`, `other`), scelto dal protocollo.
-- `normalize` è tollerante: input vuoto o malformato dà un evento senza dettagli,
-  mai un errore.
-- `stop_block_output` è la riga scritta su stdout dall'hook di fine turno quando
-  l'app risponde `{"block": "<motivo>"}` (un worker che chiude il turno senza
-  aver chiamato `complete_task`): deve far proseguire l'agente. È l'unico
-  output che `--notify` produce. Il formato lo decide l'integrazione: per
-  Claude Code lo legge l'agente stesso, per OpenCode un plugin nostro (vedi
-  l'ultima sezione).
-- `permission_output` (facoltativo, default `None`) e' la riga scritta su stdout
-  dall'hook di richiesta di permesso quando l'utente decide dalla card della chat:
-  riceve un `PermissionVerdict` neutro (`Allow` o `Deny { message }`) e lo
-  traduce nel formato dell'agente. `None` = l'hook non sa ricevere una decisione
-  e l'agente chiede nel suo terminale. Claude Code scrive
-  `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}`
-  (mai `updatedPermissions`: niente "consenti sempre").
+- `HookEvent` has only optional fields: `agent_session_id`, `wait`, `message`, `already_continuing`,
+  `background_work`, `start_source`, `end_reason`, `transcript_path`, `tool_name`, `tool_summary`. You
+  fill what the agent provides. The agent's field names (`session_id`, ...) stay in the integration's
+  file.
+- `wait` says what the agent waits for in a `needs-input`, with a neutral `WaitKind` type:
+  `Permission` (a permission dialog), `Idle` (turn ended, the session has been waiting for a message
+  for a while: it isn't stuck on a dialog), `Question` (a question to the user), `Other` (unclassified
+  wait). It's the integration that translates its own notification types: Claude Code maps
+  `permission_prompt`, `idle_prompt`, and `elicitation_dialog`, and an unknown type to `Other`. The
+  core never sees the raw value: a worker waiting `Idle` stays `running`, every other wait takes it to
+  `needs_input`, and a `needs-input` of wait `Permission` that shortly follows a `permission-request`
+  of the same tab is a duplicate and is dropped. On the wire `notification_type` carries the neutral
+  type's name (`permission`, `idle`, `question`, `other`), chosen by the protocol.
+- `normalize` is tolerant: empty or malformed input gives an event without details, never an error.
+- `stop_block_output` is the line written to stdout by the end-of-turn hook when the app answers
+  `{"block": "<reason>"}` (a worker that ends its turn without having called `complete_task`): it must
+  make the agent continue. It's the only output `--notify` produces. The format is decided by the
+  integration: for Claude Code the agent itself reads it, for OpenCode one of our plugins (see the
+  last section).
+- `permission_output` (optional, default `None`) is the line written to stdout by the permission
+  request hook when the user decides from the chat card: it receives a neutral `PermissionVerdict`
+  (`Allow` or `Deny { message }`) and translates it into the agent's format. `None` = the hook can't
+  receive a decision and the agent asks in its terminal. Claude Code writes
+  `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}` (never
+  `updatedPermissions`: no "always allow").
 
-**Core con il contratto.** `--notify` legge lo stdin (tetto 1 MB) e lo passa a
-`normalize`; l'app usa i dettagli per l'id della sessione dell'agente (ripresa),
-il transcript (consumi), il testo dei permessi richiesti e per distinguere un
-fine turno vero da uno bloccato o con lavoro in background.
+**Core with the contract.** `--notify` reads stdin (1 MB cap) and passes it to `normalize`; the app
+uses the details for the agent session id (resume), the transcript (usage), the text of the requested
+permissions, and to distinguish a real end of turn from a blocked one or one with background work.
 
-**Core senza il contratto.** L'evento parte lo stesso, senza dettagli, e non c'è
-mai output di blocco: le notifiche funzionano, ma niente id di sessione (la
-ripresa non ha cosa riprendere), niente consumi e un worker che chiude il turno
-senza consegnare non viene fatto proseguire.
+**Core without the contract.** The event leaves anyway, without details, and there's never block
+output: notifications work, but no session id (resume has nothing to resume), no usage, and a worker
+that ends its turn without delivering isn't made to continue.
 
-**Conformità** (`hook_events`): per ogni `HookEventKind` gli input `""`,
-`"not json"`, `"[]"`, `"{}"` danno `HookEvent::default()`; `stop_block_output("x")`
-non è vuoto e contiene il motivo.
+**Conformance** (`hook_events`): for every `HookEventKind` the inputs `""`, `"not json"`, `"[]"`,
+`"{}"` give `HookEvent::default()`; `stop_block_output("x")` isn't empty and contains the reason.
 
-### 3. Ripresa della sessione: `SessionResume`
+### 3. Session resume: `SessionResume`
 
-**Scopo.** Dire al frontend come riprendere la conversazione di un tab dopo il
-riavvio dell'app. È solo dati: il frontend non sa nulla del modo in cui un agente
-riprende una sessione.
+**Purpose.** Tell the frontend how to resume a tab's conversation after the app restarts. It's only
+data: the frontend knows nothing about how an agent resumes a session.
 
-**Firma** (`contracts/session_resume.rs`).
+**Signature** (`contracts/session_resume.rs`).
 
 ```rust
 fn resume_spec(&self) -> ResumeSpec;
 // ResumeSpec { command_names, strip_flags: Vec<ResumeFlag>, resume_template }
 ```
 
-- `command_names`: nomi del programma (minuscolo, senza spazi); il primo è il
-  canonico, usato quando il tab non sta eseguendo l'agente. Servono al frontend
-  per riconoscere di quale agente è un tab dal comando di avvio.
-- `strip_flags`: flag di ripresa/continuazione da togliere dal comando originale
-  (`names` con il trattino, `takes_value`).
-- `resume_template`: modello con i segnaposto `{command}` e `{id}`, ciascuno
-  **una volta**.
+- `command_names`: program names (lowercase, no spaces); the first is the canonical one, used when the
+  tab isn't running the agent. The frontend needs them to recognise which agent a tab belongs to from
+  the launch command.
+- `strip_flags`: resume/continue flags to remove from the original command (`names` with the hyphen,
+  `takes_value`).
+- `resume_template`: template with the placeholders `{command}` and `{id}`, each **once**.
 
-L'id che sostituisce `{id}` è quello riportato dall'hook `session-start`
-(`HookEvent::agent_session_id`): senza `hook_events` non c'è.
+The id that replaces `{id}` is the one reported by the `session-start` hook
+(`HookEvent::agent_session_id`): without `hook_events` there's none.
 
-**Core con il contratto.** Il frontend salva l'id di sessione dell'agente e alla
-riapertura rilancia il comando di ripresa.
+**Core with the contract.** The frontend saves the agent session id and on reopening relaunches the
+resume command.
 
-**Core senza il contratto.** Il tab si riapre con il comando originale (o una
-shell vuota): nessuna ripresa.
+**Core without the contract.** The tab reopens with the original command (or an empty shell): no
+resume.
 
-**Conformità** (`session_resume`): `command_names` non vuoto e minuscolo; il
-programma del comando interattivo è tra i `command_names`; nomi dei flag che
-iniziano con `-`; ogni segnaposto esattamente una volta; il comando risultante è
-sicuro per la shell.
+**Conformance** (`session_resume`): `command_names` non-empty and lowercase; the interactive
+command's program is among the `command_names`; flag names starting with `-`; each placeholder exactly
+once; the resulting command is shell-safe.
 
-### 4. Automazione dei worker: `WorkerAutomation`
+### 4. Worker automation: `WorkerAutomation`
 
-**Scopo.** Costruire il comando che avvia una sessione automatica (un worker del
-Tasks Manager) senza utente.
+**Purpose.** Build the command that starts an automatic session (a Tasks Manager worker) without a
+user.
 
-**Firma** (`contracts/automation.rs`).
+**Signature** (`contracts/automation.rs`).
 
 ```rust
 fn command(&self, env_kind: TargetKind, req: &AutomationRequest) -> Option<AutomationLaunch>;
@@ -298,361 +273,329 @@ fn command(&self, env_kind: TargetKind, req: &AutomationRequest) -> Option<Autom
 // AutomationLaunch  { command: String, env: Vec<(String, String)> }
 ```
 
-- `bootstrap_prompt`: ASCII sicuro, garantito dal chiamante; chiede all'agente di
-  chiamare `get_task`.
-- `permission_mode`: `Plan` | `Default` | `AcceptEdits` | `Bypass`
-  (`PermissionMode::ALL`, dal più restrittivo). L'integrazione mappa ciascun
-  livello su ciò che l'agente offre.
-- `model`: già validato (forma generica `validate::valid_model_shape` e `ModelCatalog::is_valid` dell'agente), ma l'integrazione **rivalida**.
-- `effort`: `Option<Effort>`, vedi il contratto 12. L'integrazione lo riceve solo se lo dichiara e lo ammette; con `None` il comando resta identico.
-- `permissions_file`: file di regole preparato dal contratto `WorkerPermissions`
-  *della stessa integrazione*, già nel formato di path del target.
-- Il risultato è un `AutomationLaunch` con due parti. `command` è digitato nella
-  shell del tab: valido in PowerShell, cmd e bash. `None` = richiesta non
-  rappresentabile in modo sicuro. Tutto ciò che non si può mettere letterale tra
-  doppi apici si rifiuta (`is_shell_safe_path` per i path).
-- `env` sono le variabili d'ambiente che il **core** imposta sul processo del tab
-  *prima* che la shell parta (le prepara il backend per quel tab, `pty/staged_env.rs`,
-  e `pty_spawn` le consuma una volta sola; il frontend non può impostarne). Per un
-  agente che si configura con l'ambiente (modello, regole di permesso, file di
-  configurazione) è il canale giusto: **niente sintassi di shell**, quindi vale
-  uguale in PowerShell, cmd e bash, e i valori sono letterali (JSON compreso, senza
-  escape). Su WSL attraversano il confine con `WSLENV`, con il flag `/u` (da
-  Windows a WSL, valore invariato): il valore deve quindi essere **già nel formato
-  di path del target** (un path del file di regole su WSL è `/mnt/c/...`, come per
-  `permissions_file`). Le variabili arrivano a tutti i processi del tab, non solo
-  all'agente.
-- Validatori (`contracts/automation.rs`): il **nome** è `[A-Z_][A-Z0-9_]{0,63}` e
-  non può essere riservato (`CLI_COMPANION_*`, `WSLENV`, `PATH`, `TERM`,
-  `COLORTERM`); il **valore** è al massimo 32 KiB e senza caratteri di controllo
-  (NUL, a capo, tab); nessun nome ripetuto. Il registro (`automation_command`) rifiuta
-  un'integrazione che ne produce di non valide con l'errore inglese
-  `<nome> returned an invalid environment variable for automated sessions: <NOME>`,
-  senza ripiegare su altro. `first_invalid_env_name` applica le tre regole insieme.
-- Il comando deve far partire l'agente **con il server MCP `cli-companion`
-  utilizzabile senza conferme** (per Claude Code una regola di permesso sul
-  server): un worker che non può chiamare `get_task` non fa nulla.
+- `bootstrap_prompt`: safe ASCII, guaranteed by the caller; asks the agent to call `get_task`.
+- `permission_mode`: `Plan` | `Default` | `AcceptEdits` | `Bypass` (`PermissionMode::ALL`, from the
+  most restrictive). The integration maps each level onto what the agent offers.
+- `model`: already validated (generic shape `validate::valid_model_shape` and the agent's
+  `ModelCatalog::is_valid`), but the integration **revalidates**.
+- `effort`: `Option<Effort>`, see contract 12. The integration receives it only if it declares it and
+  accepts it; with `None` the command is identical.
+- `permissions_file`: rules file prepared by the `WorkerPermissions` contract *of the same
+  integration*, already in the target's path format.
+- The result is an `AutomationLaunch` with two parts. `command` is typed into the tab's shell: valid
+  in PowerShell, cmd, and bash. `None` = request not safely representable. Everything that can't be
+  put literally between double quotes is refused (`is_shell_safe_path` for paths).
+- `env` are the environment variables that the **core** sets on the tab's process *before* the shell
+  starts (the backend prepares them for that tab, `pty/staged_env.rs`, and `pty_spawn` consumes them
+  once; the frontend can't set them). For an agent configured through the environment (model,
+  permission rules, configuration file) it's the right channel: **no shell syntax**, so it works the
+  same in PowerShell, cmd, and bash, and the values are literal (JSON included, without escaping). On
+  WSL they cross the boundary with `WSLENV`, with the `/u` flag (from Windows to WSL, value unchanged):
+  the value must therefore be **already in the target's path format** (a rules file path on WSL is
+  `/mnt/c/...`, as for `permissions_file`). The variables reach all the tab's processes, not only the
+  agent.
+- Validators (`contracts/automation.rs`): the **name** is `[A-Z_][A-Z0-9_]{0,63}` and can't be reserved
+  (`CLI_COMPANION_*`, `WSLENV`, `PATH`, `TERM`, `COLORTERM`); the **value** is at most 32 KiB and
+  without control characters (NUL, newline, tab); no repeated name. The registry
+  (`automation_command`) refuses an integration that produces invalid ones with the English error
+  `<name> returned an invalid environment variable for automated sessions: <NAME>`, without falling
+  back on anything else. `first_invalid_env_name` applies the three rules together.
+- The command must start the agent **with the MCP server `cli-companion` usable without prompts** (for
+  Claude Code a permission rule on the server): a worker that can't call `get_task` does nothing.
 
-**Core con il contratto.** `automation_command(agent_id, env_kind, req)` è usato
-dallo scheduler per avviare i worker con l'agente **del task**, e l'agente compare
-come scelta per il workspace (Impostazioni → Worker) e per un task (campo **Agente**
-dei form, tool MCP `propose_tasks`/`update_task`). Un task il cui agente non è
-`Ready` nell'ambiente del workspace resta in coda finché lo diventa (vedi
-“Registrata, abilitata, scelta, pronta”).
+**Core with the contract.** `automation_command(agent_id, env_kind, req)` is used by the scheduler to
+start workers with the **task's** agent, and the agent appears as a choice for the workspace (Settings
+→ Worker) and for a task (the forms' **Agent** field, the MCP tools `propose_tasks`/`update_task`). A
+task whose agent isn't `Ready` in the workspace environment stays queued until it is (see "Registered,
+enabled, chosen, ready").
 
-**Core senza il contratto.** `"<nome> does not support automated sessions"`: non si può
-scegliere come agente di un task né del workspace, e i task non partono con quell'agente.
-`registry::default_agent()` (il predefinito: la prima del registro finché l'utente non
-sceglie) **deve** dichiarare `automation`: lo verifica la conformità. Se l'utente sceglie
-come predefinito un agente senza `automation`, creare un task senza un agente esplicito (e
-senza un agente del workspace) fallisce con quell'errore invece di ripiegare su un altro agente.
+**Core without the contract.** `"<name> does not support automated sessions"`: it can't be chosen as
+a task or workspace agent, and tasks don't start with that agent. `registry::default_agent()` (the
+default: the first of the registry until the user chooses) **must** declare `automation`: conformance
+verifies it. If the user chooses as default an agent without `automation`, creating a task without an
+explicit agent (and without a workspace agent) fails with that error instead of falling back on
+another agent.
 
-**Conformità** (`automation`): per ogni target e ogni `PermissionMode` esiste un
-avvio il cui `command` contiene il prompt ed è sicuro per la shell, e le cui `env`
-hanno nomi e valori validi e nessun nome duplicato (il messaggio dice target e
-modalità); prompt con `" $ \` % ! \\` o a capo, o vuoto, rifiutati; modello valido
-(il primo consigliato dal catalogo) accettato, modelli non validi (vuoto, spazi,
-`;`, `"`, 65 caratteri) rifiutati; `permissions_file` con caratteri pericolosi
-rifiutato, uno sicuro usato nel comando **oppure in una variabile d'ambiente**.
+**Conformance** (`automation`): for every target and every `PermissionMode` there's a launch whose
+`command` contains the prompt and is shell-safe, and whose `env` has valid names and values and no
+duplicate name (the message says target and mode); prompts with `" $ \` % ! \\` or a newline, or
+empty, refused; a valid model (the first recommended from the catalogue) accepted, invalid models
+(empty, spaces, `;`, `"`, 65 characters) refused; `permissions_file` with dangerous characters refused,
+a safe one used in the command **or in an environment variable**.
 
-### 5. Permessi dei worker: `WorkerPermissions`
+### 5. Worker permissions: `WorkerPermissions`
 
-**Scopo.** Le regole allow/deny del workspace, nel formato che l'agente sa
-leggere. Il core non conosce la sintassi delle regole: le valida, le scrive e le
-descrive solo tramite questo contratto.
+**Purpose.** The workspace's allow/deny rules, in the format the agent can read. The core doesn't
+know the rules' syntax: it validates, writes, and describes them only through this contract.
 
-**Firma** (`contracts/worker_permissions.rs`).
+**Signature** (`contracts/worker_permissions.rs`).
 
 ```rust
-fn rule_format(&self) -> RuleFormat;        // max_rules, max_rule_chars, example (inglese)
-fn guide(&self) -> PermissionsGuide;        // testi dell'interfaccia (italiano)
+fn rule_format(&self) -> RuleFormat;        // max_rules, max_rule_chars, example (English)
+fn guide(&self) -> PermissionsGuide;        // interface texts (Italian)
 fn validate_rules(&self, rules: &[String]) -> Result<Vec<String>, ValidationError>;
 fn prepare(&self, data_dir: &Path, workspace_id: &str, env_kind: TargetKind,
            allow: &[String], deny: &[String]) -> Result<Option<String>, String>;
 ```
 
-- `validate_rules`: trim, righe vuote e doppioni scartati, `Err` tipizzato
-  (`ValidationError`) per l'interfaccia e per il modello.
-- `prepare`: scrive (solo se cambia) un file nella cartella dati e ritorna il path
-  per `AutomationRequest::permissions_file`; `None` se non ci sono regole; `Err`
-  se il risultato non è usabile in modo sicuro in una riga di comando.
-- `guide`: sintassi, avvertenza del bypass, segnaposto dei campi. Sono testi
-  per l'utente, quindi in italiano; `RuleFormat::example` lo legge il modello
-  (schema MCP): inglese.
+- `validate_rules`: trim, empty lines and duplicates discarded, typed `Err` (`ValidationError`) for
+  the UI and for the model.
+- `prepare`: writes (only if it changes) a file in the data folder and returns the path for
+  `AutomationRequest::permissions_file`; `None` if there are no rules; `Err` if the result isn't safely
+  usable in a command line.
+- `guide`: syntax, bypass warning, field placeholders. They're user texts, so in Italian;
+  `RuleFormat::example` is read by the model (MCP schema): English.
 
-**Core con il contratto.** `validate_worker_rules`, `worker_rule_format`,
-`worker_permissions_file` (modulo `worker_rules.rs`) lavorano con l'integrazione
-predefinita dei worker e con quella indicata dal task; la pagina Worker delle
-impostazioni mostra la guida.
+**Core with the contract.** `validate_worker_rules`, `worker_rule_format`, `worker_permissions_file`
+(the `worker_rules.rs` module) work with the workspace's worker integration and with the one indicated
+by the task; the Worker page of the settings shows the guide.
 
-**Core senza il contratto.** Una lista vuota resta vuota; una lista con regole è
-rifiutata con `ErrorCode::PermissionRulesUnsupported` (non verrebbero mai
-applicate); `prepare` dà `None`; la guida è `null` e l'interfaccia non mostra i
-campi delle regole.
+**Core without the contract.** An empty list stays empty; a list with rules is refused with
+`ErrorCode::PermissionRulesUnsupported` (they would never be applied); `prepare` gives `None`; the
+guide is `null` and the interface doesn't show the rules fields.
 
-**Conformità** (`worker_permissions`): forma delle regole completa; guida non
-vuota; righe vuote scartate; l'esempio è una regola valida e invariata da
-`validate_rules`; senza regole `prepare` dà `Ok(None)`.
+**Conformance** (`worker_permissions`): complete rule shape; non-empty guide; empty lines discarded;
+the example is a valid rule and unchanged by `validate_rules`; without rules `prepare` gives `Ok(None)`.
 
-### 6. Skill del plugin: `PluginSkills`
+### 6. Plugin skills: `PluginSkills`
 
-**Scopo.** Sessioni interattive guidate da una skill (Task Intake, Skill Wizard,
-Project Setup), che partono solo come Bot (`bot:<id>`, `bots/launches.rs`). Il
-catalogo è del core (`agents/presets.rs`, `PRESETS`, testi in
-`agents/presets/<id>.md`, **in inglese**: li legge il modello).
+**Purpose.** Interactive sessions guided by a skill (Task Intake, Skill Wizard, Project Setup), which
+start only as a Bot (`bot:<id>`, `bots/launches.rs`). The catalogue is the core's (`agents/presets.rs`,
+`PRESETS`, texts in `agents/presets/<id>.md`, **in English**: the model reads them).
 
-**Firma** (`contracts/plugin_skills.rs`).
+**Signature** (`contracts/plugin_skills.rs`).
 
 ```rust
-fn skill_path(&self, skill: &Preset) -> String;  // dove il pacchetto spedisce la skill
+fn skill_path(&self, skill: &Preset) -> String;  // where the package ships the skill
 ```
 
-Il comando di avvio non è più qui: lo costruisce `InteractiveLauncher` (punto 13).
+The launch command is no longer here: `InteractiveLauncher` builds it (point 13).
 
-**Chi dichiara `plugin-skills` (campo `plugin_skills`) deve spedire nel proprio
-pacchetto la skill di *ogni* voce di `PRESETS`**, al path `skill_path`, con
-contenuto identico a `preset.skill_text()`. L'integrazione adatta solo il
-*contenitore* (cartella, nome file, frontmatter che l'agente richiede), mai il
-testo della skill, e deve poter invocare la skill dal primo prompt. Richiede
-quindi `package`.
+**Whoever declares `plugin-skills` (field `plugin_skills`) must ship in their package the skill of
+*every* entry of `PRESETS`**, at path `skill_path`, with content identical to `preset.skill_text()`.
+The integration adapts only the *container* (folder, file name, frontmatter the agent requires), never
+the skill's text, and must be able to invoke the skill from the first prompt. It therefore requires
+`package`.
 
-**Core con il contratto.** Un Bot con una skill del plugin può usare l'agente.
-Gli avvii integrati (`launches.rs`) sono solo `builtin:<agent_id>`, nessuna voce
-per le skill: nessun avvio per skill né sottomenu “Avvia con…”. Il comando
-di ripristino del tab è quello interattivo (riprende la conversazione invece di
-rieseguire la skill).
+**Core with the contract.** A Bot with a plugin skill can use the agent. The built-in launches
+(`launches.rs`) are only `builtin:<agent_id>`, no entry per skill: no per-skill launch nor "Launch
+with…" submenu. The tab's restore command is the interactive one (it resumes the conversation instead
+of re-running the skill).
 
-**Core senza il contratto.** Un Bot con una skill del plugin e questo agente
-dà l'avviso `does not ship the plugin skills` (`bots/resolve.rs`) e la skill non
-viene applicata.
+**Core without the contract.** A Bot with a plugin skill and this agent gives the warning `does not
+ship the plugin skills` (`bots/resolve.rs`) and the skill isn't applied.
 
-**Conformità** (`plugin_skills`): richiede `package`; ogni skill di `PRESETS` è
-spedita a `skill_path` con contenuto identico al catalogo; nessun controllo sul
-comando (non esiste più).
+**Conformance** (`plugin_skills`): requires `package`; every skill of `PRESETS` is shipped to
+`skill_path` with content identical to the catalogue; no check on the command (it no longer exists).
 
-### 7. Skill utente: `UserSkills`
+### 7. User skills: `UserSkills`
 
-**Scopo.** Dire dove l'agente legge le skill personali. L'app archivia le skill
-dell'utente (`<dati app>/user-skills`, gestite dal preset Skill Wizard e dai tool
-MCP `save_skill`/`list_skills`/`delete_skill`) e le sincronizza in queste cartelle.
+**Purpose.** Say where the agent reads personal skills. The app stores the user's skills
+(`<app data>/user-skills`, managed by the Skill Wizard preset and the MCP tools
+`save_skill`/`list_skills`/`delete_skill`) and syncs them into these folders.
 
-**Firma** (`contracts/user_skills.rs`).
+**Signature** (`contracts/user_skills.rs`).
 
 ```rust
-fn windows_dir(&self) -> Result<PathBuf, String>;       // cartella su Windows
-fn wsl_home_subpath(&self) -> &'static str;             // relativa alla home Linux, slash dritti
+fn windows_dir(&self) -> Result<PathBuf, String>;       // folder on Windows
+fn wsl_home_subpath(&self) -> &'static str;             // relative to the Linux home, straight slashes
 ```
 
-**Core con il contratto.** `user_skills/targets.rs` aggiunge un target per
-l'agente su Windows e in ogni distro in uso.
+**Core with the contract.** `user_skills/targets.rs` adds a target for the agent on Windows and in
+every distro in use.
 
-**Core senza il contratto.** Le skill non vengono copiate per quell'agente.
+**Core without the contract.** The skills aren't copied for that agent.
 
-**Conformità** (`user_skills`): `wsl_home_subpath` non vuoto, relativo, senza
-backslash né `..`.
+**Conformance** (`user_skills`): `wsl_home_subpath` non-empty, relative, without backslashes or `..`.
 
-### 8. Limiti di utilizzo: `UsageLimits`
+### 8. Usage limits: `UsageLimits`
 
-**Scopo.** Le finestre di limite dell'abbonamento (5 ore, settimanale).
+**Purpose.** The subscription's limit windows (5-hour, weekly).
 
-**Firma** (`contracts/usage_limits.rs`).
+**Signature** (`contracts/usage_limits.rs`).
 
 ```rust
-fn limits(&self, target: &Target) -> UsageLimitsReply;  // bloccante (rete)
-fn notice(&self) -> &'static str;                       // avviso di affidabilità (italiano)
+fn limits(&self, target: &Target) -> UsageLimitsReply;  // blocking (network)
+fn notice(&self) -> &'static str;                       // reliability notice (Italian)
 ```
 
-`UsageLimitsReply { state, five_hour, seven_day, message }` con `state` in
+`UsageLimitsReply { state, five_hour, seven_day, message }` with `state` in
 `ok | expired | unavailable | disabled | unsupported`.
 
-**Core con il contratto.** Il comando `agent_usage_limits` interroga l'agente;
-l'avviso `notice` compare accanto all'interruttore dei consumi.
+**Core with the contract.** The `agent_usage_limits` command queries the agent; the `notice` warning
+appears next to the usage switch.
 
-**Core senza il contratto.** Stato `unsupported`, nessun avviso: l'interfaccia
-non mostra i limiti di quell'agente. È la scelta giusta per un agente senza
-abbonamento a finestre o con limiti non leggibili in modo affidabile.
+**Core without the contract.** State `unsupported`, no notice: the interface doesn't show that agent's
+limits. It's the right choice for an agent without a windowed subscription or with limits not reliably
+readable.
 
-**Conformità** (`usage_limits`): `notice` non vuoto.
+**Conformance** (`usage_limits`): `notice` non-empty.
 
-### 9. Consumi della sessione: `SessionUsageReader`
+### 9. Session usage: `SessionUsageReader`
 
-**Scopo.** Token di una sessione letti dal transcript.
+**Purpose.** Token counts of a session read from the transcript.
 
-**Firma** (`contracts/session_usage.rs`).
+**Signature** (`contracts/session_usage.rs`).
 
 ```rust
 fn session_usage(&self, target: &Target, transcript_path: &str) -> Result<SessionUsage, String>;
 ```
 
-`transcript_path` arriva dall'evento hook (`HookEvent::transcript_path`) come
-path visto dall'agente nel target. L'input è non fidato: va validato (vuoto e
-`..` rifiutati). Bloccante (disco): il core lo chiama fuori dal main thread. Una
-cache è interna all'integrazione.
+`transcript_path` comes from the hook event (`HookEvent::transcript_path`) as the path seen by the
+agent in the target. The input is untrusted: it must be validated (empty and `..` refused). Blocking
+(disk): the core calls it off the main thread. A cache is internal to the integration.
 
-**Core con il contratto.** Il comando dei consumi mostra token, contesto e modello.
+**Core with the contract.** The usage command shows tokens, context, and model.
 
-**Core senza il contratto.** `Ok(None)`: nessun dato, nessun errore.
+**Core without the contract.** `Ok(None)`: no data, no error.
 
-**Conformità** (`session_usage`): i path `""` e `"../x"` sono rifiutati.
+**Conformance** (`session_usage`): the paths `""` and `"../x"` are refused.
 
-### 10. Profilo di input: `InputProfileSource`
+### 10. Input profile: `InputProfileSource`
 
-**Scopo.** Tasti propri dell'agente nel terminale, in forma dichiarativa. Oggi
-l'unico evento è `ImagePaste` (incolla con appunti senza testo): al posto del
-Ctrl+V il terminale invia la sequenza della regola.
+**Purpose.** The agent's own keys in the terminal, in declarative form. Today the only event is
+`ImagePaste` (paste with no text in the clipboard): instead of Ctrl+V the terminal sends the rule's
+sequence.
 
-**Firma** (`contracts/input_profile.rs`).
+**Signature** (`contracts/input_profile.rs`).
 
 ```rust
 fn input_profile(&self) -> InputProfile;   // InputProfile { rules: Vec<InputRule> }
 // InputRule { event: InputEvent, env_kind: Option<TargetKind>, send: String }
 ```
 
-**Core con il contratto.** Il frontend lo legge all'avvio e lo risolve con
+**Core with the contract.** The frontend reads it at startup and resolves it with
 `resolveInputOverride`.
 
-**Core senza il contratto.** Profilo vuoto: il terminale mantiene il comportamento
-standard.
+**Core without the contract.** Empty profile: the terminal keeps the standard behaviour.
 
-**Conformità** (`input_profile`): `send` non vuoto; nessuna regola duplicata per
-(evento, ambiente).
+**Conformance** (`input_profile`): `send` non-empty; no duplicated rule per (event, environment).
 
-### 11. Modelli: `ModelCatalog`
+### 11. Models: `ModelCatalog`
 
-**Scopo.** I modelli che l'agente consiglia e la regola per riconoscerne il nome.
-Il core non nomina nessun modello: sceglie per *fascia* (`ModelTier::Standard`
-per il lavoro ben definito, `ModelTier::Strong` per progettazione, modifiche
-rischiose e bug difficili).
+**Purpose.** The models the agent recommends and the rule to recognise a name. The core names no model:
+it chooses by *tier* (`ModelTier::Standard` for well-defined work, `ModelTier::Strong` for design,
+risky changes, and hard bugs).
 
-**Firma** (`contracts/models.rs`).
+**Signature** (`contracts/models.rs`).
 
 ```rust
-fn suggested(&self) -> &'static [SuggestedModel];  // { id, label, tier }, in ordine di preferenza
-fn default_model(&self) -> Option<&'static str>;   // None = decide l'agente
-fn is_valid(&self, model: &str) -> bool;           // la regola dell'integrazione per un nome
-fn available(&self, target: &Target) -> Vec<ModelOption>; // i modelli che l'agente offre adesso (default: suggested)
+fn suggested(&self) -> &'static [SuggestedModel];  // { id, label, tier }, in order of preference
+fn default_model(&self) -> Option<&'static str>;   // None = the agent decides
+fn is_valid(&self, model: &str) -> bool;           // the integration's rule for a name
+fn available(&self, target: &Target) -> Vec<ModelOption>; // the models the agent offers right now (default: suggested)
 ```
 
-`available` è l'elenco che il composer della chat mostra: lo legge l'agente stesso (un suo
-comando, come `pi --list-models` o `opencode models`, o il suo file di cache o il suo server, come
-`models_cache.json` e `model/list` di Codex) nell'ambiente del tab, quindi senza nomi di versione nel codice.
-Il core (`agents/choices.rs`) lo tiene in memoria un'ora per agente e ambiente, scarta i nomi
-che `is_valid` rifiuta e, se l'elenco è vuoto, lascia il «predefinito dell'agente». Un
-`ModelOption` può avere i suoi livelli di ragionamento (`efforts`, con `default_effort`); se sono
-vuoti valgono quelli dell'agente. `suggested` resta per la scelta per fascia (worker, bot) e può
-essere vuoto.
+`available` is the list the chat composer shows: the agent itself reads it (one of its commands, like
+`pi --list-models` or `opencode models`, or its cache file or its server, like Codex's
+`models_cache.json` and `model/list`) in the tab's environment, so without version names in the code.
+The core (`agents/choices.rs`) keeps it in memory for an hour per agent and environment, discards the
+names `is_valid` refuses and, if the list is empty, leaves "the agent's default". A `ModelOption` can
+have its reasoning levels (`efforts`, with `default_effort`); if they're empty the agent's apply.
+`suggested` remains for tier-based choice (workers, bots) and can be empty.
 
-`is_valid` deve rifiutare tutto ciò che non è sicuro come singolo argomento di una
-riga di comando (spazi, `$`, virgolette, backtick, `;`, `|`, `&`, a capo, vuoto).
-Claude Code accetta alias e id completi, quindi usa la forma sicura
-(`validate::valid_model`) invece di un elenco chiuso.
+`is_valid` must refuse everything that isn't safe as a single argument of a command line (spaces, `$`,
+quotes, backtick, `;`, `|`, `&`, newline, empty). Claude Code accepts aliases and full ids, so it uses
+the safe shape (`validate::valid_model`) instead of a closed list.
 
-**Due livelli di regola.** La validazione di un nome di modello ha due barriere, e
-non vanno confuse:
+**Two levels of rule.** Model name validation has two barriers, and they mustn't be confused:
 
-1. **Forma generica** (`validate::valid_model_shape`, core): ASCII con cifre,
-   `.`, `_`, `-`, `/`, `:`, 1-128 byte, senza `-` o `/` iniziale, `/` finale o
-   `//`. Nessun metacarattere di shell. La applicano il parsing delle specifiche
-   dei task (`board/spec.rs`), il `pattern` dello schema degli strumenti MCP
-   (`MODEL_SHAPE_PATTERN`) e il frontend (`src/lib/model.ts`). Non sa nulla di
-   nessun agente: scarta solo ciò che non potrebbe mai essere un nome.
-2. **Regola dell'agente** (`ModelCatalog::is_valid`): decide cosa è un modello di
-   *quell'agente* (`provider/modello` per OpenCode, alias o id per Claude Code).
-   La applicano la creazione e la modifica di un task, le impostazioni dei worker
-   e `automation_command`.
+1. **Generic shape** (`validate::valid_model_shape`, core): ASCII with digits, `.`, `_`, `-`, `/`, `:`,
+   1-128 bytes, without a leading `-` or `/`, a trailing `/`, or `//`. No shell metacharacter. Applied
+   by task spec parsing (`board/spec.rs`), the `pattern` of the MCP tools' schema
+   (`MODEL_SHAPE_PATTERN`), and the frontend (`src/lib/model.ts`). It knows nothing about any agent: it
+   only discards what could never be a name.
+2. **Agent rule** (`ModelCatalog::is_valid`): decides what a model of *that agent* is (`provider/model`
+   for OpenCode, alias or id for Claude Code). Applied by task creation and editing, worker settings,
+   and `automation_command`.
 
-La regola dell'agente sta **dentro** la forma generica: la conformità richiede che
-ogni modello consigliato e il `default_model` la rispettino. Un agente il cui nome
-di modello non passa la forma generica non può dichiarare `models` (si estende la
-forma nel core, non la si aggira).
+The agent rule sits **inside** the generic shape: conformance requires that every recommended model
+and `default_model` respect it. An agent whose model name doesn't pass the generic shape can't declare
+`models` (you extend the shape in the core, you don't work around it).
 
-**Cosa deve dichiarare l'integrazione.**
+**What the integration must declare.**
 
-- `suggested`: i modelli che vuole proporre, ciascuno con `id` (il nome come lo vuole il suo
-  comando), `label` (il nome per l'utente) e `tier`. Dichiara **almeno un modello per fascia**
-  (`Standard` e `Strong`): `tier_models` dà un consiglio per fascia solo se ci sono entrambe, e
-  senza le descrizioni degli strumenti MCP restano generiche. L'ordine conta dentro la fascia: il
-  primo è quello consigliato.
-- `default_model`: il modello da usare quando nessuno lo sceglie. `None` significa che l'app non
-  passa nessun modello e decide l'agente (è il caso di Claude Code).
-- `is_valid`: la regola per riconoscere un nome. Non è un elenco chiuso (invecchierebbe a ogni
-  nuovo modello): è una regola sulla forma, sicura come argomento di una riga di comando.
+- `suggested`: the models it wants to propose, each with `id` (the name as its command wants it),
+  `label` (the name for the user), and `tier`. Declare **at least one model per tier** (`Standard` and
+  `Strong`): `tier_models` gives a suggestion per tier only if both are present, and without them the
+  MCP tool descriptions stay generic. Order matters within the tier: the first is the recommended one.
+- `default_model`: the model to use when nobody chooses one. `None` means the app passes no model and
+  the agent decides (it's Claude Code's case).
+- `is_valid`: the rule to recognise a name. It isn't a closed list (it would age with every new
+  model): it's a rule on the shape, safe as a command-line argument.
 
-**Dove finisce, nel core.** Il frontend, i tool MCP e le skill dei preset non nominano mai un
-modello: leggono il catalogo.
+**Where it ends up, in the core.** The frontend, the MCP tools, and the preset skills never name a
+model: they read the catalogue.
 
-| Dove | Cosa usa |
+| Where | What it uses |
 | --- | --- |
-| Impostazioni → Integrazioni | il contratto `Modelli` fra le funzioni dichiarate |
-| Form del task e Impostazioni → Workspace → Worker | `suggested` come suggerimenti del campo modello, `default_model` come segnaposto |
-| `get_workspace_settings.agents` | `models` (`id`, `label`, `tier`) e `default_model`, da cui Task Intake e Project Setup scelgono il modello per fascia |
-| Tool MCP `propose_tasks` / `update_task` | `tier_models`: i nomi nelle descrizioni del campo `model` |
-| Creazione e modifica di task, impostazioni dei worker | `model_is_valid` → `is_valid` |
-| Avvio di un worker | `automation_command` rifiuta un modello non valido; il modello è quello del task, poi quello del workspace per l'agente (`worker_agents`), poi `default_model` |
+| Settings → Integrations | the `Models` contract among the declared capabilities |
+| Task form and Settings → Workspace → Worker | `suggested` as model-field suggestions, `default_model` as placeholder |
+| `get_workspace_settings.agents` | `models` (`id`, `label`, `tier`) and `default_model`, from which Task Intake and Project Setup choose the model by tier |
+| MCP tools `propose_tasks` / `update_task` | `tier_models`: the names in the `model` field descriptions |
+| Task creation and editing, worker settings | `model_is_valid` → `is_valid` |
+| Starting a worker | `automation_command` refuses an invalid model; the model is the task's, then the workspace's for the agent (`worker_agents`), then `default_model` |
 
-I modelli sono sempre **quelli dell'agente del task**: un modello che l'agente non accetta viene
-rifiutato (`invalid model for <nome>: <modello>`) e, cambiando agente nel form, il modello scritto
-si svuota se il nuovo agente non lo consiglia.
+Models are always **the task's agent's**: a model the agent doesn't accept is refused (`invalid model
+for <name>: <model>`) and, changing the agent in the form, the written model is cleared if the new
+agent doesn't recommend it.
 
-**Core senza il contratto.** Nessun consiglio: i campi modello non hanno suggerimenti, le
-descrizioni del campo `model` non fanno nomi e la validità è la sola forma sicura
-(`validate::valid_model_shape`, il primo livello).
+**Core without the contract.** No suggestion: the model fields have no suggestions, the `model` field
+descriptions name no one, and validity is only the safe shape (`validate::valid_model_shape`, the first
+level).
 
-**Conformità** (`models`): id consigliati senza duplicati, con etichetta e validi
-per `is_valid`; `default_model`, se presente, valido; consigliati e predefinito
-dentro la forma generica `valid_model_shape`; `is_valid` rifiuta nomi
-vuoti o con spazi, `$`, virgolette, backtick, `;`, `|`, `&`, a capo; se l'agente
-dichiara anche `automation`, il comando di avvio accetta ogni modello consigliato
-(Windows e WSL). Il test architetturale vieta i nomi dei modelli dell'agente fuori
-dalla sua cartella, skill dei preset comprese.
+**Conformance** (`models`): recommended ids without duplicates, with a label and valid for `is_valid`;
+`default_model`, if present, valid; recommended and default inside the generic shape
+`valid_model_shape`; `is_valid` refuses names that are empty or have spaces, `$`, quotes, backtick,
+`;`, `|`, `&`, a newline; if the agent also declares `automation`, the launch command accepts every
+recommended model (Windows and WSL). The architectural test forbids the agent's model names outside its
+folder, preset skills included.
 
 ### 12. Effort: `EffortLevels`
 
-**Scopo.** Il livello di ragionamento del modello in una sessione automatica. Il vocabolario
-è del core (`Effort`: `low` | `medium` | `high` | `xhigh` | `max`, in serde minuscolo ed
-esportato nei bindings); ogni agente dichiara quali livelli sa applicare. I Bot e i worker
-chiedono un `Effort`, mai un flag.
+**Purpose.** The model's reasoning level in an automatic session. The vocabulary is the core's
+(`Effort`: `low` | `medium` | `high` | `xhigh` | `max`, in lowercase serde and exported in the
+bindings); each agent declares which levels it can apply. Bots and workers request an `Effort`, never a
+flag.
 
-**Firma** (`contracts/effort.rs`).
+**Signature** (`contracts/effort.rs`).
 
 ```rust
-fn levels(&self) -> &'static [Effort];                    // dal più basso, mai vuoto
-fn command_args(&self, effort: Effort) -> Option<String>; // argomenti da aggiungere alla riga di comando
-fn choices(&self, target: &Target) -> Vec<EffortOption>;  // i livelli che l'agente offre adesso (default: levels)
+fn levels(&self) -> &'static [Effort];                    // from the lowest, never empty
+fn command_args(&self, effort: Effort) -> Option<String>; // arguments to add to the command line
+fn choices(&self, target: &Target) -> Vec<EffortOption>;  // the levels the agent offers right now (default: levels)
 ```
 
-`choices` è il vocabolario dell'agente mostrato nel composer, anche più ampio di `Effort`
-(`off`, `minimal`, `ultra`...): Pi li dichiara una volta nel suo modulo, Claude Code li legge da
-`claude --help`, Codex dai livelli di ogni modello nella sua cache. Il cambio a sessione aperta
-resta limitato all'enum `Effort`.
+`choices` is the agent's vocabulary shown in the composer, even wider than `Effort` (`off`, `minimal`,
+`ultra`...): Pi declares them once in its module, Claude Code reads them from `claude --help`, Codex
+from each model's levels in its cache. Changing with a session open stays limited to the `Effort` enum.
 
-- `command_args` è chiamato solo con un livello di `levels`. Il testo del livello viene da
-  `Effort::as_str`, mai da una stringa libera: nella riga di comando non finiscono valori
-  fuori dall'enum.
-- `WorkerAutomation::command` aggiunge `command_args(req.effort)` **solo se** `effort` è
-  impostato: con `None` il comando è identico, byte per byte, a quello di prima.
-- **Agente senza il contratto** (o livello che non dichiara): l'avvio non fallisce.
-  `automation_command` toglie l'effort dalla richiesta, scrive un `log::warn!` e restituisce
-  l'avviso in `AutomationStart::warnings` (accanto al comando, in `launch`), così il
-  chiamante lo mostra. L'integrazione non vede mai un effort che non ha dichiarato.
-- Al frontend: `IntegrationInfo.effort_levels` elenca i livelli di ogni agente (vuoto senza il
-  contratto), così l'interfaccia nasconde il selettore; il contratto compare anche fra le
-  `capabilities` come `effort`.
+- `command_args` is called only with a level of `levels`. The level's text comes from `Effort::as_str`,
+  never from a free string: no values outside the enum end up in the command line.
+- `WorkerAutomation::command` adds `command_args(req.effort)` **only if** `effort` is set: with `None`
+  the command is identical, byte for byte, to before.
+- **Agent without the contract** (or a level it doesn't declare): the start doesn't fail.
+  `automation_command` removes the effort from the request, writes a `log::warn!`, and returns the
+  warning in `AutomationStart::warnings` (next to the command, in `launch`), so the caller shows it.
+  The integration never sees an effort it didn't declare.
+- To the frontend: `IntegrationInfo.effort_levels` lists each agent's levels (empty without the
+  contract), so the interface hides the selector; the contract also appears among the `capabilities` as
+  `effort`.
 
-**Conformità** (`effort`): almeno un livello, senza doppioni; il contratto `automation` è
-richiesto; gli argomenti di ogni livello sono sicuri per la shell e compaiono nel comando di
-automazione, su Windows e WSL.
+**Conformance** (`effort`): at least one level, without duplicates; the `automation` contract is
+required; each level's arguments are shell-safe and appear in the automation command, on Windows and
+WSL.
 
-**Claude Code.** Dichiara tutti e cinque i livelli: `--effort <livello>`, in coda al comando
-(dopo `--model`). **OpenCode** non lo dichiara.
+**Claude Code.** Declares all five levels: `--effort <level>`, at the end of the command (after
+`--model`). **OpenCode** doesn't declare it.
 
-### 13. Avvio interattivo dei Bot: `InteractiveLauncher`
+### 13. Bot interactive launch: `InteractiveLauncher`
 
-**Scopo.** Aprire un terminale interattivo *da un Bot* (`bots/agent.rs`): agente, modello,
-effort e skill li sceglie il Bot e il comando lo costruisce il backend, mai una stringa
-statica (come era per i preset, oggi rimossi: la skill del plugin passa da qui).
+**Purpose.** Open an interactive terminal *from a Bot* (`bots/agent.rs`): agent, model, effort, and
+skill are chosen by the Bot and the backend builds the command, never a static string (as it was for
+presets, now removed: the plugin skill goes through here).
 
-**Firma** (`contracts/interactive_launch.rs`).
+**Signature** (`contracts/interactive_launch.rs`).
 
 ```rust
 fn launch(&self, req: &InteractiveRequest) -> Option<InteractiveLaunch>;
@@ -662,87 +605,86 @@ fn applies_instructions(&self) -> bool;
 // LaunchSkill        { Plugin(&str), User(&str) }
 // InteractiveLaunch  { command: String, restore_command: String, env: Vec<(String, String)>,
 //                      restore_env: Vec<(String, String)> }
-fn is_safe_launch_token(value: &str) -> bool;   // funzione libera del contratto
+fn is_safe_launch_token(value: &str) -> bool;   // free function of the contract
 ```
 
-- `command` è digitato nella shell del tab: valido in PowerShell, cmd e bash, e parte da
-  `interactive_command()`. Contiene modello, effort e skill.
-- `restore_command` tiene modello ed effort ma **mai la skill**: il tab si riapre
-  riprendendo la conversazione, non rieseguendo la skill (come il ripristino dei preset).
-- `restore_env` sono le variabili che il tab ripristinato dopo un riavvio rimette sul processo
-  quando `restore_command` non basta a conservare le scelte del Bot (OpenCode: il modello).
-  Mai la skill; stesse regole di `env`; vuota se il comando di ripristino basta (Claude Code).
-- `env` segue le regole di `AutomationLaunch::env` (nomi e valori validi, nessun doppione,
-  percorsi già nel formato del target); il core le prepara per quel tab (`pty/staged_env.rs`).
-- **Carattere sicuro.** Ogni valore digitato nella riga (modello, nome della skill) deve
-  superare `is_safe_launch_token`, lo stesso insieme di `--model` (`valid_model`: ASCII
-  alfanumerico, `.`, `_`, `-`, 1-64 caratteri); altrimenti `None`. Un agente con una regola
-  propria per i modelli (`ModelCatalog::is_valid`) la applica in aggiunta.
-- `None` = richiesta non rappresentabile in modo sicuro: il core lo mostra come “caratteri
-  non ammessi” e **non ripiega** su un avvio senza modello o skill.
-- **Effort.** Il core consegna `effort` solo se `EffortLevels` dell'agente lo ammette; con un
-  agente senza il contratto lo toglie e lo segnala in inglese fra gli avvisi
-  (`bots::resolve::resolve_bot`). Chi non lo dichiara può quindi ignorarlo.
-- **Istruzioni di sistema.** `instructions_file` è un file scritto dall'app nella sua cartella
-  dati (oggi la variante interattiva dello standard di ingegneria, per i Bot con `work`), già
-  nel formato di path del target: l'agente lo aggiunge alle proprie istruzioni di sistema con
-  il suo meccanismo documentato, sia nell'avvio sia nel ripristino (`restore_command` o
-  `restore_env`), mai come primo prompt. Un path che non supera `is_shell_safe_path` dà `None`.
-  `applies_instructions` dichiara se l'agente lo sa fare: se è `false` il core non lo consegna,
-  il Bot parte senza e l'avviso in inglese `<nome> does not support system instructions: the
-  engineering standard is not applied` finisce fra gli avvisi del lancio.
+- `command` is typed into the tab's shell: valid in PowerShell, cmd, and bash, and starts with
+  `interactive_command()`. It contains model, effort, and skill.
+- `restore_command` keeps model and effort but **never the skill**: the tab reopens by resuming the
+  conversation, not by re-running the skill (as with preset restore).
+- `restore_env` are the variables that the tab restored after a restart puts back on the process when
+  `restore_command` isn't enough to preserve the Bot's choices (OpenCode: the model). Never the skill;
+  same rules as `env`; empty if the restore command is enough (Claude Code).
+- `env` follows the rules of `AutomationLaunch::env` (valid names and values, no duplicates, paths
+  already in the target's format); the core prepares them for that tab (`pty/staged_env.rs`).
+- **Safe character.** Every value typed in the line (model, skill name) must pass
+  `is_safe_launch_token`, the same set as `--model` (`valid_model`: ASCII alphanumeric, `.`, `_`, `-`,
+  1-64 characters); otherwise `None`. An agent with its own model rule (`ModelCatalog::is_valid`)
+  applies it in addition.
+- `None` = request not safely representable: the core shows it as "characters not allowed" and **doesn't
+  fall back** on a launch without model or skill.
+- **Effort.** The core delivers `effort` only if the agent's `EffortLevels` accepts it; with an agent
+  without the contract it removes it and reports it in English among the warnings
+  (`bots::resolve::resolve_bot`). Whoever doesn't declare it can therefore ignore it.
+- **System instructions.** `instructions_file` is a file written by the app in its data folder (today
+  the interactive variant of the engineering standard, for Bots with `work`), already in the target's
+  path format: the agent adds it to its system instructions with its documented mechanism, both in
+  launch and in restore (`restore_command` or `restore_env`), never as the first prompt. A path that
+  doesn't pass `is_shell_safe_path` gives `None`. `applies_instructions` declares whether the agent can
+  do it: if it's `false` the core doesn't deliver it, the Bot starts without it and the English warning
+  `<name> does not support system instructions: the engineering standard is not applied` ends up among
+  the launch warnings.
 
-**Core con il contratto.** `bots/launches.rs` (puro) produce le voci del menu di avvio
-`bot:<id del Bot>` (una per Bot abilitato, con agente effettivo e un eventuale motivo di
-blocco in italiano) e, per il Bot scelto, il lancio pronto (`BotTabLaunch`). I comandi Tauri
-sono `bot_launches` (economico, nessun processo) e `bot_interactive_launch`, che il
-frontend chiama con la chiave del tab che sta per aprire: valida il tab, risolve il Bot con
-l'agente del workspace (o il predefinito), verifica che una skill utente esista ancora e,
-se `env` non è vuota, la prepara con `pty::stage_env` perché `pty_spawn` la applichi. La
-prontezza dell'agente nell'ambiente la valuta il frontend.
+**Core with the contract.** `bots/launches.rs` (pure) produces the launch menu entries `bot:<Bot id>`
+(one per enabled Bot, with the effective agent and a possible block reason in Italian) and, for the
+chosen Bot, the ready launch (`BotTabLaunch`). The Tauri commands are `bot_launches` (cheap, no
+process) and `bot_interactive_launch`, which the frontend calls with the key of the tab it's about to
+open: it validates the tab, resolves the Bot with the workspace agent (or the default), verifies that a
+user skill still exists and, if `env` isn't empty, prepares it with `pty::stage_env` so `pty_spawn`
+applies it. The agent's readiness in the environment is evaluated by the frontend.
 
-**Ripristino.** Al riavvio il frontend chiama `bot_restore_env` per ogni tab con `launchId`
-`bot:<id>` (`app/botRestore.ts`) prima di aprirlo: il backend rimette in `pty::stage_env` la
-`restore_env` del Bot (`bots::launches::build_bot_restore`), senza ricaricare la skill. Se il Bot
-non esiste più o il suo agente è cambiato, il tab riparte comunque con il comando salvato e
-l'utente riceve un avviso (mai un ripiego silenzioso).
+**Restore.** On restart the frontend calls `bot_restore_env` for every tab with `launchId` `bot:<id>`
+(`app/botRestore.ts`) before opening it: the backend puts the Bot's `restore_env` back in
+`pty::stage_env` (`bots::launches::build_bot_restore`), without reloading the skill. If the Bot no
+longer exists or its agent changed, the tab restarts anyway with the saved command and the user
+receives a warning (never a silent fallback).
 
-**Core senza il contratto.** La voce del Bot è bloccata con `<nome> non supporta l'avvio dei
-Bot.` e il lancio fallisce con lo stesso messaggio.
+**Core without the contract.** The Bot entry is blocked with `<name> does not support launching Bots.`
+and the launch fails with the same message.
 
-**Conformità** (`interactive_launch`): per ogni combinazione di modello (nessuno e i
-consigliati), effort (nessuno e i livelli dichiarati) e skill (nessuna, ogni skill del plugin se
-`plugin_skills`, una skill utente se `user_skills`) esiste un avvio; `command` e `restore_command`
-sono sicuri per la shell e partono da `interactive_command()`; senza skill coincidono; il
-ripristino non contiene mai la skill (nemmeno in `restore_env`); `env` e `restore_env` sono valide; gli argomenti dell'effort
-dichiarato compaiono in entrambe le righe. Nomi di skill con `$`, `"`, spazi o vuoti e un
-modello come `a b;x` sono rifiutati. Se `applies_instructions`, un file di istruzioni sicuro
-compare nell'avvio e nel ripristino (nella riga o nell'ambiente) e uno con `$` è rifiutato.
+**Conformance** (`interactive_launch`): for every combination of model (none and the recommended
+ones), effort (none and the declared levels), and skill (none, every plugin skill if `plugin_skills`,
+a user skill if `user_skills`) there's a launch; `command` and `restore_command` are shell-safe and
+start with `interactive_command()`; without skill they coincide; restore never contains the skill (not
+even in `restore_env`); `env` and `restore_env` are valid; the arguments of the declared effort appear
+in both lines. Skill names with `$`, `"`, spaces, or empty, and a model like `a b;x` are refused. If
+`applies_instructions`, a safe instructions file appears in the launch and in the restore (in the line
+or in the environment) and one with `$` is refused.
 
-**Claude Code.** `claude --dangerously-skip-permissions [--model <m>] [--effort <livello>]
-[--append-system-prompt-file "<file>"] ["/cli-companion-notify:<id>" | "/<nome>"]`: nessuna
-`env`. Il flag è nell'help della CLI (`claude --help`, voce `--bare`), aggiunge il file al prompt
-di sistema predefinito e resta in `restore_command`; la CLI si ferma se il file non esiste.
-**OpenCode.** Il TUI non ha `--model`: il modello (validato da `ModelCatalog::is_valid`)
-passa da `OPENCODE_CONFIG_CONTENT` con il solo `{"model":"…"}` (niente permessi né agente
-di partenza: un tab interattivo conserva la configurazione dell'utente). La skill, di plugin
-o dell'utente, è il primo prompt dei preset (`--prompt "Use the skill tool to load the
-skill <id>, then follow its instructions."`); `restore_command` è `opencode --standalone` e `restore_env` ripete `OPENCODE_CONFIG_CONTENT`.
-Il file di istruzioni va nella stessa variabile come `{"instructions":["<file>"]}` (documentazione
-v2 "Instructions": un path assoluto è usato com'è scritto e le istruzioni configurate seguono gli
-`AGENTS.md`). L'effort è ignorato: OpenCode non dichiara `EffortLevels`.
+**Claude Code.** `claude --dangerously-skip-permissions [--model <m>] [--effort <level>]
+[--append-system-prompt-file "<file>"] ["/cli-companion-notify:<id>" | "/<name>"]`: no `env`. The flag
+is in the CLI's help (`claude --help`, entry `--bare`), adds the file to the default system prompt, and
+stays in `restore_command`; the CLI stops if the file doesn't exist.
+**OpenCode.** The TUI has no `--model`: the model (validated by `ModelCatalog::is_valid`) passes through
+`OPENCODE_CONFIG_CONTENT` with only `{"model":"…"}` (no permissions or starting agent: an interactive
+tab keeps the user's configuration). The skill, plugin or user, is the presets' first prompt
+(`--prompt "Use the skill tool to load the skill <id>, then follow its instructions."`);
+`restore_command` is `opencode --standalone` and `restore_env` repeats `OPENCODE_CONFIG_CONTENT`. The
+instructions file goes in the same variable as `{"instructions":["<file>"]}` (v2 documentation
+"Instructions": an absolute path is used as written and the configured instructions follow the
+`AGENTS.md`). Effort is ignored: OpenCode doesn't declare `EffortLevels`.
 
-### 14. Instradamento su un proxy: `ProxyRouting`
+### 14. Proxy routing: `ProxyRouting`
 
-Con Headroom attivo (impostazioni globali, solo su Windows) il core sa dove sta il proxy
-locale ma non come un agente sceglie l'endpoint delle sue richieste: lo chiede al contratto.
+With Headroom active (global settings, Windows only) the core knows where the local proxy is but not
+how an agent chooses the endpoint of its requests: it asks the contract.
 
-**Firma** (`contracts/proxy_routing.rs`).
+**Signature** (`contracts/proxy_routing.rs`).
 
 ```rust
 pub struct ProxyTarget {
-    pub base_url: String,        // http://127.0.0.1:<porta>, senza "/" finale
-    pub openai_upstream: String, // upstream OpenAI effettivo del proxy, senza "/" finale
+    pub base_url: String,        // http://127.0.0.1:<port>, without a trailing "/"
+    pub openai_upstream: String, // the proxy's effective OpenAI upstream, without a trailing "/"
 }
 
 pub trait ProxyRouting: Sync {
@@ -750,1219 +692,1191 @@ pub trait ProxyRouting: Sync {
 }
 ```
 
-`proxy_env` restituisce le variabili d'ambiente da aggiungere al lancio perché l'agente usi
-`base_url` (`None` = non instradabile: la sessione parte diretta, senza avvisi).
-`openai_upstream` è l'URL a cui il proxy inoltra le richieste in formato OpenAI (campo
-**Upstream OpenAI** delle impostazioni di Headroom, predefinito `https://api.openai.com`): serve a
-un agente che deve riconoscere i propri provider OpenAI da ridirezionare. Headroom compone
-l'URL inoltrato come `<upstream><percorso ricevuto>` (`/v1/chat/completions` →
-`<upstream>/v1/chat/completions`), quindi l'upstream non ha `/v1`.
+`proxy_env` returns the environment variables to add to the launch so the agent uses `base_url` (`None`
+= not routable: the session starts direct, without warnings). `openai_upstream` is the URL to which the
+proxy forwards OpenAI-format requests (the **OpenAI upstream** field of the Headroom settings, default
+`https://api.openai.com`): it serves an agent that must recognise its own OpenAI providers to redirect.
+Headroom composes the forwarded URL as `<upstream><received path>` (`/v1/chat/completions` →
+`<upstream>/v1/chat/completions`), so the upstream has no `/v1`.
 
-**Core.** `headroom::launch_env` risolve l'integrazione dall'id e usa `capabilities().proxy_routing`:
-senza contratto, o con `None`, nessun cambiamento e nessun avviso. Se una delle variabili restituite è
-già impostata nell'ambiente dell'app, la sessione parte senza proxy e con un avviso che la nomina.
-Il core non conosce nessun nome di variabile.
+**Core.** `headroom::launch_env` resolves the integration from the id and uses
+`capabilities().proxy_routing`: without the contract, or with `None`, no change and no warning. If one
+of the returned variables is already set in the app's environment, the session starts without the
+proxy and with a warning naming it. The core knows no variable name.
 
-**Conformità** (`proxy_routing`): le variabili restituite hanno nomi e valori validi come quelle di
-`AutomationLaunch.env` (`is_valid_env_name`, `is_valid_env_value`, senza doppioni, quindi niente
-prefisso riservato `CLI_COMPANION_`) e un `Some` non è vuoto.
+**Conformance** (`proxy_routing`): the returned variables have valid names and values like those of
+`AutomationLaunch.env` (`is_valid_env_name`, `is_valid_env_value`, without duplicates, so no reserved
+`CLI_COMPANION_` prefix) and a `Some` isn't empty.
 
-**Claude Code.** `ANTHROPIC_BASE_URL=<base_url>`. **OpenCode.** Non dichiarato. **Pi.** Vedi
-l'integrazione di riferimento n. 3.
+**Claude Code.** `ANTHROPIC_BASE_URL=<base_url>`. **OpenCode.** Not declared. **Pi.** See reference
+integration n. 3.
 
-### 15. Delega dell'esplorazione: `ExplorationDelegation`
+### 15. Exploration delegation: `ExplorationDelegation`
 
-I worker automatici girano spesso su modelli costosi e sprecano token esplorando il repository.
-Se l'agente sa far partire un sotto-agente economico e di sola lettura, il core gli
-suggerisce di affidargli i giri larghi e di tenere nel proprio contesto solo le conclusioni.
-La politica (a quali task e con quali parole) sta nel core; all'integrazione resta la meccanica.
+Automatic workers often run on expensive models and waste tokens exploring the repository. If the agent
+can start a cheap, read-only sub-agent, the core suggests entrusting the broad passes to it and keeping
+only the conclusions in its own context. The policy (which tasks and with what words) is in the core;
+the mechanics remain to the integration.
 
-**Firma** (`contracts/exploration_delegation.rs`).
+**Signature** (`contracts/exploration_delegation.rs`).
 
 ```rust
 pub trait ExplorationDelegation: Sync {
-    /// Come il worker avvia l'esploratore, come frase che completa "To delegate, ...".
+    /// How the worker starts the explorer, as a phrase that completes "To delegate, ...".
     fn explorer_invocation(&self) -> String;
 }
 ```
 
-**Core.** `automation/exploration.rs` aggiunge in coda a `instructions` di `get_task` (dopo la riga
-della skill e dopo le regole del workspace) il paragrafo `board/prompts/exploration_delegation.md`
-(`texts::exploration_delegation`, con `{invocation}` sostituito), ma solo se il task ne ha bisogno e
-`registry::find(&task.agent)` dichiara il contratto. Ne hanno bisogno: i task `review` (sempre); i
-task `plan` senza skill o con la skill del plugin `code-research`; i task `work` senza skill o con
-`bug-fix` o `safe-refactor`. Ogni skill dell'utente e ogni altra skill del plugin (`code-answer`,
-`test-qa`, `docs-writer`, `git-ops`, `release-prep`, `task-intake`) esclude il paragrafo. In pratica ricevono
-il paragrafo i Bot Reviewer, Planner, Researcher, General, Bug Fixer e Refactorer. Il paragrafo dice di
-non delegare il giudizio che il task richiede (leggere i diff in revisione, trovare la causa, scegliere
-la modifica, scrivere specifica o codice) e di verificare le righe citate prima che una conclusione
-guidi una decisione.
+**Core.** `automation/exploration.rs` appends to `get_task`'s `instructions` (after the skill line and
+after the workspace rules) the paragraph `board/prompts/exploration_delegation.md`
+(`texts::exploration_delegation`, with `{invocation}` substituted), but only if the task needs it and
+`registry::find(&task.agent)` declares the contract. They need it: `review` tasks (always); `plan` tasks
+without a skill or with the plugin skill `code-research`; `work` tasks without a skill or with
+`bug-fix` or `safe-refactor`. Every user skill and every other plugin skill (`code-answer`, `test-qa`,
+`docs-writer`, `git-ops`, `release-prep`, `task-intake`) excludes the paragraph. In practice the Bots
+Reviewer, Planner, Researcher, General, Bug Fixer, and Refactorer receive the paragraph. It says not to
+delegate the judgement the task requires (reading the diffs in review, finding the cause, choosing the
+change, writing spec or code) and to verify the cited lines before a conclusion guides a decision.
 
-**Conformità** (`exploration_delegation`): l'invocazione non è vuota, è su una sola riga e senza `\r`.
+**Conformance** (`exploration_delegation`): the invocation isn't empty, is on a single line, and has no
+`\r`.
 
 **Claude Code.** "call the Agent tool with subagent_type `cli-companion-notify:explorer`"
-(`claude_code/exploration.rs`). Il sotto-agente `explorer` è un file del plugin,
-`agents/explorer.md` (sorgente `claude_code/explorer.md`, in inglese, normalizzato a LF): modello `haiku`,
-strumenti `Read, Grep, Glob`. Niente Bash apposta: una chiamata a Bash potrebbe fermare un worker non
-presidiato su una richiesta di permesso. Il testo entra nella versione del plugin (`plugin_version`),
-altrimenti Claude Code terrebbe in cache il plugin vecchio. **OpenCode e Pi.** Non dichiarato.
+(`claude_code/exploration.rs`). The `explorer` sub-agent is a plugin file, `agents/explorer.md` (source
+`claude_code/explorer.md`, in English, normalised to LF): model `haiku`, tools `Read, Grep, Glob`. No
+Bash on purpose: a Bash call could stop an unattended worker on a permission request. The text enters
+the plugin version (`plugin_version`), otherwise Claude Code would cache the old plugin. **OpenCode and
+Pi.** Not declared.
 
 ### 16. Chat: `ChatBridge`
 
-La vista Chat mostra la sessione di un tab come conversazione (messaggi, chiamate agli strumenti con i diff,
-permessi, lista di cose da fare) accanto al terminale, che resta la sorgente di verità. L'integrazione sa
-leggere la sessione del proprio agente (hook, trascrizione, server locale) e la traduce in un modello neutro;
-il core lo normalizza, lo tiene per tab e lo inoltra al frontend. Nel pannello del tab compare il selettore
-"Terminale | Chat" solo se l'agente del tab dichiara il contratto.
+The Chat view shows a tab's session as a conversation (messages, tool calls with the diff, permissions,
+to-do list) next to the terminal, which remains the source of truth. The integration knows how to read
+its agent's session (hooks, transcript, local server) and translates it into a neutral model; the core
+normalises it, keeps it per tab, and forwards it to the frontend. In the tab's panel the "Terminal |
+Chat" selector appears only if the tab's agent declares the contract.
 
-**Firma** (`contracts/chat_bridge.rs`; i tipi di scambio sono in `chat/model.rs`).
+**Signature** (`contracts/chat_bridge.rs`; the exchanged types are in `chat/model.rs`).
 
 ```rust
-/// Il terminale che sta per aprirsi (`prepare_launch`): serve a un agente per avviargli un processo di supporto.
+/// The terminal that's about to open (`prepare_launch`): an agent uses it to start a support process.
 pub struct LaunchContext {
     pub tab_id: String,
     pub target: Target,
-    /// Cartella di partenza del terminale, nel formato del target.
+    /// The terminal's starting folder, in the target's format.
     pub dir: String,
-    /// L'ambiente che avrà il terminale (identità e segreto della sessione, variabili chieste dall'integrazione): un
-    /// processo di supporto lo eredita. Contiene un segreto: mai nei log.
+    /// The environment the terminal will have (session identity and secret, variables requested by the integration): a
+    /// support process inherits it. Contains a secret: never in the logs.
     pub env: Vec<(String, String)>,
 }
 
 pub struct ChatContext {
     pub tab_id: String,
     pub target: Target,
-    /// Transcript della sessione (path come lo vede l'agente), se un hook del tab l'ha già indicato.
+    /// The session transcript (path as the agent sees it), if a hook of the tab already indicated it.
     pub transcript_path: Option<String>,
-    /// Il terminale del tab: l'adattatore decide cosa scrivere, il core sa solo dove.
+    /// The tab's terminal: the adapter decides what to write, the core only knows where.
     pub terminal: Arc<dyn TerminalInput>,
 }
 
 pub trait TerminalInput: Send + Sync {
     fn write(&self, data: &[u8]) -> Result<(), String>;
-    /// Scrive dopo `delay`, da un altro thread (l'Invio dopo un incolla).
+    /// Writes after `delay`, from another thread (the Enter after a paste).
     fn write_after(&self, delay: Duration, data: Vec<u8>);
 }
 
-/// Dove l'adattatore invia gli eventi (da qualunque thread; si clona).
+/// Where the adapter sends the events (from any thread; it's cloned).
 #[derive(Clone)]
 pub struct ChatSink(/* Arc<dyn Fn(ChatEvent) + Send + Sync> */);
 impl ChatSink { pub fn new(f: impl Fn(ChatEvent) + Send + Sync + 'static) -> Self; pub fn emit(&self, event: ChatEvent) }
 
 pub trait ChatBridge: Sync {
-    /// Cosa sa fare la chat di questo agente. Stabile e pura.
+    /// What the chat of this agent can do. Stable and pure.
     fn features(&self) -> ChatFeatures;
-    /// Lato `--notify chat`: riduce lo stdin grezzo di un hook a un frame compatto e già limitato
-    /// (`None` = niente da spedire). Pura e tollerante: stdin malformato dà `None`.
+    /// The `--notify chat` side: reduces the raw stdin of a hook to a compact, already-limited frame
+    /// (`None` = nothing to send). Pure and tolerant: malformed stdin gives `None`.
     fn hook_frame(&self, raw: &str) -> Option<serde_json::Value>;
-    /// Apre la sorgente di un tab; gli eventi vanno a `sink`. Puo' bloccare.
+    /// Opens a tab's source; the events go to `sink`. May block.
     fn open(&self, ctx: ChatContext, sink: ChatSink) -> Result<Box<dyn ChatSession>, String>;
-    /// Il terminale sta per aprirsi: l'agente puo' avviare un processo di supporto (senza attenderlo) e chiedere
-    /// variabili per la shell (nome valido per `is_valid_env_name`: niente `CLI_COMPANION_*`). Di base niente.
+    /// The terminal is about to open: the agent may start a support process (without waiting for it) and request
+    /// variables for the shell (name valid for `is_valid_env_name`: no `CLI_COMPANION_*`). By default, nothing.
     fn prepare_launch(&self, ctx: &LaunchContext) -> Result<Vec<(String, String)>, String>;
-    /// La riga di avvio che sta per essere scritta nella shell, riscritta per usare cio' che `prepare_launch` ha
-    /// avviato. Puo' attendere; di base la riga torna com'e'.
+    /// The launch line that's about to be written into the shell, rewritten to use what `prepare_launch` started.
+    /// May wait; by default the line returns as it is.
     fn launch_command(&self, tab_id: &str, command: &str) -> Result<String, String>;
-    /// Il terminale e' finito (o l'app esce): ferma cio' che `prepare_launch` ha avviato. Idempotente.
+    /// The terminal is over (or the app exits): stops what `prepare_launch` started. Idempotent.
     fn release_launch(&self, tab_id: &str);
-    /// Corpo di `cli-companion --chat-bridge <agente>`, per gli agenti la cui sessione esce verso l'app da un
-    /// processo che resta vivo. Ritorna quando l'agente chiude lo stdin. Di base: errore (nessun ponte).
+    /// Body of `cli-companion --chat-bridge <agent>`, for agents whose session comes out to the app from a
+    /// process that stays alive. Returns when the agent closes stdin. By default: error (no bridge).
     fn relay(&self, uplink: &dyn ChatUplink) -> Result<(), String>;
 }
 
-/// Il canale del processo ponte verso l'app: un frame alla chat del tab, con il segreto del tab, come `--notify chat`.
+/// The bridge process's channel toward the app: a frame to the tab's chat, with the tab's secret, like `--notify chat`.
 pub trait ChatUplink {
-    /// Spedisce `frame` e aspetta che l'app l'abbia elaborato (o un timeout breve). `Err` = app non raggiungibile.
+    /// Sends `frame` and waits for the app to have processed it (or a short timeout). `Err` = app unreachable.
     fn send(&self, frame: serde_json::Value) -> Result<(), String>;
 }
 
 pub trait ChatSession: Send + Sync {
     fn snapshot(&self) -> Result<Vec<ChatItem>, String>;
     fn send(&self, command: ChatCommand) -> Result<(), String>;
-    /// Un frame di un hook del tab (da `hook_frame`), da qualunque thread e in qualunque ordine.
+    /// A frame from a hook of the tab (from `hook_frame`), from any thread and in any order.
     fn on_frame(&self, frame: &serde_json::Value);
-    /// Idempotente.
+    /// Idempotent.
     fn close(&self);
 }
 ```
 
-**Il modello** (`chat/model.rs`, DTO esportati in `src/bindings/`).
+**The model** (`chat/model.rs`, DTOs exported to `src/bindings/`).
 
-- `ChatItem`: `User`, `Assistant`, `Reasoning`, `Tool` (con `FileDiff`), `Permission`, `Question`, `Todo`,
-  `Notice`, `TurnEnd`. Ogni elemento ha un `id` non vuoto: un nuovo `Upsert` con lo stesso id lo
-  sostituisce al suo posto, quindi ripetere un evento è innocuo.
-- `ChatEvent`, lo stesso tipo dall'adattatore all'hub e dall'hub al frontend: `Snapshot` (sostituisce la
-  lista), `Upsert`, `AppendText` (testo in streaming di `Assistant`/`Reasoning`), `Remove`, `Closed`
-  (la sorgente è finita, la lista resta leggibile).
-- `ChatCommand` (solo Rust, dal core alla sessione): `Send`, `Interrupt`, `ReplyPermission`.
-- `ChatFeatures { permission_reply, interrupt }`: cosa si può fare dalla chat; il core rifiuta i comandi
-  che l'agente non dichiara, la UI li disabilita.
+- `ChatItem`: `User`, `Assistant`, `Reasoning`, `Tool` (with `FileDiff`), `Permission`, `Question`,
+  `Todo`, `Notice`, `TurnEnd`. Every element has a non-empty `id`: a new `Upsert` with the same id
+  replaces it in place, so repeating an event is harmless.
+- `ChatEvent`, the same type from the adapter to the hub and from the hub to the frontend: `Snapshot`
+  (replaces the list), `Upsert`, `AppendText` (streaming text of `Assistant`/`Reasoning`), `Remove`,
+  `Closed` (the source ended, the list stays readable).
+- `ChatCommand` (Rust only, from the core to the session): `Send`, `Interrupt`, `ReplyPermission`.
+- `ChatFeatures { permission_reply, interrupt }`: what can be done from the chat; the core refuses the
+  commands the agent doesn't declare, the UI disables them.
 
-**Core.** `chat/hub.rs` (`ChatHub`, uno stato gestito da Tauri) tiene una chat per tab:
+**Core.** `chat/hub.rs` (`ChatHub`, a Tauri-managed state) keeps one chat per tab:
 
-1. `chat_open` (`chat/commands.rs`, sul thread bloccante) risolve l'agente con `registry::find`, rifiuta
-   chi non dichiara il contratto, ricava il `Target` dal workspace del tab (serve un terminale vivo) e
-   chiama `ChatBridge::open` **senza tenere lock dell'hub**. Subito dopo legge `ChatSession::snapshot`; il
-   primo evento sul `Channel` è sempre uno `Snapshot`. Una seconda apertura dello stesso tab con lo stesso
-   agente sostituisce il canale e rimanda lo `Snapshot` senza riaprire la sessione; con un altro agente chiude
-   prima la sessione precedente.
-2. Gli eventi dell'adattatore (`ChatSink::emit`, qualunque thread) passano da `chat/state.rs`
-   (`ChatState::apply`, logica pura): normalizza, scarta ciò che non cambia nulla (un `Upsert` uguale, un
-   `AppendText` su un id sconosciuto) e restituisce gli eventi da inoltrare.
-3. `chat_send`, `chat_interrupt`, `chat_reply_permission` validano e raggiungono `ChatSession::send` come
-   `ChatCommand`, sul thread bloccante. Una risposta a un permesso passa solo se il permesso è ancora
-   `Open` e la decisione è fra le sue `options`; se la card è dell'hub (sotto) la risposta va all'hook
-   in attesa, mai alla sessione.
-4. `chat_set_view` dice all'hub se il tab mostra la chat o il terminale (il frontend lo chiama a ogni
-   cambio di vista; di default è il terminale).
-5. `chat_close` e la fine del terminale del tab (`pty/mod.rs`) chiamano `ChatSession::close`; anche
-   l'uscita dall'app chiude tutte le chat. Dopo la chiusura i comandi falliscono.
+1. `chat_open` (`chat/commands.rs`, on the blocking thread) resolves the agent with `registry::find`,
+   refuses whoever doesn't declare the contract, derives the `Target` from the tab's workspace (it needs
+   a live terminal), and calls `ChatBridge::open` **without holding the hub's lock**. Right after it
+   reads `ChatSession::snapshot`; the first event on the `Channel` is always a `Snapshot`. A second
+   opening of the same tab with the same agent replaces the channel and re-sends the `Snapshot` without
+   reopening the session; with another agent it closes the previous session first.
+2. The adapter's events (`ChatSink::emit`, any thread) go through `chat/state.rs` (`ChatState::apply`,
+   pure logic): it normalises, discards what changes nothing (an equal `Upsert`, an `AppendText` on an
+   unknown id), and returns the events to forward.
+3. `chat_send`, `chat_interrupt`, `chat_reply_permission` validate and reach `ChatSession::send` as a
+   `ChatCommand`, on the blocking thread. A reply to a permission passes only if the permission is still
+   `Open` and the decision is among its `options`; if the card is the hub's (below) the reply goes to the
+   waiting hook, never to the session.
+4. `chat_set_view` tells the hub whether the tab shows the chat or the terminal (the frontend calls it
+   at every view change; the default is the terminal).
+5. `chat_close` and the end of the tab's terminal (`pty/mod.rs`) call `ChatSession::close`; app exit
+   closes all the chats too. After closing, the commands fail.
 
-**Limiti applicati dall'hub** (`chat/limits.rs`): al massimo 1000 elementi per tab (i più vecchi escono con un
-`Remove`), 64 KiB per ogni campo di testo, 128 KiB per il diff di un file, 50 diff per strumento, 100 voci di
-todo, 100 risorse per permesso, 50 scelte per domanda, id di al più 128 byte, 16 KiB per un messaggio
-dell'utente. Il testo si taglia su un confine di carattere e l'elemento porta `truncated`; un `AppendText` che
-supererebbe il limite diventa un `Upsert` dell'elemento intero con `truncated`, poi i delta successivi
-vengono ignorati. L'adattatore non deve preoccuparsene: emette il testo completo e basta.
+**Limits applied by the hub** (`chat/limits.rs`): at most 1000 elements per tab (the oldest leave with
+a `Remove`), 64 KiB per text field, 128 KiB per a file's diff, 50 diffs per tool, 100 to-do entries,
+100 resources per permission, 50 choices per question, ids of at most 128 bytes, 16 KiB per a user
+message. Text is cut on a character boundary and the element carries `truncated`; an `AppendText` that
+would exceed the limit becomes an `Upsert` of the whole element with `truncated`, then the subsequent
+deltas are ignored. The adapter shouldn't worry: it emits the full text and that's it.
 
-**Conformità** (`chat_bridge`): `features()` è stabile fra due chiamate e il contratto richiede
-`hook-events` (il frontend riconosce l'agente del tab dai suoi eventi, e il selettore dipende da quello).
-La `FakeIntegration` implementa il contratto con `FakeChat` (`agents/testing_chat.rs`): i test dell'hub
-pilotano il sink e leggono i comandi ricevuti.
+**Conformance** (`chat_bridge`): `features()` is stable across two calls and the contract requires
+`hook-events` (the frontend recognises the tab's agent from its events, and the selector depends on
+that). The `FakeIntegration` implements the contract with `FakeChat` (`agents/testing_chat.rs`): the
+hub tests drive the sink and read the received commands.
 
-**Permessi dagli hook** (`chat/permissions.rs`). Un `permission-request` ammesso arriva prima al
-frontend e all'automazione come `needs-input` (pallino arancio, "Serve a te"), poi a
-`IpcHandler::permission_request`, che chiama `ChatHub::ask_permission` dal thread della connessione.
-Se la chat del tab è aperta con lo stesso agente, dichiara `permission_reply` ed è in vista, l'hub
-pubblica una card `Permission` (id `permission:hook:<n>`, opzioni `Once`/`Reject`, mai `Always`) e
-aspetta il clic; altrimenti risponde subito senza decisione. La richiesta si trattiene solo se l'hook
-dell'agente sa ricevere la decisione (`HookEvents::permission_output` dà una riga): per un agente il cui hook
-non la riceve (OpenCode: il plugin ignora l'esito) la card viene dalla sorgente della chat, e una seconda card
-per la stessa richiesta confonderebbe. L'attesa finisce senza decisione al
-passaggio al terminale, alla chiusura della chat o del tab, alla fine della sorgente, dopo 280 s
-(`PERMISSION_WAIT`) o quando l'hook chiude la connessione; la card passa a `in-terminal` (l'agente
-mostra il suo dialogo) o `expired` (l'hook non aspetta più). `Nega` arriva all'agente con un
-`message`. Data una decisione, l'automazione la tratta come un Invio nel terminale e il frontend
-riporta il tab a "al lavoro". Le richieste trattenute insieme sono al più 8 (ognuna occupa una
-connessione del canale). Il `needs-input` del dialogo che compare dopo il rilascio è un duplicato
-e si scarta (il cancello riapre la sua finestra di 60 s al rilascio).
+**Permissions from hooks** (`chat/permissions.rs`). An admitted `permission-request` first reaches the
+frontend and automation as `needs-input` (orange dot, "Needs you"), then `IpcHandler::permission_request`,
+which calls `ChatHub::ask_permission` from the connection's thread. If the tab's chat is open with the
+same agent, declares `permission_reply`, and is in view, the hub publishes a `Permission` card (id
+`permission:hook:<n>`, options `Once`/`Reject`, never `Always`) and waits for the click; otherwise it
+answers immediately without a decision. The request is held only if the agent's hook can receive the
+decision (`HookEvents::permission_output` gives a line): for an agent whose hook doesn't receive it
+(OpenCode: the plugin ignores the outcome) the card comes from the chat's source, and a second card for
+the same request would be confusing. The wait ends without a decision on switching to the terminal, on
+closing the chat or the tab, at the end of the source, after 280 s (`PERMISSION_WAIT`), or when the hook
+closes the connection; the card becomes `in-terminal` (the agent shows its dialog) or `expired` (the
+hook no longer waits). `Deny` reaches the agent with a `message`. Given a decision, automation treats
+it like Enter in the terminal and the frontend brings the tab back to "working". Held requests together
+are at most 8 (each occupies a channel connection). The `needs-input` of the dialog that appears after
+release is a duplicate and is dropped (the gate reopens its 60 s window on release).
 
-**Frame degli hook.** Per gli agenti che parlano con hook c'è un secondo evento sul canale, `chat`
-(`<exe> --notify chat <agent_id>`): il client passa lo stdin a `ChatBridge::hook_frame` e spedisce il frame in
-`NotifyPayload.chat`, senza attendere risposta e senza mai fallire (un frame perso non deve far comparire
-"hook failed" nel TUI). Il server non lo manda né al frontend né all'automazione: l'hub lo consegna a
-`ChatSession::on_frame` della chat aperta del tab, se c'è e se l'agente coincide. L'hub ricorda anche
-l'ultimo `transcript_path` visto in un qualunque hook ammesso del tab e lo passa in
-`ChatContext.transcript_path` all'apertura (lo dimentica con il terminale).
+**Hook frames.** For agents that talk with hooks there's a second event on the channel, `chat` (`<exe>
+--notify chat <agent_id>`): the client passes stdin to `ChatBridge::hook_frame` and sends the frame in
+`NotifyPayload.chat`, without waiting for an answer and without ever failing (a lost frame mustn't make
+"hook failed" appear in the TUI). The server sends it neither to the frontend nor to automation: the
+hub delivers it to `ChatSession::on_frame` of the tab's open chat, if there is one and if the agent
+matches. The hub also remembers the last `transcript_path` seen in any admitted hook of the tab and
+passes it in `ChatContext.transcript_path` on open (it forgets it with the terminal).
 
-**Lancio con un processo di supporto** (`chat/launch.rs`, `chat/launch_book.rs`). Un agente che legge la sessione
-da un processo a parte (il server locale di OpenCode, a cui si collega anche il suo TUI) deve averlo prima del
-terminale e riscrivere la riga di avvio con il suo indirizzo. Quattro passi, tutti neutri per il core:
+**Launch with a support process** (`chat/launch.rs`, `chat/launch_book.rs`). An agent that reads the
+session from a separate process (OpenCode's local server, which its TUI also connects to) must have it
+before the terminal and rewrite the launch line with its address. Four steps, all neutral for the core:
 
-1. il frontend annuncia il lancio (`chat_stage_launch(agent_id, tab_id)`) prima di aprire il terminale di un avvio
-   integrato o ripristinato; i Bot lo annunciano dal backend (`bot_interactive_launch`, `bot_restore_env`). Un
-   agente senza chat non ha nulla da preparare e l'annuncio non fa nulla;
-2. `pty_spawn` (`pty/mod.rs`) chiede all'agente di prepararsi (`prepare_launch`) con l'ambiente che avrà la shell
-   (segreto di sessione compreso: il processo di supporto vede ciò che vede l'agente); le variabili che l'agente
-   restituisce vanno nell'ambiente della shell, validate come quelle di `staged_env`. Un errore non ferma il
-   terminale: parte senza chat e `open` riporta il motivo. Lo stesso se una variabile non è ammessa (nome
-   riservato come `CLI_COMPANION_*`, valore con caratteri di controllo): il core registra il solo nome con
-   `log::warn!`, ferma ciò che l'agente ha avviato e scarta la preparazione, così la riga resta quella originale e
-   la chat riporta il motivo. Un nome riservato nel codice dell'agente è quindi un errore da cogliere nei test:
-   ogni integrazione prova che i nomi delle sue variabili passano `is_valid_env_name`;
-3. prima di scrivere la riga nella shell, `TerminalView` la passa a `chat_launch_command(tab_id, command)`
-   (`ChatBridge::launch_command`): la riga salvata nella sessione per il ripristino resta quella originale, perché
-   l'indirizzo cambia a ogni avvio. Se l'agente non risponde o fallisce, si scrive la riga originale;
-4. alla fine del flusso della shell (`close_tab`) o all'uscita dell'app, `release_launch` ferma il processo.
+1. the frontend announces the launch (`chat_stage_launch(agent_id, tab_id)`) before opening the terminal
+   of a built-in or restored launch; Bots announce it from the backend (`bot_interactive_launch`,
+   `bot_restore_env`). An agent without chat has nothing to prepare and the announcement does nothing;
+2. `pty_spawn` (`pty/mod.rs`) asks the agent to prepare (`prepare_launch`) with the environment the shell
+   will have (session secret included: the support process sees what the agent sees); the variables the
+   agent returns go into the shell's environment, validated like those of `staged_env`. An error doesn't
+   stop the terminal: it starts without chat and `open` reports the reason. The same if a variable isn't
+   allowed (reserved name like `CLI_COMPANION_*`, value with control characters): the core logs only the
+   name with `log::warn!`, stops what the agent started, and discards the preparation, so the line stays
+   the original one and the chat reports the reason. A reserved name in the agent's code is therefore an
+   error to catch in the tests: every integration proves that its variable names pass
+   `is_valid_env_name`;
+3. before writing the line into the shell, `TerminalView` passes it to `chat_launch_command(tab_id,
+   command)` (`ChatBridge::launch_command`): the line saved in the session for restore stays the original
+   one, because the address changes at every launch. If the agent doesn't answer or fails, the original
+   line is written;
+4. at the end of the shell flow (`close_tab`) or on app exit, `release_launch` stops the process.
 
-`LaunchBook` ricorda quali tab hanno annunciato un lancio e quale agente li ha preparati, per chiamare l'agente giusto
-nei passi 3 e 4. Un tab senza annuncio (shell, avvio personalizzato, worker) non cambia.
+`LaunchBook` remembers which tabs announced a launch and which agent prepared them, to call the right
+agent in steps 3 and 4. A tab without announcement (shell, custom launch, worker) doesn't change.
 
-**Processo ponte** (`cli-companion --chat-bridge <agente>`, `ipc::run_chat_relay`). Per un agente che ha già un suo
-codice dentro il terminale (un'estensione) e vuole dire alla chat cosa succede in continuo, senza che quel codice
-apra socket verso l'app (in WSL il loopback della distro non è quello dell'app). L'estensione lancia il ponte come
-figlio con stdin e stdout in pipe; il ponte è un exe dell'host dell'app (in WSL lo avvia l'interop, come
-`--notify`) e manda i suoi frame con il `ChatUplink` che il core gli dà (`ChatBridge::relay`). Fuori da un
-terminale di cli-companion (niente tab valido o segreto) esce subito con 0. Il core non sa cosa passa: i frame
-arrivano alla `ChatSession::on_frame` della chat aperta, che li valida.
+**Bridge process** (`cli-companion --chat-bridge <agent>`, `ipc::run_chat_relay`). For an agent that
+already has its own code inside the terminal (an extension) and wants to tell the chat what's happening
+continuously, without that code opening sockets toward the app (in WSL the distro's loopback isn't the
+app's). The extension launches the bridge as a child with stdin and stdout piped; the bridge is an exe of
+the app's host (in WSL it's started by interop, like `--notify`) and sends its frames with the
+`ChatUplink` the core gives it (`ChatBridge::relay`). Outside a cli-companion terminal (no valid tab or
+secret) it exits immediately with 0. The core doesn't know what passes: the frames reach the
+`ChatSession::on_frame` of the open chat, which validates them.
 
-**Scrivere nel terminale.** L'adattatore pulisce il testo con `pty::keys::sanitize` (niente ESC né caratteri
-di controllo), lo incolla con `pty::keys::paste` (bracketed paste: il primo carattere non è mai una
-scorciatoia) e dà l'Invio con `write_after(SUBMIT_DELAY, ..)`, perché un TUI può leggere un `
-` arrivato con
-il testo come parte dell'incolla.
+**Writing into the terminal.** The adapter cleans the text with `pty::keys::sanitize` (no ESC or control
+characters), pastes it with `pty::keys::paste` (bracketed paste: the first character is never a
+shortcut), and gives the Enter with `write_after(SUBMIT_DELAY, ..)`, because a TUI can read a `
+` that
+arrived with the text as part of the paste.
 
-**Stato attuale.** Claude Code dichiara il contratto (`agents/claude_code/chat/`, sorgente: hook e transcript);
-OpenCode pure (`agents/opencode/chat/`, sorgente: il server privato del tab, vedi la sua sezione); Pi pure
-(`agents/pi_agent/chat/`, sorgente: l'estensione e un processo ponte, vedi la sua sezione 15); gli altri no
-(`chat_bridge: None`) e il selettore non compare per loro. Le note che seguono, fino alla procedura, descrivono
-Claude Code; OpenCode e Pi hanno la loro sezione più avanti (sorgente diversa dagli hook).
+**Current state.** Claude Code declares the contract (`agents/claude_code/chat/`, source: hooks and
+transcript); OpenCode too (`agents/opencode/chat/`, source: the tab's private server, see its section);
+Pi too (`agents/pi_agent/chat/`, source: the extension and a bridge process, see its section 15); the
+others don't (`chat_bridge: None`) and the selector doesn't appear for them. The notes that follow, up to
+the procedure, describe Claude Code; OpenCode and Pi have their section further on (different source
+from hooks).
 
-- *Come.* Il plugin aggiunge hook `--notify chat claude-code` (stessa forma exec e `timeout: 10`, senza
-  matcher) su `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop` (secondo hook nel
-  gruppo, dopo `finished`), `StopFailure`, `TaskCreated`, `TaskCompleted` e `MessageDisplay`; solo
-  quest'ultimo è `async` (scatta a ogni gruppo di righe della risposta e non deve rallentare il TUI).
-  `frame.rs` (client) limita ogni campo e converte `structuredPatch` in diff unificato; `mapping.rs` (app)
-  produce elementi con id stabili e upsert idempotenti (un Pre arrivato dopo il suo Post non fa regredire lo
-  strumento; `MessageDisplay` si ricompone per `message_id` anche fuori ordine; `Stop` ha il testo
-  definitivo). La storia si legge una volta, all'apertura, dal transcript JSONL (ultimi 32 MiB, righe
-  rotte o sconosciute saltate); non c'è una lettura continua perché `MessageDisplay` porta già il testo.
-- *Cosa si perde.* Lo streaming a token (il testo arriva per righe intere), il ragionamento dal vivo
-  (compare solo nella storia, se il transcript lo contiene), gli interni dei sotto-agenti (si vede la loro
-  chiamata Task/Agent).
-- *Permessi.* `PermissionRequest` ha `timeout: 300` e, con la chat in vista, diventa una card
-  Consenti / Nega (`permission_reply: true`). In vista Terminale il dialogo del TUI compare subito, come
-  prima. I tab interattivi partono con `--dangerously-skip-permissions`: le card servono soprattutto ai
-  worker con `--permission-mode`.
-- *WSL.* Gli hook girano via interop come gli altri e il transcript si legge da `\wsl.localhost`. Se il
-  transcript non è leggibile (percorso non valido, file assente) la chat mostra un avviso e lavora dai soli
-  hook.
+- *How.* The plugin adds the hook `--notify chat claude-code` (same exec form and `timeout: 10`, no
+  matcher) on `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop` (second hook
+  in the group, after `finished`), `StopFailure`, `TaskCreated`, `TaskCompleted`, and `MessageDisplay`;
+  only the last is `async` (it fires at every group of lines of the response and mustn't slow the TUI).
+  `frame.rs` (client) limits every field and converts `structuredPatch` into a unified diff; `mapping.rs`
+  (app) produces elements with stable ids and idempotent upserts (a Pre arriving after its Post doesn't
+  regress the tool; `MessageDisplay` recomposes by `message_id` even out of order; `Stop` has the final
+  text). The history is read once, on open, from the JSONL transcript (last 32 MiB, broken or unknown
+  lines skipped); there's no continuous read because `MessageDisplay` already carries the text.
+- *What's lost.* Token streaming (text arrives by whole lines), live reasoning (it appears only in the
+  history, if the transcript contains it), sub-agents' internals (their Task/Agent call is visible).
+- *Permissions.* `PermissionRequest` has `timeout: 300` and, with the chat in view, becomes an Allow /
+  Deny card (`permission_reply: true`). In Terminal view the TUI's dialog appears immediately, as
+  before. Interactive tabs start with `--dangerously-skip-permissions`: the cards serve especially the
+  workers with `--permission-mode`.
+- *WSL.* The hooks run via interop like the others and the transcript is read from `\wsl.localhost`. If
+  the transcript isn't readable (invalid path, missing file) the chat shows a warning and works from the
+  hooks alone.
 
-## Procedura passo passo
+## Step-by-step procedure
 
-1. **Leggi l'integrazione di riferimento.** `agents/claude_code/` ha un file per
-   contratto (`package.rs`, `hook_events.rs`, `resume.rs`, `automation.rs`,
-   `permissions.rs`, `plugin_skills.rs`, `skills.rs`, `usage_limits.rs`,
-   `session_usage.rs`, `input_profile.rs`, `models.rs`, `effort.rs`, `interactive_launch.rs`,
-   `proxy_routing.rs`, `exploration.rs`, e `chat.rs` se dichiara la chat) più il rilevamento in `mod.rs`.
-   Copia la *struttura*, non i dettagli.
-2. **Studia l'agente.** Per ogni contratto che vuoi dichiarare, scrivi su carta come
-   l'agente lo realizza e *dove lo hai letto* (documentazione ufficiale, non
-   memoria). Ciò che non è documentato si verifica a mano prima di scriverlo nel
-   codice (vedi il punto 8).
-3. **Crea la cartella `src-tauri/src/agents/<nome>/`** con `mod.rs`: una struct
-   unit (`pub struct MioAgente;`), le costanti (`AGENT_ID`, comando interattivo,
-   nomi propri dell'agente) e `impl AgentIntegration`. `capabilities()` elenca
-   **tutti** i campi: `Some(self)` per i contratti implementati, `None` per gli
-   altri. Un file per contratto, con i test del file in fondo.
-4. **Rilevamento.** `detect` usa `target.run_timeout(.., DETECT_TIMEOUT)` e
-   `parse_version`; su WSL risolvi il path assoluto con
-   `resolve_wsl_command_cached` (scarta i programmi Windows visibili dal `PATH`
-   di WSL). Il path assoluto serve a tutti i comandi successivi.
-5. **Pacchetto.** Genera i file (hook → `--notify <evento> <id>`, server MCP
-   `cli-companion` → `<exe> --mcp`, skill dei preset) in modo puro; calcola la
-   versione da tutto ciò che genera; implementa installazione, stato e rimozione
-   con i comandi o i file di configurazione dell'agente. Idempotente: reinstallare
-   non deve lasciare residui (vedi `remove_obsolete_skills` in Claude Code).
-   Scrivere in configurazioni dell'utente richiede un marcatore per riconoscere
-   ciò che hai scritto tu, e la rimozione deve toccare solo quello.
-6. **Eventi, ripresa, automazione, permessi, preset, ...** nell'ordine che ti
-   serve. Tutto ciò che finisce in una riga di comando è non fidato: valida e
-   rifiuta (`None`) invece di fare escape.
-7. **Registra l'integrazione**: `mod <nome>;` in `agents/mod.rs` e una riga in
-   `INTEGRATIONS` di `agents/registry.rs`. Il registro è l'unico punto in cui il
-   core nomina gli agenti. L'ordine è quello in cui si mostrano le integrazioni e
-   la prima è il ripiego quando non c'è nessuna scelta (nessun `integrations.json`
-   e nessun pacchetto installato): aggiungila *dopo* quella esistente. Non basta
-   registrarla perché l'utente la usi: la abilita lui da Impostazioni → Generale →
-   Integrazioni (e può renderla predefinita). Poi dichiara l'agente ai test architetturali: una riga in
-   `INTEGRATIONS` di `agents/architecture.rs` (cartella, id, comandi, valori
-   propri degli hook come i tipi di notifica) e una in
-   quello di `tests/architecture.test.mjs`. Senza la riga Rust il test fallisce
-   ("le cartelle di agents/ e INTEGRATIONS devono coincidere").
-8. **Esegui i test di conformità.** `cargo test conformance` verifica da solo ogni
-   contratto dichiarato. Non c'è niente da registrare nella suite. Poi aggiungi i
-   test del file di ogni contratto (casi principali, bordi, fallimenti).
-9. **Verifica manuale** su un'installazione reale (dev: `npm run tauri dev`):
-   - Impostazioni → Generale → Integrazioni: la scheda compare, con le funzioni
-     dichiarate; rileva versione e percorso su Windows e in una distro WSL;
-     abilitarla e renderla predefinita funziona (e disabilitarla chiede conferma);
-     "Installa", "Aggiorna" e "Rimuovi" funzionano e portano lo stato a “Pronto”
-     solo con il pacchetto aggiornato; "Prova notifica" riesce.
-   - Avvio integrato `builtin:<id>`: l'agente parte nel tab; a fine turno
-     arrivano suono e ✓; una richiesta di permesso dà ❗.
-   - Riavvio dell'app: il tab riprende la conversazione (se `session_resume`).
-   - Un worker: un task in coda parte con il comando di automazione, l'agente
-     chiama `get_task`, consegna con `complete_task` (se `automation`). Prova sia
-     scegliendo l'agente nel workspace (Impostazioni → Workspace → Worker) sia
-     nel solo task (campo **Agente**), e con l'agente non pronto (pacchetto non
-     installato): il task resta in coda con “In attesa” e parte appena lo è.
-   - Modelli (se `models`): i suggerimenti compaiono nel form del task e nelle
-     impostazioni dei worker; un modello consigliato parte davvero; un nome non
-     valido è rifiutato; `get_workspace_settings` (da un Intake) elenca l'agente
-     con i suoi modelli e la sua prontezza.
-   - Permessi: regole allow/deny rispettate in un worker (se
-     `worker_permissions`), impostate per l'agente nelle impostazioni del workspace.
-   - Skill del plugin: ognuno dei tre Bot predefiniti (Intake, Project Setup,
-     Skill Wizard), con l'agente fissato sul tuo, si avvia e carica la skill.
-   - Ogni voce "da verificare" della tua analisi del punto 2.
-10. **Documenta.** Aggiorna `README.md` solo se serve all'utente (installazione
-    dell'agente) e `docs/DESIGN.MD`, sezione `agents/`, con una sottosezione per la
-    tua integrazione. Questa guida cambia solo se cambia un contratto.
-11. **Il test architetturale deve restare verde** (`cargo test architecture`,
-    `npm test`): se fallisce hai scritto il nome dell'agente fuori dalla sua
-    cartella. Il messaggio indica file e riga. Il test legge il solo codice di
-    produzione: esclusi commenti, `#[cfg(test)]`/`#[test]` e i moduli dichiarati
-    `#[cfg(test)] mod x;` (Rust); commenti e file `*.test.*`, `__tests__`,
-    `fixtures` (frontend). Cerca il modulo dell'agente (solo `mod.rs` e
-    `registry.rs` di `agents/` possono dichiararlo), le stringhe che contengono il
-    suo id e le stringhe uguali ai suoi comandi. Sposta il dettaglio dentro un
-    contratto (o, se il contratto non basta, estendilo: vedi sotto).
+1. **Read the reference integration.** `agents/claude_code/` has one file per contract (`package.rs`,
+   `hook_events.rs`, `resume.rs`, `automation.rs`, `permissions.rs`, `plugin_skills.rs`, `skills.rs`,
+   `usage_limits.rs`, `session_usage.rs`, `input_profile.rs`, `models.rs`, `effort.rs`,
+   `interactive_launch.rs`, `proxy_routing.rs`, `exploration.rs`, and `chat.rs` if it declares chat) plus
+   detection in `mod.rs`. Copy the *structure*, not the details.
+2. **Study the agent.** For every contract you want to declare, write down how the agent implements it
+   and *where you read it* (official documentation, not memory). What isn't documented is verified by
+   hand before writing it into the code (see point 8).
+3. **Create the folder `src-tauri/src/agents/<name>/`** with `mod.rs`: a unit struct
+   (`pub struct MyAgent;`), the constants (`AGENT_ID`, interactive command, the agent's own names), and
+   `impl AgentIntegration`. `capabilities()` lists **all** the fields: `Some(self)` for the implemented
+   contracts, `None` for the others. One file per contract, with the file's tests at the bottom.
+4. **Detection.** `detect` uses `target.run_timeout(.., DETECT_TIMEOUT)` and `parse_version`; on WSL
+   resolve the absolute path with `resolve_wsl_command_cached` (discards the Windows programs visible
+   from WSL's `PATH`). The absolute path serves all subsequent commands.
+5. **Package.** Generate the files (hooks → `--notify <event> <id>`, MCP server `cli-companion` → `<exe>
+   --mcp`, preset skills) purely; compute the version from everything it generates; implement
+   installation, state, and removal with the agent's commands or configuration files. Idempotent:
+   reinstalling mustn't leave residue (see `remove_obsolete_skills` in Claude Code). Writing into the
+   user's configurations requires a marker to recognise what you wrote, and removal must touch only
+   that.
+6. **Events, resume, automation, permissions, presets, ...** in whatever order you need. Everything that
+   ends up in a command line is untrusted: validate and refuse (`None`) instead of escaping.
+7. **Register the integration**: `mod <name>;` in `agents/mod.rs` and a line in `INTEGRATIONS` of
+   `agents/registry.rs`. The registry is the only place where the core names agents. The order is the
+   one in which the integrations are shown and the first is the fallback when there's no choice (no
+   `integrations.json` and no package installed): add it *after* the existing one. Registering it isn't
+   enough for the user to use it: they enable it from Settings → General → Integrations (and can make it
+   the default). Then declare the agent to the architectural tests: a line in `INTEGRATIONS` of
+   `agents/architecture.rs` (folder, id, commands, the agent's own hook values like notification types)
+   and one in the one in `tests/architecture.test.mjs`. Without the Rust line the test fails ("the
+   folders of agents/ and INTEGRATIONS must coincide").
+8. **Run the conformance tests.** `cargo test conformance` verifies every declared contract on its own.
+   There's nothing to register in the suite. Then add each contract file's tests (main cases, edges,
+   failures).
+9. **Manual verification** on a real installation (dev: `npm run tauri dev`):
+   - Settings → General → Integrations: the card appears, with the declared capabilities; it detects
+     version and path on Windows and in a WSL distro; enabling it and making it the default works (and
+     disabling it asks for confirmation); "Install", "Update", and "Remove" work and bring the state to
+     "Ready" only with an up-to-date package; "Test notification" succeeds.
+   - Built-in launch `builtin:<id>`: the agent starts in the tab; at turn end sound and ✓ arrive; a
+     permission request gives ❗.
+   - App restart: the tab resumes the conversation (if `session_resume`).
+   - A worker: a queued task starts with the automation command, the agent calls `get_task`, delivers
+     with `complete_task` (if `automation`). Try both choosing the agent in the workspace (Settings →
+     Workspace → Worker) and in the task alone (the **Agent** field), and with the agent not ready
+     (package not installed): the task stays queued with "Waiting" and starts as soon as it is.
+   - Models (if `models`): the suggestions appear in the task form and the worker settings; a
+     recommended model really starts; an invalid name is refused; `get_workspace_settings` (from an
+     Intake) lists the agent with its models and its readiness.
+   - Permissions: allow/deny rules respected in a worker (if `worker_permissions`), set per agent in the
+     workspace settings.
+   - Plugin skills: each of the three default Bots (Intake, Project Setup, Skill Wizard), with the agent
+     fixed to yours, starts and loads the skill.
+   - Every "to verify" entry of your analysis from point 2.
+10. **Document.** Update `README.md` only if it's useful to the user (installing the agent) and
+    `docs/DESIGN.MD`, `agents/` section, with a subsection for your integration. This guide changes only
+    if a contract changes.
+11. **The architectural test must stay green** (`cargo test architecture`, `npm test`): if it fails you
+    wrote the agent's name outside its folder. The message indicates file and line. The test reads only
+    production code: comments, `#[cfg(test)]`/`#[test]`, and the modules declared `#[cfg(test)] mod x;`
+    excluded (Rust); comments and `*.test.*`, `__tests__`, `fixtures` files excluded (frontend). It looks
+    for the agent's module (only `mod.rs` and `registry.rs` of `agents/` can declare it), the strings
+    containing its id, and the strings equal to its commands. Move the detail inside a contract (or, if
+    the contract isn't enough, extend it: see below).
 
-### Se un contratto non basta
+### When a contract isn't enough
 
-Non aggiungere un `if agent == "..."` nel core. Estendi il contratto (o
-aggiungine uno): un file in `contracts/`, un campo in `Capabilities` (e in
-`declared()` e `Capability`), il test in `conformance.rs`, l'implementazione nelle
-integrazioni esistenti (anche `None`) e la `FakeIntegration`. Poi aggiorna questa
-guida.
+Don't add an `if agent == "..."` in the core. Extend the contract (or add one): a file in `contracts/`,
+a field in `Capabilities` (and in `declared()` and `Capability`), the test in `conformance.rs`, the
+implementation in the existing integrations (even `None`), and the `FakeIntegration`. Then update this
+guide.
 
-Due casi reali, entrambi emersi con OpenCode e risolti così (non con un `if`):
+Two real cases, both emerged with OpenCode and solved this way (not with an `if`):
 
-- **La forma del nome del modello è demandata all'integrazione.** I modelli di
-  OpenCode sono `provider/modello` (a volte `provider/a/b` o con `:tag`), e la
-  vecchia barriera generica (`[A-Za-z0-9._-]`, niente `/`) li rifiutava prima
-  ancora che l'agente li vedesse. Il core ora ha solo una forma larga e sicura
-  (`valid_model_shape`) e lascia la regola vera a `ModelCatalog::is_valid`
-  (vedi la sezione 11).
-- **Un avvio può avere bisogno dell'ambiente.** OpenCode non ha flag per modello e
-  agente nel TUI: si configura con variabili d'ambiente, e digitarle nella riga
-  di comando richiederebbe una sintassi diversa per PowerShell, cmd e bash.
-  `WorkerAutomation::command` ora ritorna un `AutomationLaunch { command, env }`
-  e il core imposta le variabili sul tab (sezione 4).
+- **The model name's shape is delegated to the integration.** OpenCode's models are `provider/model`
+  (sometimes `provider/a/b` or with `:tag`), and the old generic barrier (`[A-Za-z0-9._-]`, no `/`)
+  refused them before the agent even saw them. The core now has only a wide, safe shape
+  (`valid_model_shape`) and leaves the real rule to `ModelCatalog::is_valid` (see section 11).
+- **A launch may need the environment.** OpenCode has no flag for model and agent in the TUI: it's
+  configured with environment variables, and typing them in the command line would require a different
+  syntax for PowerShell, cmd, and bash. `WorkerAutomation::command` now returns an
+  `AutomationLaunch { command, env }` and the core sets the variables on the tab (section 4).
 
-## Checklist finale
+## Final checklist
 
-- [ ] `agents/<nome>/` ha un file per contratto, tutti i campi di `Capabilities`
-      elencati, nessun `Default`.
-- [ ] `id` stabile, `[a-z0-9-]`; registrato in `registry.rs` (una riga).
-- [ ] Il nome dell'agente non compare fuori dalla sua cartella
-      (test architetturale verde, Rust e frontend).
-- [ ] `detect` funziona su Windows e WSL, con timeout, e non scambia un programma
-      Windows per uno Linux.
-- [ ] Pacchetto: `files` e `version` puri e stabili; install/uninstall idempotenti
-      e senza residui; hook su `session-start`, `finished`, `needs-input`
-      (e `permission-request`/`session-end` se l'agente li ha); server MCP
-      `cli-companion` con `--mcp`.
-- [ ] Se dichiari `plugin_skills`: la skill di *tutte* le voci di `PRESETS` è nel
-      pacchetto, testo identico al catalogo, invocabile come primo prompt.
-- [ ] Se dichiari `automation`: ogni `PermissionMode` mappato; il server MCP è
-      utilizzabile senza conferme; prompt, modello e path non fidati rifiutati;
-      eventuali `env` con nomi e valori validi, path già nel formato del target.
-- [ ] Se dichiari `interactive_launch`: modello e nome della skill passano da `is_safe_launch_token` (o dalla regola dell'agente) e, se non sicuri, `None`; `restore_command` mai con la skill; eventuali `env` con nomi e valori validi; `applies_instructions` vero solo se `instructions_file` arriva all'agente sia all'avvio sia al ripristino (altrimenti `false`: il core avvisa).
-- [ ] Se dichiari `models`: `is_valid` rifiuta ciò che non è sicuro come argomento;
-      almeno un modello consigliato per fascia (`Standard` e `Strong`), con
-      etichetta; `default_model` valido (o `None`); i nomi dei modelli restano nella
-      cartella dell'agente.
-- [ ] `version` del pacchetto stabile (cambia solo se cambia ciò che generi) e
-      `detect` a tempo limitato: da loro dipende la prontezza per ambiente, quindi
-      se i task dell'agente partono o restano in attesa.
-- [ ] Mostrata con l'integrazione abilitata (non basta registrarla): scheda nelle
-      Integrazioni, avvio `builtin:<id>`, e per ogni contratto dichiarato la voce
-      corrispondente (Bot con skill del plugin con `plugin_skills`; campo **Agente** dei task e
-      scelta dell'agente del workspace con `automation`).
-- [ ] Se dichiari `worker_permissions`: l'esempio di `RuleFormat` è valido;
-      `prepare` scrive solo se cambia.
-- [ ] Se dichiari `chat_bridge`: dichiari anche `hook_events`; `features()` stabile; la sessione emette elementi con `id` stabile (un `Upsert` ripetuto sostituisce, non duplica) e `close()` idempotente.
-- [ ] Testi per l'utente in italiano, testi letti dal modello (skill, preset,
-      esempi di regole, errori RPC) in inglese.
-- [ ] Nessuna stringa dell'utente interpolata in una shell: prompt, modello e
-      path validati, input degli hook parsato con tolleranza.
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-      `cargo test`, `npm run lint`, `npm run typecheck`, `npm test` (vedi
-      [CONTRIBUTING.md](../../CONTRIBUTING.md) per i comandi e la nota su `WSLENV`).
-- [ ] Verifica manuale della procedura (punto 9) fatta su un'installazione reale.
-- [ ] `docs/DESIGN.MD` aggiornato.
+- [ ] `agents/<name>/` has one file per contract, all the `Capabilities` fields listed, no `Default`.
+- [ ] Stable `id`, `[a-z0-9-]`; registered in `registry.rs` (one line).
+- [ ] The agent's name doesn't appear outside its folder (architectural test green, Rust and frontend).
+- [ ] `detect` works on Windows and WSL, with a timeout, and doesn't mistake a Windows program for a
+      Linux one.
+- [ ] Package: `files` and `version` pure and stable; install/uninstall idempotent and without residue;
+      hooks on `session-start`, `finished`, `needs-input` (and `permission-request`/`session-end` if the
+      agent has them); MCP server `cli-companion` with `--mcp`.
+- [ ] If you declare `plugin_skills`: the skill of *all* the `PRESETS` entries is in the package, text
+      identical to the catalogue, invocable as the first prompt.
+- [ ] If you declare `automation`: every `PermissionMode` mapped; the MCP server is usable without
+      prompts; untrusted prompt, model, and path refused; any `env` with valid names and values, paths
+      already in the target's format.
+- [ ] If you declare `interactive_launch`: model and skill name pass `is_safe_launch_token` (or the
+      agent's rule) and, if not safe, `None`; `restore_command` never with the skill; any `env` with valid
+      names and values; `applies_instructions` true only if `instructions_file` reaches the agent both at
+      launch and at restore (otherwise `false`: the core warns).
+- [ ] If you declare `models`: `is_valid` refuses what isn't safe as an argument; at least one recommended
+      model per tier (`Standard` and `Strong`), with a label; valid `default_model` (or `None`); the model
+      names stay in the agent's folder.
+- [ ] Package `version` stable (changes only if what you generate changes) and `detect` time-limited:
+      the per-environment readiness depends on them, so whether the agent's tasks start or wait.
+- [ ] Shown with the integration enabled (registering it isn't enough): card in Integrations, launch
+      `builtin:<id>`, and for every declared contract the corresponding entry (Bot with plugin skill with
+      `plugin_skills`; tasks' **Agent** field and workspace agent choice with `automation`).
+- [ ] If you declare `worker_permissions`: the `RuleFormat` example is valid; `prepare` writes only if it
+      changes.
+- [ ] If you declare `chat_bridge`: you also declare `hook_events`; `features()` stable; the session emits
+      elements with a stable `id` (a repeated `Upsert` replaces, doesn't duplicate) and `close()`
+      idempotent.
+- [ ] User texts in Italian, model-read texts (skills, presets, rule examples, RPC errors) in English.
+- [ ] No user string interpolated into a shell: prompt, model, and path validated, hook input parsed
+      tolerantly.
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run lint`,
+      `npm run typecheck`, `npm test` (see [CONTRIBUTING.md](../../CONTRIBUTING.md) for the commands and
+      the note on `WSLENV`).
+- [ ] Manual verification of the procedure (point 9) done on a real installation.
+- [ ] `docs/DESIGN.MD` updated.
 
 ---
 
 
-## Integrazione di riferimento n. 2: OpenCode
+## Reference integration n. 2: OpenCode
 
-OpenCode (`src-tauri/src/agents/opencode/`) è la seconda integrazione reale. È nata
-come esercizio di progetto sulla documentazione ufficiale e poi è stata scritta e
-provata: questa sezione documenta **ciò che esiste**, e per ogni punto che
-l'esercizio aveva lasciato **[da verificare]** dice l'esito provato. Serve da
-esempio di un agente molto diverso da Claude Code: nessun marketplace di plugin,
-configurazione in file e in variabili d'ambiente, nessun transcript su file.
+OpenCode (`src-tauri/src/agents/opencode/`) is the second real integration. It was born as a design
+exercise on the official documentation and then written and tested: this section documents **what
+exists**, and for every point the exercise had left **[to verify]** it says the tested outcome. It
+serves as an example of an agent very different from Claude Code: no plugin marketplace, configuration
+in files and environment variables, no transcript on file.
 
-Verifiche fatte su **OpenCode v2.0.30, Windows** (vedi "Cosa è stato verificato e
-cosa no" in fondo). Legenda: **[provato]** = visto funzionare su quella
-installazione; **[limite]** = limite noto e accettato; **[non verificato]** = coperto
-solo da test unitari.
+Checks done on **OpenCode v2.0.30, Windows** (see "What was verified and what wasn't" at the bottom).
+Legend: **[tested]** = seen working on that installation; **[limit]** = known and accepted limit;
+**[not verified]** = covered only by unit tests.
 
-### Versioni: solo la 2.x
+### Versions: only 2.x
 
-La pagina di installazione distingue OpenCode V1 e V2 (stesso eseguibile). La v2
-ha cambiato il formato della configurazione (regole `permissions` come array di
-`{action, resource, effect}`, `mcp.servers`, `plugins` come array) e l'API dei
-plugin (`setup(ctx)` con `ctx.mcp`, `ctx.skill`, `ctx.event`, `ctx.session`). Il
-formato v1 è ancora accettato e migrato dalla v2, ma l'API dei plugin v1 è diversa.
-Per questo l'integrazione supporta **solo la 2.x**: `detect` riporta qualunque
-versione (la scheda la mostra), ma `install` rifiuta una versione diversa dalla 2
-(`OpenCode 1.14.3 non e' supportato: serve la versione 2.x`) e, senza pacchetto
-installato per una versione supportata, l'integrazione non è mai `Pronto`.
+The installation page distinguishes OpenCode V1 and V2 (same executable). v2 changed the configuration
+format (`permissions` rules as arrays of `{action, resource, effect}`, `mcp.servers`, `plugins` as an
+array) and the plugin API (`setup(ctx)` with `ctx.mcp`, `ctx.skill`, `ctx.event`, `ctx.session`). The
+v1 format is still accepted and migrated by v2, but the v1 plugin API is different. For this reason the
+integration supports **only 2.x**: `detect` reports any version (the card shows it), but `install`
+refuses a version other than 2 (`OpenCode 1.14.3 is not supported: version 2.x is required`) and,
+without a package installed for a supported version, the integration is never `Ready`.
 
-### Nucleo
+### Core
 
 - `id()` → `"opencode"`, `display_name()` → `"OpenCode"`.
-- **Eseguibile** [provato]. Su Windows `opencode` è lo shim npm `opencode.cmd`, che
-  lancia `node_modules\@opencode\cli\bin\opencode.exe`; `opencode --version` stampa
-  `opencode v2.0.30` (`version.rs` salta il nome e la `v`). Il rilevamento usa
-  `run_timeout(.., DETECT_TIMEOUT)`. **WSL** [non verificato]: sul PC di sviluppo
-  non c'è un'installazione nativa nella distro (lo shim Windows visibile nel `PATH` di
-  WSL è scartato da `resolve_wsl_command_cached`, come deve), quindi i percorsi WSL
-  sono coperti solo da test unitari.
-- `interactive_command()` → `opencode --standalone`. Vedi sotto perché il flag è
-  indispensabile.
+- **Executable** [tested]. On Windows `opencode` is the npm shim `opencode.cmd`, which launches
+  `node_modules\@opencode\cli\bin\opencode.exe`; `opencode --version` prints `opencode v2.0.30`
+  (`version.rs` skips the name and the `v`). Detection uses `run_timeout(.., DETECT_TIMEOUT)`. **WSL**
+  [not verified]: on the dev PC there's no native installation in the distro (the Windows shim visible in
+  WSL's `PATH` is discarded by `resolve_wsl_command_cached`, as it should be), so the WSL paths are
+  covered only by unit tests.
+- `interactive_command()` → `opencode --standalone`. See below why the flag is essential.
 
-### Servizio condiviso e `--standalone`
+### Shared service and `--standalone`
 
-Questa è la scoperta che ha deciso quasi tutto il resto [provato]. Per default il
-TUI di OpenCode v2 si collega a un **servizio in background condiviso per utente**,
-con l'ambiente di chi lo ha avviato per primo. I plugin e i server MCP locali girano
-*lì*, quindi **non vedono** le variabili `CLI_COMPANION_*` del tab (il solo tool
-shell le vede). Con `--standalone` il TUI avvia un server privato
-(`opencode serve --stdio`) come proprio figlio, che eredita l'ambiente del
-terminale: lo vedono il plugin, i figli MCP e la sostituzione `{env:NOME}`.
+This is the discovery that decided almost everything else [tested]. By default OpenCode v2's TUI
+connects to a **background service shared per user**, with the environment of whoever started it first.
+The plugins and local MCP servers run *there*, so they **don't see** the tab's `CLI_COMPANION_*`
+variables (only the shell tool sees them). With `--standalone` the TUI starts a private server (`opencode
+serve --stdio`) as its own child, which inherits the terminal's environment: the plugin, the MCP
+children, and the `{env:NAME}` substitution see it.
 
-Conseguenze:
+Consequences:
 
-- Ogni comando generato (interattivo, worker, preset, ripresa) usa `--standalone`. Con la chat (sezione 16) la
-  riga di un tab interattivo diventa `--server <url> --session <id>` solo all'ultimo momento: nei comandi salvati
-  resta `--standalone`.
-- Il plugin è **inerte** a meno che `CLI_COMPANION_SESSION` sia impostata e `argv`
-  non contenga `--service`: nello stesso servizio condiviso non fa nulla, e fuori da
-  un tab di cli-companion nemmeno.
-- Un `opencode` digitato a mano in un tab funziona ma **senza notifiche né MCP**
-  [limite documentato]. La ripresa aggiunge sempre `--standalone`.
+- Every generated command (interactive, worker, preset, resume) uses `--standalone`. With the chat
+  (section 16) the line of an interactive tab becomes `--server <url> --session <id>` only at the last
+  moment: in the saved commands `--standalone` remains.
+- The plugin is **inert** unless `CLI_COMPANION_SESSION` is set and `argv` doesn't contain `--service`:
+  in the same shared service it does nothing, and outside a cli-companion tab neither.
+- A hand-typed `opencode` in a tab works but **without notifications or MCP** [documented limit]. Resume
+  always adds `--standalone`.
 
-### 1. Pacchetto
+### 1. Package
 
-**Strada scelta: una cartella nostra, scoperta da sola** [provato]. Il pacchetto è
-`<config>/plugins/cli-companion-notify/`, dove `<config>` è la cartella che riporta
-`opencode debug paths` (riga `config`; `%USERPROFILE%\.config\opencode` su
-Windows, `XDG_CONFIG_HOME` rispettata). OpenCode carica da solo i plugin-cartella
-con un `index.ts`. File generati (puri, `version`/`files`):
+**Chosen path: our own folder, discovered on its own** [tested]. The package is
+`<config>/plugins/cli-companion-notify/`, where `<config>` is the folder `opencode debug paths` reports
+(the `config` line; `%USERPROFILE%\.config\opencode` on Windows, `XDG_CONFIG_HOME` respected). OpenCode
+loads plugin-folders with an `index.ts` on its own. Generated files (pure, `version`/`files`):
 
 ```text
-index.ts                       (prima riga: intestazione fissa con la versione)
-skills/<id del preset>/SKILL.md
+index.ts                       (first line: fixed header with the version)
+skills/<preset id>/SKILL.md
 ```
 
-Il plugin, a runtime, registra **il server MCP `cli-companion`**
-(`ctx.mcp.transform`, comando `<exe> --mcp`) e **le skill dei preset**
-(`ctx.skill.transform`): quindi non si modifica nessun file di configurazione
-dell'utente, non c'è nessun merge in `opencode.json` e non serve nessuna variabile
-d'ambiente per il pacchetto. Provato: OpenCode carica il plugin *generato* con il
-vero `cli-companion.exe --mcp`, chiama `get_task` contro l'app in esecuzione e
-ottiene il titolo del task.
+The plugin, at runtime, registers **the MCP server `cli-companion`** (`ctx.mcp.transform`, command
+`<exe> --mcp`) and **the preset skills** (`ctx.skill.transform`): so no user configuration file is
+modified, there's no merge into `opencode.json`, and no environment variable is needed for the package.
+Tested: OpenCode loads the *generated* plugin with the real `cli-companion.exe --mcp`, calls `get_task`
+against the running app, and gets the task title.
 
-Dettagli di `install`/`uninstall`/`is_installed` (`package.rs`):
+Details of `install`/`uninstall`/`is_installed` (`package.rs`):
 
-- **Riconoscimento**: la prima riga di `index.ts` è un'intestazione fissa
-  (`// cli-companion-notify <versione>: generated by cli-companion, ...`). Una
-  cartella con lo stesso nome senza quell'intestazione è **estranea** e l'installazione
-  la rifiuta; la rimozione cancella solo la nostra cartella.
-- **Copia e destinazione**: i file si scrivono anche in `plugin_root`
-  (`<dati app>/agent-plugins/opencode/<target>/`), insieme a `destination.txt` con la
-  cartella in cui il plugin è stato messo; `uninstall` usa quella registrata (e se
-  manca, la rilegge da `debug paths`). La cartella di destinazione si rifà da zero a
-  ogni installazione, niente avanzi.
-- **`version`**: `<release>-h<hash>` con `fnv32` su indice e skill, quindi cambia
-  quando cambia il plugin o il testo di un preset.
+- **Recognition**: the first line of `index.ts` is a fixed header (`// cli-companion-notify <version>:
+  generated by cli-companion, ...`). A folder with the same name without that header is **foreign** and
+  installation refuses it; removal deletes only our folder.
+- **Copy and destination**: the files are also written in `plugin_root` (`<app data>/agent-plugins/
+  opencode/<target>/`), together with `destination.txt` with the folder where the plugin was placed;
+  `uninstall` uses that registered one (and if missing, rereads it from `debug paths`). The destination
+  folder is remade from scratch at every installation, no leftovers.
+- **`version`**: `<release>-h<hash>` with `fnv32` over index and skills, so it changes when the plugin or
+  a preset's text changes.
 
-Alternative provate e scartate:
+Alternatives tested and discarded:
 
-- `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG` e `OPENCODE_CONFIG_CONTENT` esistono e sono
-  rispettate (precedenza osservata: globale < `OPENCODE_CONFIG` / `CONFIG_DIR` <
-  progetto < `CONFIG_CONTENT`). `CONFIG_DIR` non è stata scelta per il pacchetto:
-  servirebbe in ogni terminale e sostituirebbe un eventuale valore dell'utente. Le
-  altre due le usa l'automazione (sotto).
-- Non esiste un flag `--config`.
-- Un plugin **file singolo** nell'array `plugins` viene saltato in silenzio:
-  valgono solo le cartelle. È il motivo della cartella con `index.ts`.
+- `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`, and `OPENCODE_CONFIG_CONTENT` exist and are respected
+  (observed precedence: global < `OPENCODE_CONFIG` / `CONFIG_DIR` < project < `CONFIG_CONTENT`).
+  `CONFIG_DIR` wasn't chosen for the package: it would be needed in every terminal and would replace a
+  possible user value. The other two are used by automation (below).
+- There's no `--config` flag.
+- A **single-file** plugin in the `plugins` array is silently skipped: only folders count. That's the
+  reason for the folder with `index.ts`.
 
-### 2. Eventi degli hook
+### 2. Hook events
 
-Il plugin sottoscrive `ctx.event.subscribe` (il filtro `types` **non** è applicato
-nella 2.0.30: filtra il plugin stesso; l'id di sessione è in `data.sessionID`) e per
-ogni evento esegue `<exe> --notify <evento> opencode` con uno stdin JSON **nostro**
-(chiavi `session_id`, `source`, `continuing`, `wait`, `message`, `tool`, `summary`,
-`reason`): `normalize` è un lettore semplice e testato, senza dipendere da un
-formato altrui. Esiti provati [provato salvo dove indicato]:
+The plugin subscribes to `ctx.event.subscribe` (the `types` filter is **not** applied in 2.0.30: the
+plugin filters itself; the session id is in `data.sessionID`) and for each event runs `<exe> --notify
+<event> opencode` with our **own** JSON stdin (keys `session_id`, `source`, `continuing`, `wait`,
+`message`, `tool`, `summary`, `reason`): `normalize` is a simple, tested reader, without depending on
+someone else's format. Tested outcomes [tested unless indicated]:
 
-| Evento cli-companion | Evento OpenCode | Note |
+| cli-companion event | OpenCode event | Notes |
 | --- | --- | --- |
-| `session-start` | `session.created` | Parte al primo prompt, non all'apertura del TUI. `source` `startup` la prima volta, `clear` le successive. Se invece compare un evento di una sessione mai vista (`--session`, `--continue`: nessun `session.created`) si manda `session-start` con `source` `resume`. |
-| `finished` | `session.execution.succeeded` | `session.idle` e `session.status` esistono nei tipi ma non scattano mai. |
-| `needs-input` | `permission.asked` (`wait` permission, `tool` = azione, `summary` = risorse), `form.created` con `metadata.kind` question (`wait` question), `session.execution.failed` (`wait` other, il messaggio d'errore, ad es. la quota finita) | `permission.asked` manda anche `permission-request`. |
-| `session-end` | `session.deleted` | **Solo questo** [limite]: chiudere il TUI non emette nulla (il server privato è terminato senza eseguire i gestori d'uscita: provati `exit`, `beforeExit`, segnali, chiusura di stdin). Un worker il cui OpenCode è stato chiuso resta `running` finché il tab non viene chiuso. |
+| `session-start` | `session.created` | Starts at the first prompt, not at TUI open. `source` `startup` the first time, `clear` afterwards. If instead an event of a never-seen session appears (`--session`, `--continue`: no `session.created`), `session-start` is sent with `source` `resume`. |
+| `finished` | `session.execution.succeeded` | `session.idle` and `session.status` exist in the types but never fire. |
+| `needs-input` | `permission.asked` (`wait` permission, `tool` = action, `summary` = resources), `form.created` with `metadata.kind` question (`wait` question), `session.execution.failed` (`wait` other, the error message, e.g. the quota ran out) | `permission.asked` also sends `permission-request`. |
+| `session-end` | `session.deleted` | **This only** [limit]: closing the TUI emits nothing (the private server is terminated without running exit handlers: `exit`, `beforeExit`, signals, stdin close were tried). A worker whose OpenCode was closed stays `running` until the tab is closed. |
 
-Le sessioni dei subagenti (con `parentID`) sono ignorate.
+Sub-agents' sessions (with `parentID`) are ignored.
 
-**Blocco del fine turno** [provato]. `stop_block_output` scrive su stdout
-`{"continue":"<motivo>"}`; il plugin lo legge dall'output di `--notify finished` e
-chiama `ctx.session.prompt({ sessionID, text })`: parte un secondo turno e il
-`finished` successivo porta `continuing: true`, che il core traduce in
-`already_continuing`. `transcript_path` resta `None` (le sessioni stanno in SQLite).
+**End-of-turn block** [tested]. `stop_block_output` writes `{"continue":"<reason>"}` to stdout; the
+plugin reads it from the output of `--notify finished` and calls `ctx.session.prompt({ sessionID, text
+})`: a second turn starts and the next `finished` carries `continuing: true`, which the core translates
+to `already_continuing`. `transcript_path` stays `None` (sessions live in SQLite).
 
-### 3. Ripresa della sessione
+### 3. Session resume
 
-`opencode --session <id>` riprende (gli id iniziano con `ses`; un id inesistente ne
-crea una nuova), `--continue` l'ultima [provato].
+`opencode --session <id>` resumes (ids start with `ses`; a non-existent id creates a new one),
+`--continue` the last one [tested].
 
 ```rust
 ResumeSpec {
     command_names: ["opencode", "opencode.exe", "opencode.cmd"],
-    strip_flags: [ --standalone, --session/-s (con valore), --continue/-c, --fork ],
+    strip_flags: [ --standalone, --session/-s (with value), --continue/-c, --fork ],
     resume_template: "{command} --standalone --session {id}",
 }
 ```
 
-Si toglie anche `--standalone` per non duplicarlo: il modello lo rimette sempre.
+`--standalone` is also removed so as not to duplicate it: the template puts it back always.
 
-### 4. Automazione dei worker
+### 4. Worker automation
 
-**`opencode run` non è adatto** [provato]: esce alla prima fine di turno (quindi
-non può essere bloccato e fatto proseguire) e si blocca se stdin è una pipe aperta.
-I worker usano il **TUI**: `opencode --standalone --prompt "<bootstrap>"` (`--prompt`
-invia da solo), più `--auto` per il `Bypass`. Il TUI **non ha** `--model` né
-`--agent`, quindi il resto passa dall'`env` di `AutomationLaunch` (la prima
-applicazione reale di quel contratto):
+**`opencode run` isn't suitable** [tested]: it exits at the first end of turn (so it can't be blocked and
+made to continue) and hangs if stdin is an open pipe. Workers use the **TUI**: `opencode --standalone
+--prompt "<bootstrap>"` (`--prompt` sends on its own), plus `--auto` for `Bypass`. The TUI **has no**
+`--model` nor `--agent`, so the rest passes through `AutomationLaunch`'s `env` (the contract's first real
+application):
 
-| Variabile | Contenuto |
+| Variable | Contents |
 | --- | --- |
-| `OPENCODE_CONFIG_CONTENT` | JSON compatto: `model` (se dato), `default_agent` (`plan` o `build`) e le regole di permesso della modalità |
-| `OPENCODE_CONFIG` | solo se il workspace ha regole: il file preparato da `WorkerPermissions::prepare` (path nel formato del target) |
+| `OPENCODE_CONFIG_CONTENT` | Compact JSON: `model` (if given), `default_agent` (`plan` or `build`), and the mode permission rules |
+| `OPENCODE_CONFIG` | Only if the workspace has rules: the file prepared by `WorkerPermissions::prepare` (path in the target's format) |
 
-Mappatura dei livelli (`mode_rules.rs`):
+Level mapping (`mode_rules.rs`):
 
-| `PermissionMode` | Agente | Regole di primo livello |
+| `PermissionMode` | Agent | Top-level rules |
 | --- | --- | --- |
-| `Plan` | `plan` | tutto `ask`; `read`/`glob`/`grep`/`skill`/`question`/`execute` e `cli-companion_*` `allow`; i file `*.env` e `*.env.*` `ask` (gli `*.env.example` `allow`) |
-| `Default` | `build` | le stesse regole di `Plan` |
-| `AcceptEdits` | `build` | quelle di `Default` più `edit` `allow` |
-| `Bypass` | `build` | solo `execute` e `cli-companion_*` `allow`, con `--auto` |
+| `Plan` | `plan` | everything `ask`; `read`/`glob`/`grep`/`skill`/`question`/`execute` and `cli-companion_*` `allow`; the files `*.env` and `*.env.*` `ask` (the `*.env.example` `allow`) |
+| `Default` | `build` | the same rules as `Plan` |
+| `AcceptEdits` | `build` | those of `Default` plus `edit` `allow` |
+| `Bypass` | `build` | only `execute` and `cli-companion_*` `allow`, with `--auto` |
 
-Le regole del workspace stanno nel file di `OPENCODE_CONFIG` sotto
-`agents.build.permissions` e `agents.plan.permissions`: vengono *dopo* tutte le regole
-di primo livello e l'ultima che corrisponde vince, quindi **le regole del workspace
-battono quelle di modalità**. Con `--auto` i `deny` espliciti valgono ancora
-[provato: `git log` negato, `git status` consentito, `echo` chiesto].
+The workspace rules live in the `OPENCODE_CONFIG` file under `agents.build.permissions` and
+`agents.plan.permissions`: they come *after* all the top-level rules and the last matching one wins, so
+**the workspace rules beat the mode ones**. With `--auto` the explicit `deny` still apply [tested: `git
+log` denied, `git status` allowed, `echo` asked].
 
-**Server MCP senza conferme** [provato]. Il modello non chiama il tool direttamente:
-con il "Code Mode" predefinito di OpenCode usa il tool `execute` e scrive
-`tools["cli-companion"].get_task()`. L'azione di permesso è `cli-companion_<tool>`; la
-regola `cli-companion_*` `allow` (più `execute` `allow`) lo rende utilizzabile senza
-conferme. Il prompt di bootstrap, "Call the get_task tool", funziona **invariato**
-(provato con più modelli gratuiti); ogni chiamata MCP porta
-`_meta["ai.opencode/sessionID"]`.
+**MCP server without prompts** [tested]. The model doesn't call the tool directly: with OpenCode's
+default "Code Mode" it uses the `execute` tool and writes `tools["cli-companion"].get_task()`. The
+permission action is `cli-companion_<tool>`; the `cli-companion_*` `allow` rule (plus `execute` `allow`)
+makes it usable without prompts. The bootstrap prompt, "Call the get_task tool", works **unchanged**
+(tested with several free models); every MCP call carries `_meta["ai.opencode/sessionID"]`.
 
-**Modello**: `provider/modello`. Il `command` rifiuta (`None`) un modello che
-`ModelCatalog::is_valid` non accetta; il modello valido va nel JSON, mai nella riga.
+**Model**: `provider/model`. The command refuses (`None`) a model `ModelCatalog::is_valid` doesn't
+accept; the valid model goes in the JSON, never in the line.
 
-### 5. Permessi dei worker
+### 5. Worker permissions
 
-Sintassi utente: `azione(risorsa)` oppure solo `azione` (= qualunque risorsa),
-esempio `shell(git status *)` (`RuleFormat::example`); `*` e `?` come wildcard,
-l'ultima regola che corrisponde vince. `validate_rules` fa trim, scarta righe vuote e
-doppioni, controlla forma, lunghezza e caratteri di controllo. `prepare` scrive
-`<dati app>/worker-permissions/opencode/<ws>.json` (solo se cambia) con le regole
-`allow` e poi `deny` sotto `agents.build/plan.permissions`, e ritorna il path per
-`OPENCODE_CONFIG`; un path non sicuro per la shell è un errore. La `guide` spiega
-che nel bypass i `deny` restano validi.
+User syntax: `action(resource)` or just `action` (= any resource), example `shell(git status *)`
+(`RuleFormat::example`); `*` and `?` as wildcards, the last matching rule wins. `validate_rules` trims,
+discards empty lines and duplicates, checks shape, length, and control characters. `prepare` writes
+`<app data>/worker-permissions/opencode/<ws>.json` (only if it changes) with the `allow` rules and then
+`deny` under `agents.build/plan.permissions`, and returns the path for `OPENCODE_CONFIG`; a path not
+safe for the shell is an error. The `guide` explains that in bypass the `deny` stay valid.
 
-### 6. Preset
+### 6. Presets
 
-Le skill dei preset le registra il **plugin** (non servono comandi personalizzati).
-Una skill **non è un comando slash**: si carica con il tool `skill`, quindi il primo
-prompt è `opencode --standalone --prompt "Use the skill tool to load the skill <id>,
-then follow its instructions."` [provato nel TUI]. `skill_path` è
-`skills/<id>/SKILL.md` e il contenuto è `preset.skill_text()` identico (lo verifica la
-conformità). Un file di comando personalizzato avrebbe funzionato (`--prompt "/cmd"`
-si espande nel TUI, non in `run`) ma non serve.
+The **plugin** registers the preset skills (custom commands aren't needed). A skill **isn't a slash
+command**: it's loaded with the `skill` tool, so the first prompt is `opencode --standalone --prompt
+"Use the skill tool to load the skill <id>, then follow its instructions."` [tested in the TUI].
+`skill_path` is `skills/<id>/SKILL.md` and the content is `preset.skill_text()` identical (conformance
+verifies it). A custom command file would have worked (`--prompt "/cmd"` expands in the TUI, not in
+`run`) but isn't needed.
 
-### 7. Skill utente
+### 7. User skills
 
-Dichiarata: `windows_dir()` → `<config>/skills` (`XDG_CONFIG_HOME/opencode/skills`
-o `~/.config/opencode/skills`), `wsl_home_subpath()` → `.config/opencode/skills`.
-OpenCode legge anche `~/.claude/skills`; a parità di id vince
-`~/.config/opencode/skills` [provato con una home finta]: abilitando entrambe le
-integrazioni non ci sono doppioni.
+Declared: `windows_dir()` → `<config>/skills` (`XDG_CONFIG_HOME/opencode/skills` or
+`~/.config/opencode/skills`), `wsl_home_subpath()` → `.config/opencode/skills`. OpenCode also reads
+`~/.claude/skills`; for the same id `~/.config/opencode/skills` wins [tested with a fake home]: enabling
+both integrations produces no duplicates.
 
-### 8. Limiti di utilizzo, 9. Consumi, 10. Profilo di input
+### 8. Usage limits, 9. Usage, 10. Input profile
 
-Non dichiarati (`None`):
+Not declared (`None`):
 
-- `usage_limits`: OpenCode usa chiavi e abbonamenti dei provider, nessuna finestra.
-- `session_usage`: le sessioni stanno nel database SQLite `opencode.db`, non c'è un
-  transcript su file e il contratto prende un path (vedi "Punti in cui il core
-  dovrebbe crescere").
-- `input_profile`: l'incolla di immagini non è stata verificata, vale il comportamento
-  standard del terminale.
+- `usage_limits`: OpenCode uses provider keys and subscriptions, no window.
+- `session_usage`: sessions live in the SQLite database `opencode.db`, there's no transcript on file,
+  and the contract takes a path (see "Points where the core should grow").
+- `input_profile`: image paste hasn't been verified, the terminal's standard behaviour applies.
 
-### 11. Modelli
+### 11. Models
 
-Forma `provider/modello` (anche `provider/a/b`, `:tag`, es. `ollama/llama3:8b`).
-Consigliati (`models.rs`): `opencode/gpt-5.4-mini` (Standard), `opencode/gpt-5.5`
-(Strong) e `opencode/big-pickle` (Standard), tutti di OpenCode Zen; `default_model`
-`None` (vale la configurazione dell'utente). `is_valid` = `valid_model_shape` più un
-provider valido (minuscole, cifre, `.`, `_`, `-`) e segmenti non vuoti dopo la prima
-`/`: un nome senza provider è rifiutato. È il secondo livello descritto nella
-sezione 11 dei contratti.
+Shape `provider/model` (also `provider/a/b`, `:tag`, e.g. `ollama/llama3:8b`). Recommended (`models.rs`):
+`opencode/gpt-5.4-mini` (Standard), `opencode/gpt-5.5` (Strong), and `opencode/big-pickle` (Standard),
+all from OpenCode Zen; `default_model` `None` (the user's configuration applies). `is_valid` =
+`valid_model_shape` plus a valid provider (lowercase, digits, `.`, `_`, `-`) and non-empty segments after
+the first `/`: a name without a provider is refused. It's the second level described in section 11 of
+the contracts.
 
-### 12-13. Effort e avvio interattivo dei Bot
+### 12-13. Effort and Bot interactive launch
 
-L'effort non è dichiarato (nessun flag nel TUI). L'avvio interattivo dei Bot (`interactive_launch.rs`)
-riusa le parti già provate: il modello va in `OPENCODE_CONFIG_CONTENT` con il solo campo `model`
-(stessa variabile dei worker, senza permessi né agente di partenza), la skill è il primo prompt
-(`plugin_skills::skill_command`, condiviso) e il ripristino è `opencode --standalone`. Il file di
-istruzioni di sistema è la chiave `instructions` dello stesso JSON (`mode_rules::interactive_content`).
+Effort isn't declared (no flag in the TUI). The Bot interactive launch (`interactive_launch.rs`) reuses
+the already-tested parts: the model goes in `OPENCODE_CONFIG_CONTENT` with only the `model` field (same
+variable as workers, without permissions or starting agent), the skill is the first prompt
+(`plugin_skills::skill_command`, shared), and restore is `opencode --standalone`. The system instructions
+file is the `instructions` key of the same JSON (`mode_rules::interactive_content`).
 
 ### 16. Chat: `ChatBridge`
 
-La chat di OpenCode usa l'architettura del **server condiviso** (analisi: `docs/analisi/chat-unificata.md`, sezioni 2
-e 4.3): l'app avvia per ogni tab un `opencode serve` privato e il TUI nel terminale e la chat sono **due client dello
-stesso server**, quindi della stessa sessione. Un messaggio scritto da una parte compare nell'altra e un permesso si
-risponde da entrambe. Codice: `agents/opencode/chat/`.
+OpenCode's chat uses the **shared server** architecture (analysis: `docs/analisi/chat-unificata.md`,
+sections 2 and 4.3): the app starts a private `opencode serve` per tab, and the TUI in the terminal and
+the chat are **two clients of the same server**, hence of the same session. A message written from one
+side appears in the other, and a permission is answered from both. Code: `agents/opencode/chat/`.
 
-**Ciclo di vita** (i passi 1-4 del lancio con un processo di supporto, contratto 16 sopra):
+**Lifecycle** (steps 1-4 of the launch with a support process, contract 16 above):
 
-1. *Apertura del terminale* (`prepare_launch`, `launch.rs`/`server.rs`). Si sceglie una porta libera su `127.0.0.1`, si
-   genera una password casuale (256 bit) e si avvia `opencode serve --hostname 127.0.0.1 --port <porta>` come figlio
-   dell'app, nella cartella del workspace e con l'**ambiente del terminale** (`CLI_COMPANION_SESSION`, `_TOKEN`, `_PORT`
-   e `OPENCODE_CONFIG_CONTENT` di un Bot comprese): il plugin e le notifiche funzionano come con `--standalone`. La
-   password va **solo** nell'ambiente del processo e in `OPENCODE_SERVER_PASSWORD` della shell del tab: mai su `argv`,
-   nei log o al frontend (il frontend usa comandi Tauri, non parla HTTP col server). Non si attende che sia pronto.
-   Solo Windows e Linux nativi: in WSL non si avvia nulla, il terminale parte con `--standalone` e la chat riporta
-   «non ancora disponibile in WSL» (task a parte).
-2. *Riga di avvio* (`launch_command`, `command.rs`). Si controlla la versione (solo la 2.x, `version.rs`, esito in
-   memoria per un minuto), si attende il server (`GET /api/info`, fino a 25 s), si sceglie la sessione (quella di
-   `--session <id>` se è una ripresa, altrimenti una nuova con `POST /api/session`) e `opencode --standalone [...]`
-   diventa `opencode --server http://127.0.0.1:<porta> --session <id> [...]`. Si tolgono `--standalone`, `--continue` e
-   `--fork`; il resto (es. `--prompt "..."` di un Bot con skill) resta com'è. Una riga che già indica `--server` o che
-   non lancia `opencode` non si tocca. Se qualcosa fallisce la riga resta quella originale: il tab si apre senza chat.
-3. *Chat* (`open`, `session.rs`). Un thread si abbona a `GET /api/event` (SSE), poi legge la storia da
-   `GET /api/session/<id>/message`: ciò che arriva nel mezzo resta nel flusso e si applica dopo. Se il flusso cade
-   si riconnette (0,5 s, raddoppiando fino a 5 s), rilegge la storia e manda uno `Snapshot`; se il processo del server è
-   finito manda `Closed` con il motivo. Chiudere la chat ferma il thread ma **non** il server: è del terminale.
-4. *Fine del terminale* (`release_launch`). Il server si ferma con tutto il suo albero (`taskkill /T /F` su Windows, il
-   gruppo di processi su Linux); all'uscita dell'app si fermano tutti.
+1. *Terminal open* (`prepare_launch`, `launch.rs`/`server.rs`). A free port on `127.0.0.1` is chosen, a
+   random password (256 bits) is generated, and `opencode serve --hostname 127.0.0.1 --port <port>` is
+   started as a child of the app, in the workspace folder and with the **terminal's environment**
+   (`CLI_COMPANION_SESSION`, `_TOKEN`, `_PORT`, and a Bot's `OPENCODE_CONFIG_CONTENT` included): the
+   plugin and notifications work as with `--standalone`. The password goes **only** in the process's
+   environment and in the tab shell's `OPENCODE_SERVER_PASSWORD`: never in `argv`, logs, or the frontend
+   (the frontend uses Tauri commands, it doesn't speak HTTP to the server). It doesn't wait for it to be
+   ready. Windows and native Linux only: in WSL nothing starts, the terminal starts with `--standalone`,
+   and the chat reports "not yet available in WSL" (separate task).
+2. *Launch line* (`launch_command`, `command.rs`). The version is checked (only 2.x, `version.rs`,
+   outcome in memory for a minute), the server is awaited (`GET /api/info`, up to 25 s), the session is
+   chosen (that of `--session <id>` if it's a resume, otherwise a new one with `POST /api/session`), and
+   `opencode --standalone [...]` becomes `opencode --server http://127.0.0.1:<port> --session <id> [...]`.
+   `--standalone`, `--continue`, and `--fork` are removed; the rest (e.g. `--prompt "..."` of a Bot with
+   a skill) stays as it is. A line that already indicates `--server` or that doesn't launch `opencode`
+   isn't touched. If something fails the line stays the original one: the tab opens without chat.
+3. *Chat* (`open`, `session.rs`). A thread subscribes to `GET /api/event` (SSE), then reads the history
+   from `GET /api/session/<id>/message`: what arrives in between stays in the stream and is applied
+   afterwards. If the stream drops it reconnects (0.5 s, doubling up to 5 s), rereads the history, and
+   sends a `Snapshot`; if the server process ended it sends `Closed` with the reason. Closing the chat
+   stops the thread but **not** the server: that's the terminal's.
+4. *Terminal end* (`release_launch`). The server stops with its whole tree (`taskkill /T /F` on Windows,
+   the process group on Linux); on app exit they all stop.
 
-**Comandi.** Messaggio: `POST /api/session/<id>/prompt` (compare subito nella chat con un id provvisorio, che
-l'evento del server sostituisce; se il server rifiuta, sparisce). Interrompi: `POST .../interrupt`. Permesso:
-`POST .../permission/<richiesta>/reply` con `{"decision":"once|always|reject"}` [provato]: la card ha le tre
-risposte, si chiude su `permission.replied` anche se la risposta è partita dal TUI. `features()` dice `permission_reply`
-e `interrupt`. Gli allegati arrivano come percorsi nel testo (il comportamento di base di `send_message`).
+**Commands.** Message: `POST /api/session/<id>/prompt` (appears immediately in the chat with a
+provisional id, which the server event replaces; if the server refuses, it disappears). Interrupt: `POST
+.../interrupt`. Permission: `POST .../permission/<request>/reply` with `{"decision":"once|always|reject"}`
+[tested]: the card has the three replies, and closes on `permission.replied` even if the reply came from
+the TUI. `features()` says `permission_reply` and `interrupt`. Attachments arrive as paths in the text
+(`send_message`'s base behaviour).
 
-**Mappatura** (`mapping.rs`, eventi in diretta; `history.rs`, storia). `session.text.*` e `session.reasoning.*` →
-`Assistant`/`Reasoning` in streaming (`AppendText`, chiusi da `.ended` o dall'inizio di uno strumento);
-`session.tool.called/progress/success/failed` → `Tool` con input, output e diff (se il server non manda un diff,
-per `write` e `edit` lo calcola l'adattatore dagli argomenti, `diff.rs`); `permission.asked/replied` → `Permission`
-(id `permission:<id del server>`, mai `permission:hook:`); `session.usage.updated` → consumi del `TurnEnd`;
-`session.execution.started/succeeded/failed/interrupted` → fine turno (chiude testo in streaming, strumenti in corso,
-permessi e domande aperte); `session.retry.scheduled`, `session.compaction.started` → `Notice`; `form.created` →
-`Question` (si risponde nel terminale); `session.inbox.enqueued` → `User` (`Chat` se corrisponde a un messaggio
-scritto dalla chat, altrimenti `Terminal`). **Gli eventi che non si conoscono si ignorano**, come i campi: tutta la
-conoscenza dei nomi sta in `wire.rs` (più nomi per campo, mai un errore).
+**Mapping** (`mapping.rs`, live events; `history.rs`, history). `session.text.*` and
+`session.reasoning.*` → `Assistant`/`Reasoning` streaming (`AppendText`, closed by `.ended` or by the
+start of a tool); `session.tool.called/progress/success/failed` → `Tool` with input, output, and diff
+(if the server doesn't send a diff, for `write` and `edit` the adapter computes it from the arguments,
+`diff.rs`); `permission.asked/replied` → `Permission` (id `permission:<server id>`, never
+`permission:hook:`); `session.usage.updated` → `TurnEnd` usage; `session.execution.started/succeeded/
+failed/interrupted` → end of turn (closes streaming text, in-progress tools, open permissions and
+questions); `session.retry.scheduled`, `session.compaction.started` → `Notice`; `form.created` →
+`Question` (answered in the terminal); `session.inbox.enqueued` → `User` (`Chat` if it matches a message
+written from the chat, otherwise `Terminal`). **Unknown events are ignored**, as are fields: all the
+knowledge of the names is in `wire.rs` (multiple names per field, never an error).
 
-**Perdite e limiti.**
+**Losses and limits.**
 
-- L'API è «Experimental» (v0.0.1) e i **nomi dei campi di eventi e risposte sono dedotti** dall'esperimento 7.1 e dal
-  plugin, non registrati: le fixture dei test (`chat/tests/fixtures/*.sse`) sono scritte a mano su quegli eventi. Per
-  sostituirle con flussi veri, avviare l'app con `CLI_COMPANION_OPENCODE_SSE_LOG=<file>` e usare la chat: ogni evento
-  del server si accoda al file (una riga JSON; contiene il contenuto della conversazione, solo per prove locali, e solo nelle build di sviluppo).
-- Il corpo di `prompt` ha tre forme provate in ordine (`{"text"}`, `{"prompt":{"text"}}`, `{"parts":[...]}`): si passa
-  alla successiva solo se il server risponde 400/422, e quella che funziona si ricorda (`api.rs`).
-- Una sessione chiesta con `--session` non si verifica: se il server non la conosce la crea il TUI, come sempre, e la
-  chat resta sulla vecchia.
-- Un `opencode` digitato a mano nel terminale, un avvio personalizzato e i worker (task T5) restano senza chat.
-- Restano fuori le funzioni sperimentali del server (voce, artifacts) e le domande (`form`): si rispondono nel terminale.
-- Un'app uscita male (crash) lascia in vita i server dei suoi tab: ascoltano solo su `127.0.0.1` e con la loro password.
-- Il plugin manda comunque `permission-request` all'app; il core non lo trattiene come card (l'hook di OpenCode non
-  sa ricevere una decisione, vedi il contratto 16), quindi in vista Chat c'è una sola card, quella del server.
+- The API is "Experimental" (v0.0.1) and the **event and response field names are inferred** from
+  experiment 7.1 and the plugin, not registered: the test fixtures (`chat/tests/fixtures/*.sse`) are
+  hand-written on those events. To replace them with real streams, launch the app with
+  `CLI_COMPANION_OPENCODE_SSE_LOG=<file>` and use the chat: every server event is appended to the file
+  (one JSON line; it contains the conversation's content, local trials only, and only in debug builds).
+- The `prompt` body has three tried forms in order (`{"text"}`, `{"prompt":{"text"}}`, `{"parts":[...]}`):
+  it moves to the next only if the server answers 400/422, and the one that works is remembered
+  (`api.rs`).
+- A session requested with `--session` isn't verified: if the server doesn't know it, the TUI creates
+  it, as always, and the chat stays on the old one.
+- A hand-typed `opencode` in the terminal, a custom launch, and workers (task T5) remain without chat.
+- The server's experimental functions (voice, artifacts) and the questions (`form`) remain out: they're
+  answered in the terminal.
+- An app that exits badly (crash) leaves its tabs' servers alive: they listen only on `127.0.0.1` and
+  with their password.
+- The plugin still sends `permission-request` to the app; the core doesn't hold it as a card (OpenCode's
+  hook can't receive a decision, see contract 16), so in Chat view there's a single card, the server's.
 
-### Riepilogo: cosa dichiara OpenCode
+### Summary: what OpenCode declares
 
-| Contratto | Esito | Perché |
+| Contract | Outcome | Why |
 | --- | --- | --- |
-| `package` | Sì | cartella plugin nostra; MCP e skill registrati a runtime; solo 2.x |
-| `hook_events` | Sì | stdin deciso dal nostro plugin; blocco del fine turno provato |
-| `session_resume` | Sì | `--session`/`--continue` provati, sempre con `--standalone` |
-| `automation` | Sì | TUI con `--prompt` e `env` (`OPENCODE_CONFIG_CONTENT`/`OPENCODE_CONFIG`); `run` non adatto |
-| `worker_permissions` | Sì | `azione(risorsa)`, file in `OPENCODE_CONFIG` che batte le regole di modalità |
-| `plugin_skills` | Sì | skill del plugin caricate dal primo prompt |
-| `user_skills` | Sì | `<config>/skills`; nessun doppione con `~/.claude/skills` |
-| `usage_limits` | No | nessuna finestra di utilizzo |
-| `session_usage` | No | niente transcript su file |
-| `input_profile` | No | incolla immagini non verificato |
-| `models` | Sì | `provider/modello`, regola propria dentro la forma generica |
-| `effort` | No | nessun flag di effort nel TUI né nell'avvio (solo `run --model provider/modello#variante`, non verificato in `OPENCODE_CONFIG_CONTENT`) |
-| `interactive_launch` | Sì | modello in `OPENCODE_CONFIG_CONTENT` (il TUI non ha `--model`), skill dal primo prompt, effort ignorato (non dichiarato) |
-| `chat_bridge` | Sì | server privato per tab (`opencode serve`) con TUI `--server` e chat come client alla pari; solo Windows e Linux nativi |
+| `package` | Yes | our plugin folder; MCP and skills registered at runtime; only 2.x |
+| `hook_events` | Yes | stdin decided by our plugin; end-of-turn block tested |
+| `session_resume` | Yes | `--session`/`--continue` tested, always with `--standalone` |
+| `automation` | Yes | TUI with `--prompt` and `env` (`OPENCODE_CONFIG_CONTENT`/`OPENCODE_CONFIG`); `run` not suitable |
+| `worker_permissions` | Yes | `action(resource)`, file in `OPENCODE_CONFIG` that beats the mode rules |
+| `plugin_skills` | Yes | plugin skills loaded from the first prompt |
+| `user_skills` | Yes | `<config>/skills`; no duplicates with `~/.claude/skills` |
+| `usage_limits` | No | no usage window |
+| `session_usage` | No | no transcript on file |
+| `input_profile` | No | image paste not verified |
+| `models` | Yes | `provider/model`, own rule inside the generic shape |
+| `effort` | No | no effort flag in the TUI nor in the launch (only `run --model provider/model#variant`, not verified in `OPENCODE_CONFIG_CONTENT`) |
+| `interactive_launch` | Yes | model in `OPENCODE_CONFIG_CONTENT` (the TUI has no `--model`), skill from the first prompt, effort ignored (not declared) |
+| `chat_bridge` | Yes | private server per tab (`opencode serve`) with TUI `--server` and chat as an equal client; Windows and native Linux only |
 
-Cosa vede l'utente: abilitata da Impostazioni → Generale → Integrazioni e con il
-pacchetto installato (**Installa**) per una 2.x rilevata, una scheda “OpenCode”, l'avvio
-`builtin:opencode`, OpenCode come agente fissabile nei Bot (anche con skill del plugin),
-OpenCode come **Agente** dei worker e dei task con i modelli suggeriti e le regole
-nelle impostazioni dei worker. Senza pacchetto o con una versione diversa dalla 2 i
-task che lo usano restano in coda con “In attesa”.
+What the user sees: enabled from Settings → General → Integrations and with the package installed
+(**Install**) for a detected 2.x, an "OpenCode" card, the `builtin:opencode` launch, OpenCode as an agent
+fixable in Bots (also with plugin skills), OpenCode as **Agent** of workers and tasks with the suggested
+models and the rules in the worker settings. Without a package or with a version other than 2 the tasks
+using it stay queued with "Waiting".
 
-### Cosa è stato verificato e cosa no
+### What was verified and what wasn't
 
-Fatto a mano su questo PC (OpenCode v2.0.30, Windows):
+Done by hand on this PC (OpenCode v2.0.30, Windows):
 
-- rilevamento della versione e di `opencode debug paths`;
-- ciclo reale installa / `is_installed` / rimuovi in una home finta (test ignorato
-  `opencode_real_install_cycle_in_a_fake_home`, lanciabile con `cargo test -- --ignored`);
-- OpenCode che carica il plugin **generato** con il vero `cli-companion.exe --mcp`,
-  chiama `get_task` contro l'app in esecuzione e riceve il titolo del task;
-- il prototipo del plugin nel TUI: `session-start`, `finished`, blocco e
-  continuazione, `permission-request`/`needs-input`, caricamento di una skill da
-  `--prompt`;
-- le regole di precedenza dei permessi, `--auto` con `deny`, la home finta delle skill.
+- version detection and `opencode debug paths`;
+- a real install / `is_installed` / remove cycle in a fake home (ignored test
+  `opencode_real_install_cycle_in_a_fake_home`, runnable with `cargo test -- --ignored`);
+- OpenCode loading the **generated** plugin with the real `cli-companion.exe --mcp`, calling `get_task`
+  against the running app, and receiving the task title;
+- the plugin prototype in the TUI: `session-start`, `finished`, block and continuation,
+  `permission-request`/`needs-input`, loading a skill from `--prompt`;
+- the permission precedence rules, `--auto` with `deny`, the fake skills home.
 
-**Non fatto attraverso l'interfaccia dell'app** (la build di sviluppo non può girare
-accanto all'app installata: stessa cartella dati). Checklist manuale rimasta:
+**Not done through the app's interface** (the dev build can't run alongside the installed app: same
+data folder). Manual checklist left:
 
-- [ ] pagina Integrazioni: OpenCode “Trovato” e poi “Pronto” dopo **Installa**;
-- [ ] tab `builtin:opencode`: parte, a fine turno suono e ✓, richiesta di permesso ❗;
-- [ ] un Bot con una skill del plugin (con OpenCode come agente fissato e come agente del workspace);
-- [ ] un worker completo fino a `complete_task`, con modello e regole del workspace;
-- [ ] ripresa del tab dopo il riavvio dell'app;
-- [ ] WSL con un OpenCode nativo nella distro;
-- [ ] chat (sezione 16), con un modello gratuito `opencode/*`: il selettore Terminale | Chat compare; un tab nuovo e uno
-      ripreso dopo il riavvio mostrano la stessa sessione nel TUI e nella chat; un messaggio scritto da una parte compare
-      nell'altra; testo e ragionamento arrivano in streaming; uno strumento mostra input, output e diff; una card di
-      permesso (Consenti una volta / sempre / Nega) sblocca l'agente e si chiude anche se si risponde dal TUI; Interrompi
-      ferma il turno; chiudendo il tab il processo `opencode serve` sparisce (Gestione attività); con
-      `CLI_COMPANION_OPENCODE_SSE_LOG` si registrano gli eventi veri per sostituire le fixture.
+- [ ] Integrations page: OpenCode "Found" and then "Ready" after **Install**;
+- [ ] `builtin:opencode` tab: starts, at turn end sound and ✓, permission request ❗;
+- [ ] a Bot with a plugin skill (with OpenCode as a fixed agent and as the workspace agent);
+- [ ] a complete worker up to `complete_task`, with workspace model and rules;
+- [ ] tab resume after app restart;
+- [ ] WSL with a native OpenCode in the distro;
+- [ ] chat (section 16), with a free `opencode/*` model: the Terminal | Chat selector appears; a new tab
+      and one resumed after restart show the same session in the TUI and the chat; a message written from
+      one side appears in the other; text and reasoning stream; a tool shows input, output, and diff; a
+      permission card (Allow once / always / Deny) unblocks the agent and closes even if answered from
+      the TUI; Interrupt stops the turn; closing the tab makes the `opencode serve` process disappear
+      (Task Manager); with `CLI_COMPANION_OPENCODE_SSE_LOG` the real events are logged to replace the
+      fixtures.
 
-### Fonti
+### Sources
 
-Documentazione v2 di OpenCode (consultata il 2026-11-04):
+OpenCode v2 documentation (consulted on 2026-11-04):
 [Home](https://opencode.ai/v2/docs/) ·
 [Config](https://opencode.ai/v2/docs/config/) ·
 [Plugins](https://opencode.ai/v2/docs/plugins/) ·
-[Scrivere plugin](https://opencode.ai/v2/docs/build/plugins/) ·
+[Writing plugins](https://opencode.ai/v2/docs/build/plugins/) ·
 [Server](https://opencode.ai/v2/docs/build/server/) ·
 [MCP servers](https://opencode.ai/v2/docs/mcp-servers/) ·
 [Permissions](https://opencode.ai/v2/docs/permissions/) ·
 [Skills](https://opencode.ai/v2/docs/skills/) ·
 [Commands](https://opencode.ai/v2/docs/commands/) ·
 [CLI](https://opencode.ai/v2/docs/cli/).
-Dove la documentazione e il comportamento differivano ha vinto la prova sulla 2.0.30
-(per esempio il filtro `types` degli eventi, `session.idle`).
+Where the documentation and the behaviour differed, the test on 2.0.30 won (for example the `types`
+filter of events, `session.idle`).
 
-### Punti in cui il core è cresciuto, e quelli che restano
+### Points where the core grew, and those that remain
 
-Emersi dall'integrazione (il core non si aggira con un `if`, si estende un contratto).
-**Fatti**, con Claude Code che continua a passare:
+Emerged from the integration (the core isn't worked around with an `if`, a contract is extended).
+**Done**, with Claude Code still passing:
 
-1. **Modelli `provider/modello`**: la validazione del *nome* è demandata
-   all'integrazione (`ModelCatalog::is_valid`, usata da `automation_command`,
-   `resolve_spec_agent` e dalle impostazioni dei worker); resta una prima barriera
-   generica sulla forma, `valid_model_shape` (ammette `/` e `:`), nel parsing delle
-   specifiche (`board/spec.rs`), nel `pattern` degli strumenti MCP
-   (`MODEL_SHAPE_PATTERN`) e nel frontend.
-2. **Variabili d'ambiente per un avvio**: `AutomationLaunch { command, env }`, con
-   validatori nel contratto, preparazione per tab nel backend (`pty/staged_env.rs`,
-   `pty/env.rs`) e inoltro su WSL con `WSLENV` e `/u`.
+1. **`provider/model` models**: the *name*'s validation is delegated to the integration
+   (`ModelCatalog::is_valid`, used by `automation_command`, `resolve_spec_agent`, and the worker
+   settings); a first generic barrier on the shape remains, `valid_model_shape` (admits `/` and `:`), in
+   spec parsing (`board/spec.rs`), in the MCP tools' `pattern` (`MODEL_SHAPE_PATTERN`), and in the
+   frontend.
+2. **Environment variables for a launch**: `AutomationLaunch { command, env }`, with validators in the
+   contract, per-tab preparation in the backend (`pty/staged_env.rs`, `pty/env.rs`), and forwarding on
+   WSL with `WSLENV` and `/u`.
 
-**Restano**:
+**Remaining**:
 
-3. **Consumi senza transcript su file**: `SessionUsageReader` presuppone un file
-   (`transcript_path`); OpenCode ha le sessioni in SQLite.
-4. **Fine sessione senza un evento di uscita**: il core conosce `session-end` solo se
-   l'agente lo manda; un agente che muore in silenzio lascia il worker `running` fino
-   alla chiusura del tab.
+3. **Usage without a transcript on file**: `SessionUsageReader` presupposes a file (`transcript_path`);
+   OpenCode has sessions in SQLite.
+4. **Session end without an exit event**: the core knows `session-end` only if the agent sends it; an
+   agent that dies silently leaves the worker `running` until the tab closes.
 
-Ognuno è un cambio del core coperto da test di conformità e dalla
-`FakeIntegration`, e va fatto con le integrazioni esistenti che continuano a passare.
+Each is a core change covered by conformance tests and by the `FakeIntegration`, and must be done with
+the existing integrations still passing.
 
-## Integrazione di riferimento n. 3: Pi
+## Reference integration n. 3: Pi
 
-Pi (pi coding agent, pacchetto npm `@earendil-works/pi-coding-agent`) è la terza
-integrazione, in `agents/pi_agent/`. L'id è `pi-agent` e non `pi`: il test
-architetturale cerca il nome di ogni agente come sottostringa nel core, e `pi`
-compare in `api`, `pipe`, `spinner`… La conformità passa senza nessun `if` nel core.
-L'unico cambio è nella suite di conformità: il file dei permessi si controlla solo
-per chi dichiara `worker_permissions`.
+Pi (pi coding agent, npm package `@earendil-works/pi-coding-agent`) is the third integration, in
+`agents/pi_agent/`. The id is `pi-agent` and not `pi`: the architectural test looks for each agent's name
+as a substring in the core, and `pi` appears in `api`, `pipe`, `spinner`… Conformance passes without any
+`if` in the core. The only change is in the conformance suite: the permissions file is checked only for
+those declaring `worker_permissions`.
 
-### Versioni: solo la 1.x
+### Versions: only 1.x
 
-`pi --version` stampa `1.6.0`. `version.rs` accetta solo la major 1; con un'altra
-versione l'installazione è rifiutata con un messaggio che la nomina.
+`pi --version` prints `1.6.0`. `version.rs` accepts only major 1; with another version installation is
+refused with a message naming it.
 
-### Nucleo
+### Core
 
-- **Cartella dell'agente**: `PI_CODING_AGENT_DIR` (con `~` espansa) o `~/.pi/agent`.
-  Su WSL è letta con `bash -lc` nella distro e tradotta con `wsl_to_windows_path`
-  (`agent_dir.rs`).
-- **Estensione**: `extension.ts` è un modulo TypeScript che Pi carica da solo da
-  `<agente>/extensions/<nome>/index.ts`. `extension.rs` lo genera sostituendo i
-  segnaposto `__NOTIFY_COMMAND__`, `__AGENT_ID__`, `__MCP_SERVER__` e `__MCP_COMMAND__`.
-  Senza `CLI_COMPANION_SESSION` è inerte, quindi un `pi` lanciato fuori da
-  cli-companion non cambia.
+- **Agent folder**: `PI_CODING_AGENT_DIR` (with `~` expanded) or `~/.pi/agent`. On WSL it's read with
+  `bash -lc` in the distro and translated with `wsl_to_windows_path` (`agent_dir.rs`).
+- **Extension**: `extension.ts` is a TypeScript module Pi loads on its own from
+  `<agent>/extensions/<name>/index.ts`. `extension.rs` generates it by substituting the placeholders
+  `__NOTIFY_COMMAND__`, `__AGENT_ID__`, `__MCP_SERVER__`, and `__MCP_COMMAND__`. Without
+  `CLI_COMPANION_SESSION` it's inert, so a `pi` launched outside cli-companion doesn't change.
 
-### 1. Pacchetto
+### 1. Package
 
-Destinazione `<agente>/extensions/cli-companion-notify/`, con `index.ts` e
-`skills/<preset>/SKILL.md`. Nessun file di configurazione di Pi (`settings.json`,
-`models.json`) viene toccato.
-- La riga di intestazione di `index.ts` fa da marcatore: una cartella con lo stesso
-  nome ma senza il marcatore è di qualcun altro e l'installazione la rifiuta.
-- In `plugin_root` restano una copia del pacchetto e `destination.txt` con la
-  destinazione, che serve alla disinstallazione.
-- `version` è l'fnv32 dei file generati, così un cambio del pacchetto si vede come
-  aggiornamento.
+Destination `<agent>/extensions/cli-companion-notify/`, with `index.ts` and `skills/<preset>/SKILL.md`.
+No Pi configuration file (`settings.json`, `models.json`) is touched.
+- The header line of `index.ts` acts as a marker: a folder with the same name but without the marker
+  belongs to someone else and installation refuses it.
+- In `plugin_root` remain a copy of the package and `destination.txt` with the destination, which
+  uninstallation uses.
+- `version` is the fnv32 of the generated files, so a package change shows up as an update.
 
-L'estensione registra il server MCP con `pi.registerMcpServer` (`exposure: "direct"`)
-e le skill dei preset con l'evento `resources_discover`.
+The extension registers the MCP server with `pi.registerMcpServer` (`exposure: "direct"`) and the preset
+skills with the `resources_discover` event.
 
-### 2. Eventi degli hook
+### 2. Hook events
 
-| Evento di Pi | Evento del core |
+| Pi event | Core event |
 | --- | --- |
 | `session_start` | `session-start` |
 | `agent_before_settle`, `outcome: "completed"` | `finished` |
-| `agent_before_settle`, altro esito | `needs-input` (other) |
-| `ui_prompt_start` | `needs-input` (question, col titolo) |
+| `agent_before_settle`, other outcome | `needs-input` (other) |
+| `ui_prompt_start` | `needs-input` (question, with the title) |
 | `session_shutdown` | `session-end` |
 
-`hook_events.rs` normalizza `source`/`reason`:
-- `new` diventa `clear`;
-- `resume`, `fork` e `reload` diventano `resume`;
-- gli altri valori (`startup`, `quit`…) passano invariati.
+`hook_events.rs` normalises `source`/`reason`:
+- `new` becomes `clear`;
+- `resume`, `fork`, and `reload` become `resume`;
+- the other values (`startup`, `quit`…) pass unchanged.
 
-Il blocco del fine turno (`stop_block_output`) è `{"continue":"<motivo>"}`.
-L'estensione lo consegna con `pi.sendUserMessage(motivo, {deliverAs: "followUp"})` e
-risponde `{continue: true}` ad `agent_before_settle`.
+The end-of-turn block (`stop_block_output`) is `{"continue":"<reason>"}`. The extension delivers it with
+`pi.sendUserMessage(reason, {deliverAs: "followUp"})` and answers `{continue: true}` to
+`agent_before_settle`.
 
-Limiti del processo di notifica, uguali a OpenCode:
-- timeout di 10 s;
-- stdout letto fino a 64 KB;
-- prompt troncato a 2000 caratteri;
-- eventi senza id di sessione ignorati.
+Notification process limits, the same as OpenCode:
+- 10 s timeout;
+- stdout read up to 64 KB;
+- prompt truncated to 2000 characters;
+- events without a session id ignored.
 
-### 3. Ripresa della sessione
+### 3. Session resume
 
-Il comando è `{command} --session {id}`, con `command_names` `pi`, `pi.exe` e
-`pi.cmd`. Dal comando originale si tolgono `-c`/`--continue`, `-r`/`--resume`,
-`--session`, `--session-id`, `--fork` e `--no-session`.
+The command is `{command} --session {id}`, with `command_names` `pi`, `pi.exe`, and `pi.cmd`. From the
+original command, `-c`/`--continue`, `-r`/`--resume`, `--session`, `--session-id`, `--fork`, and
+`--no-session` are removed.
 
-### 4. Automazione dei worker
+### 4. Worker automation
 
 ```
-pi [--model <provider/modello>] [--thinking <livello>] [--tools read,grep,find,ls] "<bootstrap>"
+pi [--model <provider/model>] [--thinking <level>] [--tools read,grep,find,ls] "<bootstrap>"
 ```
 
-`--tools` compare solo in Plan. È una allowlist degli strumenti integrati: lascia
-quelli MCP, quindi il worker può ancora parlare con cli-companion. Non servono
-variabili d'ambiente (`env` vuoto).
+`--tools` appears only in Plan. It's an allowlist of the built-in tools: it leaves the MCP ones, so the
+worker can still talk to cli-companion. No environment variables are needed (`env` empty).
 
-### 5. Permessi dei worker
+### 5. Worker permissions
 
-Non dichiarati: Pi non ha un sistema di permessi né un flag per disattivare le
-conferme. In Plan l'unico limite è `--tools`; nelle altre modalità i worker lavorano
-senza limiti. Lo si dice all'utente nel README.
+Not declared: Pi has no permission system nor a flag to disable prompts. In Plan the only limit is
+`--tools`; in the other modes the workers work without limits. The README says so to the user.
 
-### 6-7. Preset e skill utente
+### 6-7. Presets and user skills
 
-Le skill dei preset arrivano dal pacchetto e un preset si invoca con il prompt
-`/skill:<nome>`. Le skill dell'utente stanno in `<agente>/skills`.
+The preset skills arrive from the package and a preset is invoked with the prompt `/skill:<name>`. The
+user's skills live in `<agent>/skills`.
 
-### 8. Limiti di utilizzo, 9. Consumi, 10. Profilo di input
+### 8. Usage limits, 9. Usage, 10. Input profile
 
-- **Limiti di utilizzo**: non dichiarati. Pi parla con provider diversi e nessuno
-  espone un piano comune.
-- **Consumi**: dal transcript JSONL v3 (`.../sessions/<cartella>/<file>.jsonl`). Si
-  sommano gli `usage` dei messaggi `assistant`, contati una volta per id di voce;
-  contesto e modello vengono dall'ultimo messaggio `assistant`. La lettura è
-  incrementale, con una cache degli offset limitata a 512 file.
-- **Profilo di input**: non dichiarato.
+- **Usage limits**: not declared. Pi talks with different providers and none exposes a common plan.
+- **Usage**: from the JSONL v3 transcript (`.../sessions/<folder>/<file>.jsonl`). The `usage` of the
+  `assistant` messages are summed, counted once per entry id; context and model come from the last
+  `assistant` message. Reading is incremental, with an offset cache limited to 512 files.
+- **Input profile**: not declared.
 
-### 11. Modelli
+### 11. Models
 
-Nessun catalogo e nessun suggerito: Pi usa i provider configurati dall'utente. Il
-nome è `provider/modello` e `is_valid` chiede:
+No catalogue and no recommendation: Pi uses the user's configured providers. The name is
+`provider/model` and `is_valid` requires:
 - `valid_model_shape`;
-- nessun `:` (in Pi il suffisso `:livello` è il thinking, che qui è l'effort);
-- al più 64 caratteri.
+- no `:` (in Pi the `:level` suffix is thinking, which here is the effort);
+- at most 64 characters.
 
-### 12-13. Effort e avvio interattivo dei Bot
+### 12-13. Effort and Bot interactive launch
 
-L'effort Low…Max diventa `--thinking low…max`. L'avvio di un Bot è:
+Effort Low…Max becomes `--thinking low…max`. A Bot's launch is:
 
 ```
-pi [--model m] [--thinking x] [--append-system-prompt "<file istruzioni>"] ["/skill:<nome>"]
+pi [--model m] [--thinking x] [--append-system-prompt "<instructions file>"] ["/skill:<name>"]
 ```
 
-Il comando di ripristino è lo stesso senza la skill.
+The restore command is the same without the skill.
 
-### 14. Proxy Headroom: `ProxyRouting`
+### 14. Headroom proxy: `ProxyRouting`
 
-Pi non legge `ANTHROPIC_BASE_URL` né `OPENAI_BASE_URL`: l'endpoint è il `baseUrl` del provider
-(da `models.json` o da un'estensione), e l'app non modifica mai i file dell'utente. Il contratto
-(`proxy_routing.rs`) restituisce quindi due variabili lette dall'estensione `cli-companion-notify`:
-`COMPANION_PROXY_URL` (base URL del proxy) e `COMPANION_PROXY_OPENAI_UPSTREAM` (upstream OpenAI
-effettivo). I nomi non hanno il prefisso `CLI_COMPANION_`, riservato al core.
+Pi doesn't read `ANTHROPIC_BASE_URL` nor `OPENAI_BASE_URL`: the endpoint is the provider's `baseUrl`
+(from `models.json` or from an extension), and the app never modifies the user's files. The contract
+(`proxy_routing.rs`) therefore returns two variables read by the `cli-companion-notify` extension:
+`COMPANION_PROXY_URL` (the proxy's base URL) and `COMPANION_PROXY_OPENAI_UPSTREAM` (the effective OpenAI
+upstream). The names don't have the `CLI_COMPANION_` prefix, reserved to the core.
 
-A `session_start` l'estensione (sempre inerte senza `CLI_COMPANION_SESSION`) scorre
-`ctx.modelRegistry.getAll()`, che comprende anche i provider di `models.json`, e ridireziona con
-`pi.registerProvider(nome, { baseUrl })` (solo `baseUrl`: modelli, autenticazione e API restano) i provider:
+At `session_start` the extension (always inert without `CLI_COMPANION_SESSION`) iterates over
+`ctx.modelRegistry.getAll()`, which also includes the providers of `models.json`, and redirects with
+`pi.registerProvider(name, { baseUrl })` (only `baseUrl`: models, authentication, and API stay) the
+providers:
 
-- con API `anthropic-messages` e `baseUrl` `https://api.anthropic.com` → l'URL del proxy;
-- con API `openai-completions` o `openai-responses` e `baseUrl` uguale all'upstream (confronto senza
-  maiuscole, senza `/` e `/v1` finali) → l'URL del proxy più `/v1`.
+- with API `anthropic-messages` and `baseUrl` `https://api.anthropic.com` → the proxy's URL;
+- with API `openai-completions` or `openai-responses` and `baseUrl` equal to the upstream (compared
+  case-insensitively, without trailing `/` and `/v1`) → the proxy's URL plus `/v1`.
 
-Ogni errore è ignorato: la sessione non si rompe mai per il proxy. Verificato con un proxy Headroom con
-`--openai-api-url https://api.deepseek.com` e un provider `deepseek` (`openai-completions`) di
-`models.json`: `POST /v1/chat/completions` in entrata sul proxy, inoltrata a
+Every error is ignored: the session never breaks because of the proxy. Verified with a Headroom proxy
+with `--openai-api-url https://api.deepseek.com` and a `deepseek` provider (`openai-completions`) in
+`models.json`: `POST /v1/chat/completions` arriving at the proxy, forwarded to
 `https://api.deepseek.com/v1/chat/completions`.
 
 ### 15. Chat: `ChatBridge`
 
-La chat di Pi è lo **specchio dall'estensione** (analisi: `docs/analisi/chat-unificata.md`, sezioni 2 e 4.3):
-l'estensione gira dentro il processo del TUI, riceve gli stessi eventi del modo RPC e li manda alla chat; Pi non
-permette a un secondo client di collegarsi a un TUI già avviato, e il modo RPC è un processo senza TUI. Il lancio
-non cambia e le notifiche (sezione 2) restano quelle di prima. Codice: `agents/pi_agent/chat/`; estensione:
-`extension.ts` (`chatMirror`).
+Pi's chat is the **mirror from the extension** (analysis: `docs/analisi/chat-unificata.md`, sections 2
+and 4.3): the extension runs inside the TUI's process, receives the same events as the RPC mode, and
+sends them to the chat; Pi doesn't let a second client connect to an already-started TUI, and the RPC
+mode is a process without a TUI. The launch doesn't change and the notifications (section 2) stay as
+before. Code: `agents/pi_agent/chat/`; extension: `extension.ts` (`chatMirror`).
 
 ```text
-estensione (nel TUI) --stdin/stdout JSONL--> cli-companion --chat-bridge pi-agent
-ponte --frame `hello` {porta, chiave} via IPC (come --notify chat, col segreto del tab, ogni secondo se nessuno è collegato)--> app
-app (PiChat) --TCP 127.0.0.1:<porta del ponte>, prima riga {"key":..}--> ponte
+extension (in the TUI) --stdin/stdout JSONL--> cli-companion --chat-bridge pi-agent
+bridge --frame `hello` {port, key} via IPC (like --notify chat, with the tab's secret, every second if nobody is connected)--> app
+app (PiChat) --TCP 127.0.0.1:<bridge port>, first line {"key":..}--> bridge
 ```
 
-1. **Estensione.** `chatMirror` parte a `session_start` solo se `ctx.mode === "tui"` (e solo con
-   `CLI_COMPANION_SESSION`, come tutto il resto: fuori da un tab è inerte). Lancia **una volta** il figlio
-   `<exe> --chat-bridge pi-agent` con stdin/stdout in pipe (`stdio: ["pipe","pipe","ignore"]`; nessun socket da
-   Node) e lo ferma a `session_shutdown`. Il figlio non tiene in vita Pi; se esce da solo si rilancia al più 3
-   volte (dopo 1, 5 e 30 s). Pi ricarica l'estensione a ogni sostituzione di sessione (`/new`, `/resume`, `/fork`,
-   `/reload`): il vecchio ponte muore con `session_shutdown`, il nuovo si annuncia e la chat si ricollega.
-2. **Ponte** (`relay.rs`, `protocol.rs`). Apre una porta effimera su `127.0.0.1` con una chiave casuale di 256
-   bit e la annuncia all'app (`hello`) finché nessuno è collegato; accetta una connessione alla volta (la nuova
-   sostituisce la vecchia, al più 4 insieme) e solo da chi presenta la chiave, che viaggia soltanto sul canale
-   autenticato col segreto del tab. Collegata l'app dice all'estensione `attach` (manda la storia e poi gli
-   eventi); alla chiusura dice `detach` e riprende gli annunci. Gli eventi passano **così come sono** sul socket
-   (l'IPC è per frame piccoli); i comandi dell'app (`send`, `abort`) il ponte li ricostruisce da capo prima di
-   scriverli sullo stdout: all'estensione arriva solo ciò che il ponte ha costruito. Esce quando lo stdin si chiude.
-   Limiti: 1 MiB per un evento, 64 KiB per un comando, 32 KiB per un messaggio; una riga troppo lunga si scarta.
-   Le righe si separano **solo su LF** (U+2028 e U+2029 stanno dentro le stringhe JSON): niente `readline`.
-3. **Frame** (estensione → app, `t`): `hist_begin`/`hist`/`hist_end` (la storia da `sessionManager.getBranch()`,
-   ultime 400 voci, a ogni `attach`, con `busy`), `msg_start`/`msg_end` (messaggi ridotti per ruolo: `user`,
-   `assistant` con blocchi `text`/`thinking`/`tool`, `toolResult`, `bashExecution`, `custom`, `summary`), `delta`
-   (testo o ragionamento, raggruppati per 40 ms), `tool_start`/`tool_update`/`tool_end` (risultati parziali al più
-   ogni 250 ms; le chiamate fatte da un altro strumento, con `parentToolCallId`, si ignorano), `settled` (da
-   `agent_settled`), `compaction` (da `session_compact` e `session_compact_failed`), `prompt`/`prompt_end` (da
-   `ui_prompt_*`) ed `error`. Ogni testo ha un tetto (32 KiB, output 32 KiB, argomenti 64 KiB, diff 96 KiB) e una
-   riga oltre 1 MB (in byte) non si manda.
-4. **Mappatura** (`mapping.rs`, pura). Gli id vengono da Pi, così storia e dal vivo parlano degli stessi elementi:
-   `user:<ts>`, `text:<ts>:<indice>`, `think:<ts>:<indice>`, `tool:<id chiamata>`, `bash:<ts>` (il comando `!`
-   dell'utente); avvisi, domande e fine turno hanno un contatore. Il diff viene dagli argomenti di `edit`
-   (`oldText`/`newText`) e `write` (`content`), poi, a strumento finito, dal diff unificato che `edit` mette in
-   `details.patch`. `agent_settled` chiude gli strumenti rimasti aperti (`Interrotto` / `Non eseguito`) e produce il
-   `TurnEnd` (Interrotto se `aborted`, Fallito se l'ultima risposta era un errore); l'`usage` dei messaggi del turno
-   si somma lì. L'origine di un messaggio utente è `chat` o `automation` se l'ha inviato l'estensione (ne ricorda
-   gli ultimi 16), altrimenti `terminal`.
-5. **Comandi.** Invio: `pi.sendUserMessage(testo, { expandPromptTemplates: true })`, con `deliverAs: "steer"` se Pi
-   sta lavorando (`ctx.isIdle()` falso). Interruzione: `ctx.abort()`. Gli allegati arrivano come percorsi in fondo
-   al testo (comportamento di base del contratto: Pi legge i file e le immagini con `read`).
-6. **Sessione** (`session.rs`). Aspetta l'`hello` (da `on_frame`), si collega fuori dal thread dell'hub e traduce
-   gli eventi; la storia rimandata sostituisce la lista (`Snapshot`). Se il ponte sparisce la chat lo dice e si
-   ricollega al prossimo `hello`; se dopo 5 s non si è mai collegato avvisa che serve l'estensione attiva (Pi già
-   aperto prima dell'aggiornamento dell'app: va riavviato).
-7. **Cosa si perde.** I dialoghi delle estensioni (`ctx.ui.*`) restano nel terminale (la chat mostra una domanda
-   "rispondi nel terminale"); i nuovi tentativi automatici del modello (`auto_retry_*`) non sono eventi delle
-   estensioni, quindi si vede l'errore del modello come avviso e poi la risposta; niente permessi (Pi non li ha) né
-   todo; modello, ragionamento e modalità non si cambiano dalla chat (`live_controls` di base). La sessione di un
-   `pi` lanciato a mano fuori da un tab, o in modo RPC/JSON/print, non ha chat.
+1. **Extension.** `chatMirror` starts at `session_start` only if `ctx.mode === "tui"` (and only with
+   `CLI_COMPANION_SESSION`, like everything else: outside a tab it's inert). It launches **once** the
+   child `<exe> --chat-bridge pi-agent` with stdin/stdout piped (`stdio: ["pipe","pipe","ignore"]`; no
+   socket from Node) and stops it at `session_shutdown`. The child doesn't keep Pi alive; if it exits on
+   its own it's relaunched at most 3 times (after 1, 5, and 30 s). Pi reloads the extension at every
+   session replacement (`/new`, `/resume`, `/fork`, `/reload`): the old bridge dies with
+   `session_shutdown`, the new one announces itself, and the chat reconnects.
+2. **Bridge** (`relay.rs`, `protocol.rs`). It opens an ephemeral port on `127.0.0.1` with a random
+   256-bit key and announces it to the app (`hello`) until someone is connected; it accepts one
+   connection at a time (the new one replaces the old, at most 4 together) and only from whoever
+   presents the key, which travels only on the channel authenticated with the tab's secret. Once
+   connected, the app tells the extension `attach` (sends the history and then the events); on close it
+   says `detach` and resumes the announcements. The events pass **as they are** on the socket (IPC is
+   for small frames); the app's commands (`send`, `abort`) the bridge rebuilds from scratch before
+   writing them to stdout: only what the bridge built reaches the extension. It exits when stdin closes.
+   Limits: 1 MiB per event, 64 KiB per command, 32 KiB per message; a line that's too long is discarded.
+   Lines are separated **only on LF** (U+2028 and U+2029 sit inside JSON strings): no `readline`.
+3. **Frames** (extension → app, `t`): `hist_begin`/`hist`/`hist_end` (the history from
+   `sessionManager.getBranch()`, last 400 entries, at every `attach`, with `busy`), `msg_start`/`msg_end`
+   (messages reduced per role: `user`, `assistant` with `text`/`thinking`/`tool` blocks, `toolResult`,
+   `bashExecution`, `custom`, `summary`), `delta` (text or reasoning, grouped per 40 ms),
+   `tool_start`/`tool_update`/`tool_end` (partial results at most every 250 ms; calls made by another
+   tool, with `parentToolCallId`, are ignored), `settled` (from `agent_settled`), `compaction` (from
+   `session_compact` and `session_compact_failed`), `prompt`/`prompt_end` (from `ui_prompt_*`), and
+   `error`. Every text has a cap (32 KiB, output 32 KiB, arguments 64 KiB, diff 96 KiB) and a line over
+   1 MB (in bytes) isn't sent.
+4. **Mapping** (`mapping.rs`, pure). The ids come from Pi, so history and live talk about the same
+   elements: `user:<ts>`, `text:<ts>:<index>`, `think:<ts>:<index>`, `tool:<call id>`, `bash:<ts>` (the
+   user's `!` command); notices, questions, and end of turn have a counter. The diff comes from `edit`'s
+   arguments (`oldText`/`newText`) and `write`'s (`content`), then, once the tool is finished, from the
+   unified diff `edit` puts in `details.patch`. `agent_settled` closes the tools left open (`Interrupted`
+   / `Not executed`) and produces the `TurnEnd` (Interrupted if `aborted`, Failed if the last response
+   was an error); the turn messages' `usage` is summed there. A user message's origin is `chat` or
+   `automation` if the extension sent it (it remembers the last 16), otherwise `terminal`.
+5. **Commands.** Send: `pi.sendUserMessage(text, { expandPromptTemplates: true })`, with
+   `deliverAs: "steer"` if Pi is working (`ctx.isIdle()` false). Interrupt: `ctx.abort()`. Attachments
+   arrive as paths at the end of the text (the contract's base behaviour: Pi reads files and images with
+   `read`).
+6. **Session** (`session.rs`). It waits for the `hello` (from `on_frame`), connects outside the hub's
+   thread, and translates the events; the resent history replaces the list (`Snapshot`). If the bridge
+   disappears the chat says so and reconnects at the next `hello`; if after 5 s it has never connected it
+   warns that the active extension is needed (Pi already open before the app update: it must be
+   restarted).
+7. **What's lost.** Extensions' dialogs (`ctx.ui.*`) stay in the terminal (the chat shows a question
+   "answer in the terminal"); the model's new automatic retries (`auto_retry_*`) aren't extension events,
+   so the model's error is seen as a notice and then the response; no permissions (Pi has none) nor
+   todo; model, reasoning, and mode aren't changed from the chat (`live_controls` base). The session of a
+   `pi` launched by hand outside a tab, or in RPC/JSON/print mode, has no chat.
 
-### Riepilogo: cosa dichiara Pi
+### Summary: what Pi declares
 
-| Contratto | Pi |
+| Contract | Pi |
 | --- | --- |
-| Pacchetto | estensione in `<agente>/extensions/cli-companion-notify/` |
-| Eventi | sì, dall'estensione |
-| Ripresa | `--session {id}` |
-| Automazione | sì; Plan con `--tools` |
-| Permessi dei worker | no |
-| Preset | sì, `/skill:<nome>` |
-| Skill utente | `<agente>/skills` |
-| Limiti di utilizzo | no |
-| Consumi | sì, dal JSONL |
-| Profilo di input | no |
-| Modelli | `provider/modello`, nessun suggerito |
+| Package | extension in `<agent>/extensions/cli-companion-notify/` |
+| Events | yes, from the extension |
+| Resume | `--session {id}` |
+| Automation | yes; Plan with `--tools` |
+| Worker permissions | no |
+| Presets | yes, `/skill:<name>` |
+| User skills | `<agent>/skills` |
+| Usage limits | no |
+| Usage | yes, from the JSONL |
+| Input profile | no |
+| Models | `provider/model`, no recommendation |
 | Effort | `--thinking` |
-| Avvio interattivo | sì, con `--append-system-prompt` |
-| Proxy Headroom | sì, tramite l'estensione (`COMPANION_PROXY_URL`, `COMPANION_PROXY_OPENAI_UPSTREAM`) |
-| Chat | sì, specchio dall'estensione tramite il processo ponte `--chat-bridge` |
+| Interactive launch | yes, with `--append-system-prompt` |
+| Headroom proxy | yes, through the extension (`COMPANION_PROXY_URL`, `COMPANION_PROXY_OPENAI_UPSTREAM`) |
+| Chat | yes, mirror from the extension through the `--chat-bridge` bridge process |
 
-### Cosa è stato verificato e cosa no
+### What was verified and what wasn't
 
-Verificato con Pi 1.6.0 su Windows: un prototipo dell'estensione caricata da
-`extensions/`, gli eventi ricevuti, `registerMcpServer`, i flag `--tools`,
-`--thinking`, `--model`, `--append-system-prompt` e `--session`, e il formato JSONL
-delle sessioni.
+Verified with Pi 1.6.0 on Windows: an extension prototype loaded from `extensions/`, the received events,
+`registerMcpServer`, the flags `--tools`, `--thinking`, `--model`, `--append-system-prompt`, and
+`--session`, and the JSONL format of the sessions.
 
-Da verificare: il pacchetto installato dall'app, da capo a fondo (installazione,
-notifiche, worker, consumi) e l'ambiente WSL.
+To verify: the package installed by the app, end to end (installation, notifications, worker, usage) and
+the WSL environment.
 
-La chat (sezione 15) è scritta sulla documentazione di Pi 1.6 (`docs/extensions.md`, `docs/json.md`,
-`docs/session-format.md`): le fixture dei test di mappatura sono costruite a mano su quei formati e nessun modello
-è stato chiamato. Da provare nell'app, con un modello a basso costo: streaming di testo e ragionamento, uno
-strumento `edit` e uno `write` (diff), invio dalla chat mentre Pi lavora (steer), interruzione, `/new` e `/resume`
-con la chat aperta, Pi in WSL.
+The chat (section 15) is written from the Pi 1.6 documentation (`docs/extensions.md`, `docs/json.md`,
+`docs/session-format.md`): the mapping tests' fixtures are built by hand on those formats and no model
+was called. To try in the app, with a low-cost model: text and reasoning streaming, an `edit` tool and a
+`write` one (diff), sending from the chat while Pi works (steer), interrupt, `/new` and `/resume` with the
+chat open, Pi in WSL.
 
-## Integrazione di riferimento n. 4: Codex
+## Reference integration n. 4: Codex
 
-Codex CLI ha il suo pacchetto (profilo `cli-companion` con MCP e hook, skill), il suo avvio per i worker
-(`codex --no-daemon --profile cli-companion ...`), i limiti dell'account (`app-server --stdio`) e i modelli (cache
-di Codex, o `model/list` del server di un tab). Questa sezione descrive il contratto che li usa tutti insieme nel
-modo più ricco: la **chat** (task T-Codex, analisi: `docs/analisi/codex-chat.md`). Codice: `agents/codex/chat/`.
+Codex CLI has its package (`cli-companion` profile with MCP and hooks, skills), its worker launch
+(`codex --no-daemon --profile cli-companion ...`), the account limits (`app-server --stdio`), and the
+models (Codex's cache, or `model/list` of a tab's server). This section describes the contract that uses
+them all together in the richest way: the **chat** (task T-Codex, analysis: `docs/analisi/codex-chat.md`).
+Code: `agents/codex/chat/`.
 
-### Versioni: dalla 0.178 in poi
+### Versions: from 0.178 onward
 
-`codex app-server` si dichiara `[experimental]` e il suo protocollo può cambiare fra una versione e l'altra. La chat
-si apre con ogni `0.x` da `0.178` in poi (`version.rs`: `MAJOR` e `MIN_MINOR`); con una versione precedente, un'altra
-major o una versione illeggibile il tab funziona come sempre, solo con il terminale, e `open` riporta «La chat richiede
-Codex 0.178 o successivo (versione trovata: ...)». Il formato dei messaggi si legge con tolleranza: se una versione più
-nuova cambia il protocollo davvero, a decidere sono `initialize` e l'apertura/ripresa del thread, che se falliscono
-lasciano il tab con il solo terminale e il motivo. Provare una nuova minor = registrare i flussi (vedi sotto),
-rigenerare gli schemi (`codex app-server generate-json-schema --out <cartella>`), aggiornare le fixture; se il
-protocollo si rompe, si adatta l'adattatore (`wire`, `items`, `mapping`).
+`codex app-server` declares itself `[experimental]` and its protocol can change between versions. The
+chat opens with any `0.x` from `0.178` onward (`version.rs`: `MAJOR` and `MIN_MINOR`); with an earlier
+version, another major, or an unreadable version the tab works as always, only with the terminal, and
+`open` reports "The chat requires Codex 0.178 or later (found version: ...)". The message format is read
+tolerantly: if a newer version really changes the protocol, `initialize` and the thread's open/resume
+decide, which if they fail leave the tab with only the terminal and the reason. Trying a new minor =
+recording the streams (see below), regenerating the schemas (`codex app-server generate-json-schema --out
+<folder>`), updating the fixtures; if the protocol breaks, the adapter is adapted (`wire`, `items`,
+`mapping`).
 
 ### 16. Chat: `ChatBridge`
 
-Architettura del **server condiviso**, come OpenCode: l'app avvia per ogni tab un `codex app-server` privato, il TUI nel
-terminale (`codex --remote ws://127.0.0.1:<porta>`) e la chat sono **due client dello stesso server**, quindi della
-stessa sessione. Un messaggio scritto da una parte compare nell'altra, un permesso si risponde da entrambe,
-l'interruzione dalla chat ferma il turno nel TUI.
+The **shared server** architecture, like OpenCode: the app starts a private `codex app-server` per tab,
+the TUI in the terminal (`codex --remote ws://127.0.0.1:<port>`) and the chat are **two clients of the
+same server**, hence of the same session. A message written from one side appears in the other, a
+permission is answered from both, and the interrupt from the chat stops the turn in the TUI.
 
-**Ciclo di vita.**
+**Lifecycle.**
 
-1. *Apertura del terminale* (`prepare_launch`, `launch.rs`/`server.rs`). Porta libera su `127.0.0.1` e token casuale
-   (256 bit). Il processo parte **in un thread a parte** (la sonda degli hook costa un secondo la prima volta e
-   `prepare_launch` non può aspettare): `codex app-server --listen ws://127.0.0.1:<porta> --ws-auth capability-token
-   --ws-token-sha256 <digest> -c ...`, nella cartella del workspace e con l'ambiente del terminale
-   (`CLI_COMPANION_SESSION`, `_TOKEN`, `_PORT`). Il token resta **nella memoria dell'app** e nella variabile
-   `CODEX_CLI_COMPANION_TOKEN` della shell del tab: sulla riga di comando del server c'è solo il **digest
-   SHA-256** (`--ws-token-sha256`, provato), da cui il token non si ricava; nessun file del token su disco. In WSL non si
-   avvia nulla: il terminale parte con `--no-daemon` e la chat riporta «non ancora disponibile in WSL».
-2. *Riga di avvio* (`launch_command`, `command.rs`). Si attende il server (`GET /readyz`, fino a 40 s) e
-   `codex --no-daemon --profile cli-companion [--model ...] [-c ...] ["prompt"]` diventa `codex --remote
-   ws://127.0.0.1:<porta> --remote-auth-token-env <VAR> --profile cli-companion [...]`. Una **ripresa** (`... resume
-   <id>`) tiene `--profile` davanti e mette le opzioni del server **dopo l'id** (`codex resume <id> --remote ...`, la
-   forma provata). Una riga che già indica `--remote` o che non lancia `codex` non si tocca; se qualcosa fallisce la
-   riga resta quella originale e il tab si apre senza chat.
-3. *Chat* (`open`, `session.rs`). Un thread si collega al server (`rpc.rs`, `ws.rs`), poi cerca la conversazione (vedi
-   sotto) e vi si sottoscrive. Se la connessione cade si riconnette (0,5 s, raddoppiando fino a 5 s), rilegge la storia e
-   rimanda uno `Snapshot`; se il processo del server è finito manda `Closed` con il motivo. Chiudere la chat non ferma il
-   server: è del terminale.
-4. *Fine del terminale* (`release_launch`). Il server si ferma con il suo albero (`taskkill /T /F`; il gruppo di
-   processi su Linux); all'uscita dell'app si fermano tutti.
+1. *Terminal open* (`prepare_launch`, `launch.rs`/`server.rs`). A free port on `127.0.0.1` and a random
+   token (256 bits). The process starts **on a separate thread** (the hook probe costs a second the first
+   time and `prepare_launch` can't wait): `codex app-server --listen ws://127.0.0.1:<port> --ws-auth
+   capability-token --ws-token-sha256 <digest> -c ...`, in the workspace folder and with the terminal's
+   environment (`CLI_COMPANION_SESSION`, `_TOKEN`, `_PORT`). The token stays **in the app's memory** and
+   in the tab shell's `CODEX_CLI_COMPANION_TOKEN` variable: on the server's command line there's only the
+   **SHA-256 digest** (`--ws-token-sha256`, tested), from which the token can't be recovered; no token
+   file on disk. In WSL nothing starts: the terminal starts with `--no-daemon` and the chat reports "not
+   yet available in WSL".
+2. *Launch line* (`launch_command`, `command.rs`). The server is awaited (`GET /readyz`, up to 40 s) and
+   `codex --no-daemon --profile cli-companion [--model ...] [-c ...] ["prompt"]` becomes `codex --remote
+   ws://127.0.0.1:<port> --remote-auth-token-env <VAR> --profile cli-companion [...]`. A **resume**
+   (`... resume <id>`) keeps `--profile` in front and puts the server options **after the id** (`codex
+   resume <id> --remote ...`, the tested form). A line that already indicates `--remote` or that doesn't
+   launch `codex` isn't touched; if something fails the line stays the original one and the tab opens
+   without chat.
+3. *Chat* (`open`, `session.rs`). A thread connects to the server (`rpc.rs`, `ws.rs`), then finds the
+   conversation (see below) and subscribes to it. If the connection drops it reconnects (0.5 s, doubling
+   up to 5 s), rereads the history, and re-sends a `Snapshot`; if the server process ended it sends
+   `Closed` with the reason. Closing the chat doesn't stop the server: that's the terminal's.
+4. *Terminal end* (`release_launch`). The server stops with its tree (`taskkill /T /F`; the process group
+   on Linux); on app exit they all stop.
 
-**Il profilo non arriva al server: `-c` e il trust degli hook.** `app-server` non accetta `--profile`, e il TUI in
-modalità `--remote` non porta al server né il server MCP né gli hook del profilo (provato). Gli si danno con `-c`
-(`overrides.rs`), identici a quelli del profilo (un test li confronta con `package::profile`): `mcp_servers.cli-companion`
-e un `hooks.<Evento>` per `SessionStart`, `Stop`, `PermissionRequest`, `SessionEnd`. Gli hook dati con `-c` restano
-`untrusted` e non partono: servono `hooks.state` con l'impronta (`currentHash`) che solo Codex calcola. Una **sonda**
-(`trust.rs`: `codex app-server --stdio` con gli stessi hook, `hooks/list`) la legge; l'impronta dipende solo dal
-contenuto dell'hook, non dall'origine (provato: uguale a quella dello stesso hook nel `config.toml`), quindi la sonda si
-fa una volta per percorso dell'app e versione di Codex e si ricorda. Su Windows Codex si lancia da `cmd /c` (gli shim
-npm): ogni valore `-c` usa stringhe letterali TOML e contiene almeno uno spazio (così Rust lo mette sempre fra
-virgolette), e il percorso dell'app non può avere i caratteri che `cmd` interpreta (`exe_is_safe`; altrimenti il server
-non parte e il tab resta senza chat). `-c` è «Deprecated» nell'help: è il rischio dichiarato, mitigato dal ripiego al
-solo terminale.
+**The profile doesn't reach the server: `-c` and the hooks' trust.** `app-server` doesn't accept
+`--profile`, and the TUI in `--remote` mode carries neither the MCP server nor the profile's hooks to the
+server (tested). They're given to it with `-c` (`overrides.rs`), identical to the profile's (a test
+compares them with `package::profile`): `mcp_servers.cli-companion` and one `hooks.<Event>` for
+`SessionStart`, `Stop`, `PermissionRequest`, `SessionEnd`. The hooks given with `-c` stay `untrusted` and
+don't start: `hooks.state` is needed with the fingerprint (`currentHash`) that only Codex computes. A
+**probe** (`trust.rs`: `codex app-server --stdio` with the same hooks, `hooks/list`) reads it; the
+fingerprint depends only on the hook's content, not its origin (tested: equal to that of the same hook in
+`config.toml`), so the probe is done once per app path and Codex version and is remembered. On Windows
+Codex is launched from `cmd /c` (the npm shims): every `-c` value uses literal TOML strings and contains
+at least one space (so Rust always puts it between quotes), and the app's path can't have the characters
+`cmd` interprets (`exe_is_safe`; otherwise the server doesn't start and the tab stays without chat). `-c`
+is "Deprecated" in the help: it's the declared risk, mitigated by the fallback to the terminal alone.
 
-**Client WebSocket scritto a mano** (`ws.rs`, `sha1.rs`). Nel grafo delle dipendenze non c'è nessun client WebSocket;
-`tungstenite` avrebbe portato `sha1`, `rand`, `bytes` e altro in `Cargo.lock` senza poterlo verificare, per usare poche
-funzioni: handshake con `Authorization: Bearer` e verifica di `Sec-WebSocket-Accept` (SHA-1 scritto a mano, con i
-vettori di prova), frame di testo, ping/pong, chiusura, frammenti, lunghezze a 64 bit, limite di dimensione (32 MiB), nessuna
-estensione. Il token non compare mai in `Debug`, nei log o negli errori.
+**Hand-written WebSocket client** (`ws.rs`, `sha1.rs`). In the dependency graph there's no WebSocket
+client; `tungstenite` would have brought `sha1`, `rand`, `bytes`, and more into `Cargo.lock` without
+being able to verify it, to use a few functions: handshake with `Authorization: Bearer` and
+`Sec-WebSocket-Accept` verification (hand-written SHA-1, with the test vectors), text frames, ping/pong,
+close, fragments, 64-bit lengths, size limit (32 MiB), no extension. The token never appears in `Debug`,
+logs, or errors.
 
-**Sessione** (`session.rs`, `history.rs`). Il thread lo crea il TUI. La chat lo scopre da `thread/started` (arriva
-anche alle connessioni non sottoscritte) o, se si apre dopo il TUI, da `thread/loaded/list` + `thread/read` (si sceglie
-quello della ripresa, altrimenti il più recente; i sotto-agenti e i thread effimeri si escludono), poi si sottoscrive con
-`thread/resume`. Finché nessun messaggio è stato scritto il server non ha un rollout e risponde `no rollout found`:
-si riprova ogni secondo. La storia viene da `thread/turns/list` (gli ultimi 50 turni, in ordine inverso; ripiego su
-`thread/read` con i turni, che il server dichiara deprecato) e dà uno `Snapshot`; le richieste di approvazione in
-attesa vengono ricapitolate dal server dopo il resume. `/new`, `/fork` e `/resume` nel TUI aprono un altro thread: la
-chat riparte da uno `Snapshot` vuoto e lo segue. `initialize` chiede `experimentalApi` (serve a
-`thread/settings/update`) e disattiva le notifiche che la chat non usa.
+**Session** (`session.rs`, `history.rs`). The thread is created by the TUI. The chat discovers it from
+`thread/started` (it also arrives to non-subscribed connections) or, if it opens after the TUI, from
+`thread/loaded/list` + `thread/read` (the resume one is chosen, otherwise the most recent; sub-agents and
+ephemeral threads are excluded), then subscribes with `thread/resume`. As long as no message has been
+written the server has no rollout and answers `no rollout found`: it retries every second. The history
+comes from `thread/turns/list` (the last 50 turns, in reverse order; fallback to `thread/read` with the
+turns, which the server declares deprecated) and gives a `Snapshot`; pending approval requests are
+recapitulated by the server after the resume. `/new`, `/fork`, and `/resume` in the TUI open another
+thread: the chat restarts from an empty `Snapshot` and follows it. `initialize` requests `experimentalApi`
+(needed by `thread/settings/update`) and disables the notifications the chat doesn't use.
 
-**Comandi.** Messaggio: `turn/start` con `clientUserMessageId` (`cli-companion:...`: il server lo restituisce in
-`userMessage.clientId`, [provato], così si distingue `Chat` da `Terminal`); con un turno in corso `turn/steer`, e se il
-turno è finito nel frattempo `turn/start`. Compare subito con un id provvisorio che l'elemento del server sostituisce.
-Interrompi: `turn/interrupt` (nessun turno = niente da fare). Permesso: la risposta alla richiesta del server con lo
-stesso `id` (`accept` / `acceptForSession` / `decline`); le opzioni della card vengono da `availableDecisions` (le regole
-persistenti, `acceptWithExecpolicyAmendment` e `applyNetworkPolicyAmendment`, **non** si mostrano) e la card si chiude su
-`serverRequest/resolved` anche se la risposta è partita dal TUI. Permessi aggiuntivi, domande all'utente
-(`requestUserInput`, elicitation) e le richieste legacy sono `Question`: si rispondono nel terminale.
+**Commands.** Message: `turn/start` with `clientUserMessageId` (`cli-companion:...`: the server returns it
+in `userMessage.clientId`, [tested], so `Chat` is distinguished from `Terminal`); with a turn in progress
+`turn/steer`, and if the turn finished meanwhile `turn/start`. It appears immediately with a provisional id
+that the server element replaces. Interrupt: `turn/interrupt` (no turn = nothing to do). Permission: the
+reply to the server request with the same `id` (`accept` / `acceptForSession` / `decline`); the card's
+options come from `availableDecisions` (the persistent rules, `acceptWithExecpolicyAmendment` and
+`applyNetworkPolicyAmendment`, are **not** shown) and the card closes on `serverRequest/resolved` even if
+the reply came from the TUI. Extra permissions, questions to the user (`requestUserInput`, elicitation),
+and legacy requests are `Question`: they're answered in the terminal.
 
-**Controlli a sessione aperta** (`live_controls`: modello, ragionamento e modalità sono tutti live).
-`thread/settings/update` applica la scelta subito al thread, quindi anche al prossimo messaggio scritto nel TUI; la
-scelta si ricorda anche per i `turn/start` della chat e, se il thread non c'è ancora, si applica quando compare.
-Modalità: `Plan` = read-only + `never`, `Default` = read-only + `on-request`, `AcceptEdits` = workspace-write +
-`on-request` (su Windows solo se `windowsSandbox/readiness` è `ready`, altrimenti errore con il motivo), `Bypass` solo
-all'avvio. L'elenco dei modelli viene da `model/list` di un server di tab pronto (`catalog.rs`, con `models_cache.json`
-come ripiego), con i livelli di ragionamento di ciascuno; il core valida il nome e i livelli (`Effort` conosce `low`...
-`max`: `ultra` e `persistent` non si scelgono dalla chat).
+**Live controls with a session open** (`live_controls`: model, reasoning, and mode are all live).
+`thread/settings/update` applies the choice immediately to the thread, so also to the next message
+written in the TUI; the choice is also remembered for the chat's `turn/start` and, if the thread doesn't
+exist yet, applied when it appears. Mode: `Plan` = read-only + `never`, `Default` = read-only +
+`on-request`, `AcceptEdits` = workspace-write + `on-request` (on Windows only if
+`windowsSandbox/readiness` is `ready`, otherwise an error with the reason), `Bypass` only at launch. The
+model list comes from `model/list` of a ready tab's server (`catalog.rs`, with `models_cache.json` as
+fallback), with each one's reasoning levels; the core validates the name and the levels (`Effort` knows
+`low`...`max`: `ultra` and `persistent` aren't chosen from the chat).
 
-**Allegati.** Le immagini vanno come `localImage` (Codex le legge dal disco e le passa al modello come `input_image`)
-se il modello le accetta (`inputModalities`, letto da `model/list`); gli altri file restano percorsi nel testo
-(`compose`). Un messaggio con la sola immagine compare come «[immagine]».
+**Attachments.** Images go as `localImage` (Codex reads them from disk and passes them to the model as
+`input_image`) if the model accepts them (`inputModalities`, read from `model/list`); the other files stay
+as paths in the text (`compose`). A message with only an image appears as "[image]".
 
-**Mappatura** (`items.rs`, `mapping.rs`). Gli elementi hanno id `user:`, `text:`, `reasoning:`, `tool:` + `item.id`;
-`turn:<id>` per il fine turno, `permission:<id richiesta>`, `question:<id richiesta>`, `todo:<id turno>`. Gli
-strumenti hanno i nomi che il frontend riconosce per categoria: `exec_command` (titolo = il comando letto dalle azioni di
-Codex, input = la riga vera con la shell), `apply_patch` (diff veri: per un file nuovo o tolto il server manda il
-contenuto intero, per uno modificato i blocchi `@@` senza intestazione; l'adattatore li porta a diff unificati con
-percorsi relativi alla cartella di lavoro), `mcp__<server>__<tool>`, `web_search`, `view_image`, `subagent`.
-`agentMessage` e `reasoning` nascono al primo delta (un messaggio o ragionamento senza testo non compare) e si
-chiudono da `item/completed`; le parti del riassunto si separano con una riga vuota. `turn/plan/updated` → `Todo`.
-`thread/tokenUsage/updated` → consumi del `TurnEnd`: la crescita del totale del thread nel turno. Gli errori con
-`willRetry` sono un solo avviso per turno che si aggiorna; l'errore finale è una `Notice` e il turno `Failed`. Un avviso
-identico non si ripete. **Le notifiche e i campi che non si conoscono si ignorano**; i nomi stanno in `wire.rs`,
-`items.rs` e `mapping.rs`.
+**Mapping** (`items.rs`, `mapping.rs`). The elements have ids `user:`, `text:`, `reasoning:`, `tool:` +
+`item.id`; `turn:<id>` for the end of turn, `permission:<request id>`, `question:<request id>`,
+`todo:<turn id>`. The tools have the names the frontend recognises per category: `exec_command` (title =
+the command read from Codex's actions, input = the real line with the shell), `apply_patch` (real diffs:
+for a new or removed file the server sends the whole content, for a modified one the `@@` blocks without
+a header; the adapter turns them into unified diffs with paths relative to the working folder),
+`mcp__<server>__<tool>`, `web_search`, `view_image`, `subagent`. `agentMessage` and `reasoning` are born
+at the first delta (a message or reasoning without text doesn't appear) and close at `item/completed`;
+the summary's parts are separated by a blank line. `turn/plan/updated` → `Todo`. `thread/tokenUsage/
+updated` → `TurnEnd` usage: the growth of the thread's total in the turn. Errors with `willRetry` are a
+single notice per turn that updates itself; the final error is a `Notice` and the turn `Failed`. An
+identical notice isn't repeated. **Unknown notifications and fields are ignored**; the names are in
+`wire.rs`, `items.rs`, and `mapping.rs`.
 
-**Perdite e limiti.**
+**Losses and limits.**
 
-- Il testo grezzo del ragionamento si mostra solo se il modello non manda un riassunto; le durate, i token in cache e le
-  classificazioni dei comandi si perdono; le immagini generate e le ricerche web hanno solo titolo e stato.
-- La coda dei messaggi (`thread/queue/*`), il piano (`collaborationMode`) e i sotto-agenti non sono gestiti.
-- In WSL la chat non c'è (porta non provata); i worker Codex restano senza chat (task a parte).
-- Un `codex` digitato a mano nel terminale e un avvio personalizzato restano senza chat.
-- «Consenti per la sessione» ha nel frontend l'etichetta «Consenti sempre»: per Codex vale solo per la sessione.
-- Un'app uscita male (crash) lascia in vita i server dei suoi tab: ascoltano solo su `127.0.0.1` e con il loro token.
-- Con i dati di un account vero il server può mandare cose che qui non sono state viste (`apply_patch` di un modello
-  vero, output in streaming di un comando lungo, ragionamento grezzo, `requestUserInput`).
+- The reasoning's raw text is shown only if the model doesn't send a summary; durations, cached tokens,
+  and the commands' classifications are lost; generated images and web searches have only title and
+  state.
+- The message queue (`thread/queue/*`), the plan (`collaborationMode`), and sub-agents aren't handled.
+- In WSL there's no chat (port not tested); Codex workers remain without chat (separate task).
+- A hand-typed `codex` in the terminal and a custom launch remain without chat.
+- "Allow for the session" has the label "Always allow" in the frontend: for Codex it only applies to the
+  session.
+- An app that exits badly (crash) leaves its tabs' servers alive: they listen only on `127.0.0.1` and
+  with their token.
+- With a real account's data the server can send things not seen here (a real model's `apply_patch`, a
+  long command's streaming output, raw reasoning, `requestUserInput`).
 
-**Fixture.** `agents/codex/chat/tests/fixtures/*.jsonl` sono flussi veri di Codex 0.178.0 registrati con un provider
-finto locale (`codex app-server` con `model_provider` su `127.0.0.1`, `CODEX_HOME` temporaneo): un turno di solo testo,
-comandi con approvazione accettata e rifiutata, `apply_patch` per file nuovo, modificato e tolto, un turno fallito dopo
-cinque tentativi. Per registrarne di nuovi dall'app: avviare una build di debug (nella release la variabile è ignorata) con `CLI_COMPANION_CODEX_RPC_LOG=<file>` e usare la
-chat: ogni messaggio del server si accoda al file (una riga JSON; contiene il contenuto della conversazione, solo per
-prove locali). Il server finto dei test (`tests/fake_server.rs`) parla WebSocket su `127.0.0.1`, con il token.
+**Fixtures.** `agents/codex/chat/tests/fixtures/*.jsonl` are real Codex 0.178.0 streams recorded with a
+local fake provider (`codex app-server` with `model_provider` on `127.0.0.1`, temporary `CODEX_HOME`): a
+text-only turn, commands with an accepted and a refused approval, `apply_patch` for a new, modified, and
+removed file, a turn failed after five attempts. To record new ones from the app: launch a debug build (in
+release the variable is ignored) with `CLI_COMPANION_CODEX_RPC_LOG=<file>` and use the chat: every server
+message is appended to the file (one JSON line; it contains the conversation's content, local trials
+only). The tests' fake server (`tests/fake_server.rs`) speaks WebSocket on `127.0.0.1`, with the token.
 
-### Riepilogo: cosa dichiara Codex
+### Summary: what Codex declares
 
-| Contratto | Esito | Perché |
+| Contract | Outcome | Why |
 | --- | --- | --- |
-| `package` | Sì | profilo `cli-companion` (MCP + hook) e skill nella cartella di Codex |
-| `hook-events` | Sì | `SessionStart`, `Stop`, `PermissionRequest`, `SessionEnd` |
-| `session-resume` | Sì | `codex resume {id}` |
-| `automation` | Sì | `codex --no-daemon --profile cli-companion --sandbox ... "<prompt>"` |
-| `usage-limits` | Sì | `app-server --stdio`, `account/rateLimits/read` |
-| `models`, `effort` | Sì | `model/list` del server di un tab, o `models_cache.json` |
-| `interactive-launch` | Sì | con `--model` e `-c model_reasoning_effort=...` |
-| Proxy Headroom, consumi, profilo di input | No | — |
-| Chat | Sì, server condiviso `app-server` su WebSocket | Codex 0.178 o successivo, solo Windows e Linux nativi |
+| `package` | Yes | `cli-companion` profile (MCP + hooks) and skills in Codex's folder |
+| `hook-events` | Yes | `SessionStart`, `Stop`, `PermissionRequest`, `SessionEnd` |
+| `session-resume` | Yes | `codex resume {id}` |
+| `automation` | Yes | `codex --no-daemon --profile cli-companion --sandbox ... "<prompt>"` |
+| `usage-limits` | Yes | `app-server --stdio`, `account/rateLimits/read` |
+| `models`, `effort` | Yes | `model/list` of a tab's server, or `models_cache.json` |
+| `interactive-launch` | Yes | with `--model` and `-c model_reasoning_effort=...` |
+| Headroom proxy, usage, input profile | No | — |
+| Chat | Yes, shared `app-server` server over WebSocket | Codex 0.178 or later, Windows and native Linux only |
 
-### Cosa è stato verificato e cosa no
+### What was verified and what wasn't
 
-Verificato con Codex 0.178.0 su Windows (CLI, provider finto, `CODEX_HOME` temporaneo): `app-server` su WebSocket con
-`--ws-token-sha256` (e con il file del token), l'handshake e il formato dei frame, due client sullo stesso server
-(scoperta del thread, `no rollout found`, resume, richiesta pendente ricapitolata, `serverRequest/resolved`), `clientId`
-nell'`userMessage`, `thread/turns/list`, `thread/settings/update` con `experimentalApi`, `item/fileChange/*` con
-`apply_patch` (file nuovo, modificato, tolto) e la loro approvazione, gli errori con nuovi tentativi, gli override `-c`
-passati da `cmd /c` (MCP, quattro hook) e il trust con `hooks.state` (gli hook partono), l'uguaglianza dell'impronta fra
-`-c` e `config.toml`.
+Verified with Codex 0.178.0 on Windows (CLI, fake provider, temporary `CODEX_HOME`): `app-server` over
+WebSocket with `--ws-token-sha256` (and with the token file), the handshake and the frame format, two
+clients on the same server (thread discovery, `no rollout found`, resume, pending request recapitulated,
+`serverRequest/resolved`), `clientId` in `userMessage`, `thread/turns/list`, `thread/settings/update` with
+`experimentalApi`, `item/fileChange/*` with `apply_patch` (new, modified, removed file) and their
+approval, errors with retries, the `-c` overrides passed through `cmd /c` (MCP, four hooks) and the trust
+with `hooks.state` (the hooks start), the fingerprint's equality between `-c` and `config.toml`.
 
-**Da provare nell'app** (non si è potuta compilare né aprire un PTY): il TUI `--remote` nel PTY dell'app (ConPTY) con
-ridimensionamento e Ctrl+C; la riga riscritta (anche una ripresa e con `--model`/`-c model_reasoning_effort`, se il
-TUI remoto le applica); se il TUI mostra modello, ragionamento e modalità cambiati dalla chat; i permessi dei file e dei
-comandi con un account vero; `/new`, `/resume` e `/fork` con la chat aperta; l'immagine incollata; la chiusura del tab
-(server terminato) e l'uscita dell'app; il tab con una versione di Codex non supportata; WSL.
+**To try in the app** (it couldn't be compiled nor open a PTY): the `--remote` TUI in the app's PTY
+(ConPTY) with resizing and Ctrl+C; the rewritten line (also a resume and with `--model`/`-c
+model_reasoning_effort`, if the remote TUI applies them); whether the TUI shows model, reasoning, and mode
+changed from the chat; file and command permissions with a real account; `/new`, `/resume`, and `/fork`
+with the chat open; the pasted image; tab close (server terminated) and app exit; the tab with an
+unsupported Codex version; WSL.

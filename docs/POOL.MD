@@ -1,91 +1,96 @@
-# Pool predefinita: segretari, Bot e skill
+# Default pool: secretaries, Bots, and skills
 
-> **Segretari e Agents HUB rimossi nella 0.32.** L'Agents HUB, i segretari e i connettori non ci sono più (vedi
-> [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)). Le parti di questa analisi su Bot e skill
-> restano valide. Quelle sui segretari sono storiche: §1.2, il flusso di §1.5, §3, la colonna «Segretario» di §6, T5,
-> T6 e le decisioni D3, D7 e D8. Descrivono come si entrava nel flusso fino alla 0.31, quando i task `plan` li apriva
-> solo un segretario. Dalla 0.32 il lavoro parte da una sessione interattiva (Task Intake, Project Manager); la scelta
-> del tipo `plan` nel dialogo Nuovo task arriva con la fase 3 del piano. La proposta si decide nell'app; la domanda
-> di un worker (`ask_user`) si risponde nella sua sessione.
+> **Secretaries and Agents HUB removed in 0.32.** Agents HUB, secretaries, and connectors are gone (see
+> [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)). The parts of this analysis about
+> Bots and skills remain valid. The ones about secretaries are historical: §1.2, the flow of §1.5, §3,
+> the "Secretary" column of §6, T5, T6, and decisions D3, D7, and D8. They describe how one entered the
+> flow up to 0.31, when only a secretary opened `plan` tasks. From 0.32 the work starts from an
+> interactive session (Task Intake, Project Manager); choosing the `plan` kind in the New task dialog
+> arrives with phase 3 of the plan. The proposal is decided in the app; a worker's question (`ask_user`)
+> is answered in its session.
 
-Analisi (nessuna modifica al codice) della **pool predefinita** che cli-companion dovrebbe offrire out of the box a
-un **utente medio, non tecnico**, che usa l'Agents HUB e i worker per fare sviluppare e gestire un progetto. Copre il
-percorso intero: la richiesta scritta in chat a un segretario, l'instradamento verso un task, la scelta del Bot che
-lo esegue, la skill che il Bot carica, il modello e l'effort. Lo stato attuale è quello del codice al momento
-dell'analisi (branch `main`, commit `fe7acec`); ogni affermazione ha il riferimento al file da cui viene. I punti
-che all'inizio non si erano potuti verificare nel codice sono stati verificati dopo (`pool-verify-unknowns`).
+Analysis (no code change) of the **default pool** that cli-companion should offer out of the box to an
+**average, non-technical user** who uses Agents HUB and workers to develop and manage a project. It
+covers the whole path: the request written in chat to a secretary, the routing toward a task, the
+choice of the Bot that runs it, the skill the Bot loads, the model, and the effort. The current state
+is that of the code at the time of the analysis (branch `main`, commit `fe7acec`); every claim has the
+file reference it comes from. The points that couldn't be verified in the code at the start were
+verified afterwards (`pool-verify-unknowns`).
 
-Documenti collegati: [archivio/HUB.MD](archivio/HUB.MD) (segretari, motore, pianificazione dal thread; archiviato), [BOARD.MD](BOARD.MD) (task,
-kind, Bot, skill del plugin, review e pianificazione), [DESIGN.MD](DESIGN.MD) (mappa dei moduli).
+Related documents: [BOARD.MD](BOARD.MD) (tasks, kind, Bot, plugin skills, review and planning),
+[DESIGN.MD](DESIGN.MD) (module map).
 
-Convenzione: i testi che leggerà il modello (prompt dei segretari, `task` dei Bot, SKILL.md) sono citati come bozza
-**in inglese**; tutto il resto è in italiano.
+Convention: the texts the model will read (secretary prompts, the Bots' `task`, SKILL.md) are cited as a
+draft **in English**; everything else is in Italian.
 
-> **Stato di adozione.** Le decisioni D1–D9 (§8) sono prese: l'utente ha adottato **tutte le raccomandazioni**.
-> D1 (a) esito "Answer" dei task `plan` + Bot dedicati; D2 (a) `Standard` + effort `low` ora, fascia `Light` (T10) da
-> rivalutare dopo l'uso; D3 (a) Operatore opt-in; D4 (b) passo che aggiorna il `task` solo se identico al vecchio
-> preset; D5 (a) Bot rischiosi seeded spenti; D6 (a) nessun Bot "feature" separato; D7 (a) nessun segretario
-> dedicato, Coordinatore esteso; D8 (b) avviso «versione aggiornata»; D9 (b) solo `code-answer` e `bug-fix` nella
-> prima release. Il blocco **must** è consegnato: T2 (skill `code-answer`, `bug-fix`), T1 (esito "Answer"), T3 (Bot
-> `quick-answer`, `bug-fixer`, migrazione v4), T4 (`task` esclusivi, migrazione v5), T5 (Coordinatore e Analista,
-> avviso «versione aggiornata»), T11 (documentazione: [BOARD.MD](BOARD.MD), "Skill del plugin e Bot" e
-> "Agente e modello di un task"; [archivio/HUB.MD](archivio/HUB.MD), "Segretari predefiniti" e "Pianificazione dal thread"). Restano da
-> fare i task should/could (T9, T10): la seconda tappa di T2 ha consegnato `code-research`, `test-qa`,
-> `docs-writer` e `safe-refactor`, la terza `git-ops` e `release-prep`, la seconda tappa di
-> T3 i Bot `researcher`, `test-writer`, `docs-writer` e `refactorer` (accesi, migrazione v6 di `bots.json`), la terza
-> i Bot `git-operator` e `release` (spenti di serie con `enabled_by_default`, migrazione v7; D5). Le sezioni 1–8 restano l'analisi originale: dove il
-> codice è cambiato fa fede la documentazione collegata.
+> **Adoption status.** Decisions D1–D9 (§8) are taken: the user adopted **all the recommendations**. D1
+> (a) "Answer" outcome of `plan` tasks + dedicated Bots; D2 (a) `Standard` + `low` effort now, `Light`
+> tier (T10) to re-evaluate after use; D3 (a) opt-in Operator; D4 (b) a step that updates the `task` only
+> if identical to the old preset; D5 (a) risky Bots seeded off; D6 (a) no separate "feature" Bot; D7 (a)
+> no dedicated question secretary, extended Coordinator; D8 (b) "updated version" warning; D9 (b) only
+> `code-answer` and `bug-fix` in the first release. The **must** block is delivered: T2 (skill
+> `code-answer`, `bug-fix`), T1 ("Answer" outcome), T3 (Bots `quick-answer`, `bug-fixer`, v4 migration),
+> T4 (exclusive `task`, v5 migration), T5 (Coordinator and Analyst, "updated version" warning), T11
+> (documentation: [BOARD.MD](BOARD.MD), "Plugin skills and Bots" and "A task's agent and model"). The
+> should/could tasks remain (T9, T10): the second stage of T2 delivered `code-research`, `test-qa`,
+> `docs-writer`, and `safe-refactor`, the third `git-ops` and `release-prep`, the second stage of T3 the
+> `researcher`, `test-writer`, `docs-writer`, and `refactorer` Bots (on, v6 migration of `bots.json`), the
+> third the `git-operator` and `release` Bots (off by default with `enabled_by_default`, v7 migration;
+> D5). Sections 1–8 remain the original analysis: where the code changed, the linked documentation
+> prevails.
 
 ---
 
-## 1. Stato attuale
+## 1. Current state
 
-### 1.1 Gli attori e dove stanno
+### 1.1 The actors and where they live
 
-| Attore | Cosa è | Dove è definito | Con quale modello parla |
+| Actor | What it is | Where it's defined | What model it talks with |
 |---|---|---|---|
-| **Segretario** | un bot con un nome (`@mario`) che risponde nei thread dell'HUB | `src-tauri/src/hub/settings/presets.rs` (preset), `secretary.rs` (dato e tool), `secretaries.rs` (elenco, seeding) | **un solo** endpoint compatibile OpenAI per tutta l'app (`provider.base_url` + `provider.model`, vedi [archivio/HUB.MD](archivio/HUB.MD), "Segretari e provider"): spesso un modello locale (llama-server, Ollama). **Rimosso nella 0.32** |
-| **Bot** (Bot-agente) | la configurazione con cui parte un coding agent: agente, modello, effort, skill, `kinds` | `src-tauri/src/bots/presets.rs`, `bots/agent.rs`, migrazioni in `bots/migrations.rs` | il coding agent del workspace (Claude Code, OpenCode) con il modello risolto dalla fascia |
-| **Skill del plugin** | uno SKILL.md spedito nel pacchetto di ogni agente che dichiara `plugin-skills` | `src-tauri/src/agents/presets.rs`, testi in `src-tauri/src/agents/presets/<id>.md` | quello del Bot che la carica |
-| **Skill utente** | skill globali create dall'utente (con Skill Wizard) | `src-tauri/src/user_skills.rs`, tool MCP in `src-tauri/src/automation/skills.rs` | quello del Bot che la carica |
-| **Task** | lavoro in coda, di un `kind` (`work`, `review`, `plan`) | `src-tauri/src/board/review.rs` (`TaskKind`), regole del piano in `board/plan.rs` | snapshot di agente, modello, effort e skill del Bot alla creazione (`board/queue.rs`, `check_specs`) |
+| **Secretary** | a named bot (`@mario`) answering in the HUB threads | `src-tauri/src/hub/settings/presets.rs` (preset), `secretary.rs` (data and tools), `secretaries.rs` (list, seeding) | **a single** OpenAI-compatible endpoint for the whole app (`provider.base_url` + `provider.model`): often a local model (llama-server, Ollama). **Removed in 0.32** |
+| **Bot** (agent Bot) | the configuration a coding agent launches with: agent, model, effort, skill, `kinds` | `src-tauri/src/bots/presets.rs`, `bots/agent.rs`, migrations in `bots/migrations.rs` | the workspace's coding agent (Claude Code, OpenCode) with the model resolved by the tier |
+| **Plugin skill** | a SKILL.md shipped in the package of every agent that declares `plugin-skills` | `src-tauri/src/agents/presets.rs`, texts in `src-tauri/src/agents/presets/<id>.md` | that of the Bot that loads it |
+| **User skill** | global skills created by the user (with Skill Wizard) | `src-tauri/src/user_skills.rs`, MCP tools in `src-tauri/src/automation/skills.rs` | that of the Bot that loads it |
+| **Task** | queued work, of a `kind` (`work`, `review`, `plan`) | `src-tauri/src/board/review.rs` (`TaskKind`), plan rules in `board/plan.rs` | snapshot of the Bot's agent, model, effort, and skill at creation (`board/queue.rs`, `check_specs`) |
 
-Il segretario **non conosce il codice**: le regole comuni del motore lo dicono esplicitamente ("You do not know the
-code of the projects and you never decide technical questions", `ENGINE_INSTRUCTIONS` in
-`src-tauri/src/hub/engine/context.rs`) e i suoi tool leggono solo board e thread. Tutto ciò che richiede di leggere
-o cambiare il codice passa da un task eseguito da un coding agent.
+The secretary **doesn't know the code**: the engine's common rules say so explicitly ("You do not know
+the code of the projects and you never decide technical questions", `ENGINE_INSTRUCTIONS` in
+`src-tauri/src/hub/engine/context.rs`) and its tools read only board and threads. Everything that
+requires reading or changing the code goes through a task run by a coding agent.
 
-### 1.2 Segretari predefiniti (4)
+### 1.2 Default secretaries (4)
 
-> Storico: i segretari sono stati tolti nella 0.32 con l'Agents HUB.
+> Historical: the secretaries were removed in 0.32 with the Agents HUB.
 
-`PRESETS: [SecretaryPreset; 4]` in `src-tauri/src/hub/settings/presets.rs`, prompt in
+`PRESETS: [SecretaryPreset; 4]` in `src-tauri/src/hub/settings/presets.rs`, prompts in
 `src-tauri/src/hub/settings/presets/<id>.md`.
 
-| Id | Nome | Seeded | Tool | Mansione |
+| Id | Name | Seeded | Tools | Job |
 |---|---|---|---|---|
-| `coordinator` | `mario` | sì | `board_status`, `board_overview`, `task_details`, `thread_read`, `post_message`, `open_plan_task`, `decide_proposal`, `relay_answer`, `set_thread_state` | trasforma un obiettivo in un task `plan`, presenta e decide le proposte, inoltra le risposte ai worker |
-| `analyst` | `giulia` | sì | `thread_read`, `post_message`, `open_plan_task` | intervista l'utente su un'idea vaga, riassume (Goal / Done when / Constraints / Out of scope) e apre il `plan` dopo conferma |
-| `reporter` | `luca` | sì | `board_status`, `board_overview`, `task_details`, `thread_read`, `post_message` | stato del progetto, sola lettura |
-| `operator` | `ugo` | **no** (opt-in) | lettura + `task_action`, `board_control`, `request_task_action`, `request_task_update`, `set_thread_state` | agisce sulla coda su richiesta esplicita; le azioni irreversibili e le modifiche passano da una scheda di conferma |
+| `coordinator` | `mario` | yes | `board_status`, `board_overview`, `task_details`, `thread_read`, `post_message`, `open_plan_task`, `decide_proposal`, `relay_answer`, `set_thread_state` | turns a goal into a `plan` task, presents and decides proposals, forwards answers to workers |
+| `analyst` | `giulia` | yes | `thread_read`, `post_message`, `open_plan_task` | interviews the user about a vague idea, summarises (Goal / Done when / Constraints / Out of scope), and opens the `plan` after confirmation |
+| `reporter` | `luca` | yes | `board_status`, `board_overview`, `task_details`, `thread_read`, `post_message` | project status, read-only |
+| `operator` | `ugo` | **no** (opt-in) | read + `task_action`, `board_control`, `request_task_action`, `request_task_update`, `set_thread_state` | acts on the queue on explicit request; irreversible actions and edits go through a confirmation card |
 
-Regole fissate dai test di `presets.rs`: ogni preset elenca i tool in modo esplicito (mai `SecretaryTool::ALL`), i
-preset seeded non hanno tool che cambiano la board (`only_the_presets_that_do_not_change_the_board_are_seeded`), i
-prompt iniziano con "Your job is", sono ASCII e sotto `SYSTEM_PROMPT_MAX / 4` (2000 caratteri), e chi ha
-`open_plan_task` o `request_task_update` dice come scegliere il Bot ("the bots you are given", "kinds") senza nominare
+Rules fixed by the `presets.rs` tests: every preset lists tools explicitly (never `SecretaryTool::ALL`),
+the seeded presets have no board-changing tools
+(`only_the_presets_that_do_not_change_the_board_are_seeded`), the prompts start with "Your job is", are
+ASCII and under `SYSTEM_PROMPT_MAX / 4` (2000 characters), and those with `open_plan_task` or
+`request_task_update` say how to choose the Bot ("the bots you are given", "kinds") without naming
 `general`.
 
-**Seeding** (`secretaries::seed_presets`): avviene **solo** quando l'HUB si accende e l'elenco dei segretari è vuoto.
-Chi ha già dei segretari non riceve mai un preset nuovo, e un prompt di preset cambiato non raggiunge i segretari già
-salvati finché l'utente non usa «Ripristina predefinito» (`secretaries::restore_preset`).
+**Seeding** (`secretaries::seed_presets`): happens **only** when the HUB turns on and the secretary list
+is empty. Whoever already has secretaries never receives a new preset, and a changed preset prompt
+doesn't reach already-saved secretaries until the user uses "Restore default"
+(`secretaries::restore_preset`).
 
-### 1.3 Bot predefiniti (8)
+### 1.3 Default Bots (8)
 
 `PRESETS: [BotPreset; 8]` in `src-tauri/src/bots/presets.rs`.
 
-| Id | Nome | `task` | Modello | Effort | Skill | `kinds` |
+| Id | Name | `task` | Model | Effort | Skill | `kinds` |
 |---|---|---|---|---|---|---|
-| `general` | General | General-purpose coding agent: new features and any change no specialized bot covers. | `Default` (decide la CLI) | — | — | `[work]` |
+| `general` | General | General-purpose coding agent: new features and any change no specialized bot covers. | `Default` (the CLI decides) | — | — | `[work]` |
 | `intake` | Intake | Turns requests into queue tasks. | `Tier(Strong)` | high | `task-intake` | `[]` |
 | `setup` | Setup | Configures the workspace and the worker rules. | `Tier(Standard)` | medium | `project-setup` | `[]` |
 | `skill-wizard` | Skill Wizard | Creates and manages global skills. | `Tier(Standard)` | medium | `skill-wizard` | `[]` |
@@ -94,175 +99,186 @@ salvati finché l'utente non usa «Ripristina predefinito» (`secretaries::resto
 | `quick-answer` | Quick Answer | Answers a quick question about the code or its git history, read-only, in a few lines. Changes nothing and proposes nothing. | `Tier(Standard)` | low | `code-answer` | `[plan]` |
 | `bug-fixer` | Bug Fixer | Fixes a reported bug: reproduces it, adds a failing regression test, fixes the root cause and verifies. | `Tier(Strong)` | high | `bug-fix` | `[work]` |
 
-Vincoli fissati dai test (`presets_are_well_formed`): nessun preset usa `ModelChoice::Id` (deve valere con ogni
-agente), `task` ASCII non vuoto, skill esistente fra quelle del plugin, `kinds` normalizzati. `general` è obbligatorio,
-non cancellabile né disattivabile (`ensure_general`). `bots/validate.rs`: nome al massimo 24 caratteri
-(`NAME_MAX_CHARS`), `task` al massimo 300 (`TASK_MAX_CHARS`). Fino alla 0.31 i nomi dei Bot non potevano coincidere
-con quelli dei segretari; il vincolo è caduto con i segretari.
+Constraints fixed by the tests (`presets_are_well_formed`): no preset uses `ModelChoice::Id` (it must
+apply with every agent), non-empty ASCII `task`, existing plugin skill, normalised `kinds`. `general` is
+mandatory, not deletable or disableable (`ensure_general`). `bots/validate.rs`: name at most 24
+characters (`NAME_MAX_CHARS`), `task` at most 300 (`TASK_MAX_CHARS`). Until 0.31 the Bots' names couldn't
+coincide with the secretaries'; the constraint fell with the secretaries.
 
-**Migrazioni** (`bots.rs`: `[adopt_envelope, add_agent_bots, add_task_kinds, add_answer_and_fix_bots]`, file alla
-`schema_version` 4): ogni passo è congelato e additivo, aggiunge in fondo i Bot il cui id manca e gira una volta sola,
-quindi un Bot cancellato non ricompare. I passi 2→3 e 3→4 danno un nome libero ("Reviewer 2", "Quick Answer 2") se
-il nome è già preso fra i Bot. Fino alla 0.31, all'avvio, `bots::rename_bots_named_like_secretaries` rinominava
-anche i Bot che portavano il nome di un segretario; nella 0.32 è stato tolto con i segretari.
+**Migrations** (`bots.rs`: `[adopt_envelope, add_agent_bots, add_task_kinds, add_answer_and_fix_bots]`,
+file at `schema_version` 4): every step is frozen and additive, adds at the end the Bots whose id is
+missing, and runs once, so a deleted Bot doesn't come back. Steps 2→3 and 3→4 give a free name
+("Reviewer 2", "Quick Answer 2") if the name is already taken among the Bots. Until 0.31, at startup,
+`bots::rename_bots_named_like_secretaries` also renamed the Bots bearing a secretary's name; in 0.32 it
+was removed with the secretaries.
 
-**Ripristino**: `agent_bots::restore_preset` riporta `task`, modello, effort, skill e `kinds` di un Bot al preset;
-`agent_bots::restore_presets` ricrea i preset che mancano. Un preset aggiunto a `PRESETS` diventa quindi
-ripristinabile anche per chi lo aveva cancellato.
+**Restore**: `agent_bots::restore_preset` brings a Bot's `task`, model, effort, skill, and `kinds` back
+to the preset; `agent_bots::restore_presets` recreates the missing presets. A preset added to `PRESETS`
+therefore becomes restorable even for whoever deleted it.
 
-### 1.4 Fasce, effort e agenti
+### 1.4 Tiers, effort, and agents
 
-- **Due sole fasce** (`ModelTier` in `src-tauri/src/agents/contracts/models.rs`): `Standard` ("lavoro ben definito") e
-  `Strong` ("progettazione, modifiche rischiose, bug difficili"). Il modello di una fascia è il **primo** suggerito di
-  quella fascia (`tier_models` in `src-tauri/src/agents/models.rs`).
-  - Claude Code (`agents/claude_code/models.rs`): Standard = il primo standard della lista (oggi il modello di fascia
-    media), Strong = il modello di punta; il modello piccolo e veloce è anch'esso `Standard` ma, venendo dopo, **non
-    è mai scelto da una fascia**.
-  - OpenCode (`agents/opencode/models.rs`): Standard = un modello "mini", Strong = il modello grande.
-  - Conseguenza: **non esiste una fascia "economica/veloce"** raggiungibile senza nominare un modello, e
-    `ModelChoice::Id` è ammesso solo con un agente fissato (`bots/resolve.rs`, `resolve_model`).
-- **Effort**: `Low`, `Medium`, `High`, `XHigh`, `Max` (`agents/contracts/effort.rs`). Claude Code li accetta tutti
-  (`agents/claude_code/effort.rs`); **OpenCode nessuno** (`effort: None` in `agents/opencode/mod.rs`): l'effort si
-  scarta con un avviso (`resolve_bot`), quindi su OpenCode costo e qualità di un Bot dipendono solo dalla fascia.
-- **Skill**: entrambi gli agenti dichiarano `plugin_skills` e `user_skills`; un agente che non li dichiara fa
-  scartare la skill con un avviso (`skill_obstacle` in `bots/resolve.rs`) in un tab interattivo, mentre per un task
-  il Bot con una skill non caricabile è rifiutato all'accettazione ([BOARD.MD](BOARD.MD), "Agente e modello di un task").
-- **Permessi dei worker**: sono del **workspace** (`worker_permission`, `worker_agents[<agente>].allow/deny`, campi
-  sensibili delle proposte di impostazioni), non del Bot. Un Bot "in sola lettura" lo è solo per istruzioni (skill o
-  `kind`), **non per enforcement**; l'unico isolamento garantito dall'app è il worktree del task `plan`.
+- **Only two tiers** (`ModelTier` in `src-tauri/src/agents/contracts/models.rs`): `Standard`
+  ("well-defined work") and `Strong` ("design, risky changes, hard bugs"). A tier's model is the **first**
+  recommended of that tier (`tier_models` in `src-tauri/src/agents/models.rs`).
+  - Claude Code (`agents/claude_code/models.rs`): Standard = the first standard of the list (today the
+    mid-tier model), Strong = the flagship model; the small, fast model is also `Standard` but, coming
+    later, is **never chosen by a tier**.
+  - OpenCode (`agents/opencode/models.rs`): Standard = a "mini" model, Strong = the big model.
+  - Consequence: there's **no reachable "cheap/fast" tier** without naming a model, and `ModelChoice::Id`
+    is allowed only with a fixed agent (`bots/resolve.rs`, `resolve_model`).
+- **Effort**: `Low`, `Medium`, `High`, `XHigh`, `Max` (`agents/contracts/effort.rs`). Claude Code
+  accepts all of them (`agents/claude_code/effort.rs`); **OpenCode none** (`effort: None` in
+  `agents/opencode/mod.rs`): the effort is discarded with a warning (`resolve_bot`), so on OpenCode a
+  Bot's cost and quality depend only on the tier.
+- **Skill**: both agents declare `plugin_skills` and `user_skills`; an agent that doesn't declare them
+  makes the skill be discarded with a warning (`skill_obstacle` in `bots/resolve.rs`) in an interactive
+  tab, while for a task the Bot with an unloadable skill is refused at acceptance ([BOARD.MD](BOARD.MD),
+  "A task's agent and model").
+- **Worker permissions**: they're the **workspace's** (`worker_permission`,
+  `worker_agents[<agent>].allow/deny`, sensitive fields of settings proposals), not the Bot's. A
+  "read-only" Bot is so only by instructions (skill or `kind`), **not by enforcement**; the only isolation
+  guaranteed by the app is the `plan` task's worktree.
 
-### 1.5 Come un task finisce su un Bot
+### 1.5 How a task ends up on a Bot
 
-> Storico per la parte dei segretari: fino alla 0.31 il flusso partiva da un segretario dell'HUB. Dal pianificatore in
-> giù il flusso resta lo stesso; vedi la nota in testa al documento.
+> Historical for the secretaries part: until 0.31 the flow started from a HUB secretary. From the
+> planner down the flow remains the same; see the note at the top of the document.
 
 ```
-utente ──@segretario──▶ motore del segretario (hub/engine)
-                          │ open_plan_task { goal, bot }      ← il SEGRETARIO sceglie fra i Bot con `plan`
+user ──@secretary──▶ secretary engine (hub/engine)
+                          │ open_plan_task { goal, bot }      ← the SECRETARY chooses among the Bots with `plan`
                           ▼
-                       task `plan` (snapshot del Bot) ──▶ planner (role "planner", planner_instructions.md)
-                          │ propose_tasks [{ bot, model?, kind? }]  ← il PIANIFICATORE sceglie i Bot dei task
+                       `plan` task (Bot snapshot) ──▶ planner (role "planner", planner_instructions.md)
+                          │ propose_tasks [{ bot, model?, kind? }]  ← the PLANNER chooses the tasks' Bots
                           ▼
-                       proposta nel thread ──«Rispondi: sì»──▶ decide_proposal ← decide l'UTENTE
+                       proposal in the thread ──"Reply: yes"──▶ decide_proposal ← the USER decides
                           ▼
-                       task `work` (+ `review` di obiettivo) ──▶ worker / reviewer
-                          │ la review può proporre correzioni (propose_tasks) ← sceglie il REVIEWER
+                       `work` task (+ goal `review`) ──▶ worker / reviewer
+                          │ the review can propose fixes (propose_tasks) ← the REVIEWER chooses
                           ▼
-                       eventi nel thread ──▶ il segretario titolare riassume
+                       events in the thread ──▶ the owning secretary summarises
 ```
 
-Chi decide cosa:
+Who decides what:
 
-| Decisione | Chi | Su quale base | Codice |
+| Decision | Who | On what basis | Code |
 |---|---|---|---|
-| Quale segretario risponde | **l'utente**, con la menzione `@nome` | nessun instradamento automatico fra segretari | `hub/engine/mentions.rs` |
-| Se aprire lavoro | il segretario (solo con `open_plan_task`) | il prompt del preset | `hub/settings/presets/*.md` |
-| Quale Bot pianifica | il segretario | elenco dei Bot abilitati con `plan` nel system prompt, riga `- id: nome - task` (task tagliato a 320 caratteri) | `hub/engine/bot_choice.rs` (`describe`, `check`) |
-| Come si divide il lavoro, quale Bot esegue ogni task, override di fascia, review | il pianificatore | `get_workspace_settings.bots` (solo abilitati e `ready`, `kinds` che includono il kind del task, poi il `task` del Bot) | `src-tauri/src/board/prompts/planner_instructions.md` |
-| Se il lavoro parte | l'utente (accetta la proposta) | — | `decide_proposal`, `proposal_decide` |
-| Agente, modello, effort, skill effettivi | la **configurazione** del Bot, risolta sull'agente del workspace | snapshot alla creazione | `bots/resolve.rs`, `board/queue.rs` |
-| Cambio di Bot di un task in coda | l'utente, o l'Operatore con scheda di conferma | `kinds` del Bot | `request_task_update` |
-| Comportamento del ruolo (worker, reviewer, planner) | **solo il `kind`** del task | `Role::of_worker` | `src-tauri/src/automation/roles.rs` |
+| Which secretary answers | **the user**, with the `@name` mention | no automatic routing among secretaries | `hub/engine/mentions.rs` |
+| Whether to open work | the secretary (only with `open_plan_task`) | the preset prompt | `hub/settings/presets/*.md` |
+| Which Bot plans | the secretary | the list of enabled Bots with `plan` in the system prompt, line `- id: name - task` (task cut to 320 characters) | `hub/engine/bot_choice.rs` (`describe`, `check`) |
+| How to split the work, which Bot runs each task, tier overrides, review | the planner | `get_workspace_settings.bots` (only enabled and `ready`, `kinds` including the task's kind, then the Bot's `task`) | `src-tauri/src/board/prompts/planner_instructions.md` |
+| Whether the work starts | the user (accepts the proposal) | — | `decide_proposal`, `proposal_decide` |
+| Effective agent, model, effort, skill | the Bot's **configuration**, resolved on the workspace agent | snapshot at creation | `bots/resolve.rs`, `board/queue.rs` |
+| Changing a queued task's Bot | the user, or the Operator with a confirmation card | the Bot's `kinds` | `request_task_update` |
+| Role behaviour (worker, reviewer, planner) | **only the task's `kind`** | `Role::of_worker` | `src-tauri/src/automation/roles.rs` |
 
-Un Bot con skill la fa caricare al worker: `get_task` antepone alle istruzioni "Before starting, load the skill …;
-the instructions of this task take precedence over the skill where they conflict."
-(`src-tauri/src/board/texts/skill.rs`, `automation/task_skill.rs`, `agents/worker_skill.rs`). Una skill **specializza**
-il lavoro ma non può scavalcare istruzioni del ruolo e di consegna.
+A Bot with a skill has the worker load it: `get_task` prepends to the instructions "Before starting, load
+the skill …; the instructions of this task take precedence over the skill where they conflict."
+(`src-tauri/src/board/texts/skill.rs`, `automation/task_skill.rs`, `agents/worker_skill.rs`). A skill
+**specialises** the work but can't override the role's and delivery's instructions.
 
-### 1.6 Lacune, sovrapposizioni e rischi
+### 1.6 Gaps, overlaps, and risks
 
-1. **Le domande non hanno un percorso.** Il solo tool che apre lavoro è `open_plan_task`, e il pianificatore ha due
-   esiti ammessi: una proposta o "Questions for the user:" (`planner_instructions.md`). Una domanda come «dove si
-   gestisce il login?» o «cosa è cambiato questa settimana?» oggi diventa una pianificazione da fascia `strong` /
-   effort `high` che **non può rispondere** (o risponde violando le istruzioni) e rischia di proporre task inutili.
-   È la lacuna più grave per l'utente non tecnico, che fa soprattutto domande. Nota positiva verificata: un `plan`
-   concluso senza proposta riporta nel thread il **report intero**, diviso in parti se serve
-   (`plan_without_proposal` in `src-tauri/src/hub/events/texts.rs`), quindi il canale per restituire una risposta
-   esiste già; manca solo l'esito ammesso.
-2. **Un solo Bot `work` generico.** `general` ha `task` "General-purpose coding agent." e modello `Default`: il
-   pianificatore lo usa per tutto (feature, bug, test, docs, refactor) e l'unica leva di qualità è l'override di
-   `model`. Nessuna istruzione specializzata per riprodurre un bug, scrivere test, documentare per un non tecnico,
-   rifattorizzare senza cambiare comportamento.
-3. **Un solo Bot `plan`.** La scelta del segretario è finta: c'è sempre e solo `planner`. Il prompt del Coordinatore
-   ("pick … the one whose task fits the work") è pronto per più pianificatori, la pool no.
-4. **Tre Bot con skill ma senza `kinds`** (`intake`, `setup`, `skill-wizard`): voluti (skill interattive), ma per
-   l'utente dell'HUB sono invisibili, perché il segretario vede solo Bot con `plan` e il pianificatore li salta. Il
-   setup del workspace e la creazione di skill non sono raggiungibili dalla chat: vanno aperti come tab.
-5. **Nessuna fascia economica** (§1.4): il Bot di una domanda veloce costa almeno come un Bot `Standard`.
-6. **Effort ignorato su OpenCode**: due Bot che differiscono solo per effort su OpenCode sono identici.
-7. **Git e release non hanno un posto.** Le istruzioni di consegna (`board/texts.rs`) dicono al worker come
-   committare e integrare; un'operazione git chiesta dall'utente (pulire branch, risolvere un conflitto, preparare
-   un tag) non ha né Bot né regole di sicurezza oltre allo standard dei worker. Il pianificatore vieta a sé stesso i
-   comandi git che cambiano stato, ma nulla guida un worker che li deve usare.
-8. **Nessun instradamento fra segretari.** L'utente deve sapere chi chiamare: `@luca` per lo stato, `@mario` per il
-   lavoro, `@giulia` per le idee vaghe. Un utente medio scriverà quasi sempre allo stesso nome: il Coordinatore deve
-   saper reggere da solo i casi comuni (stato, domanda, lavoro) senza rimandare.
-9. **Rischio di rotta sui `task` dei Bot.** Il `task` è l'unico segnale di scelta, sia per il segretario sia per il
-   pianificatore: con più Bot dello stesso `kind`, testi vaghi o sovrapposti producono scelte casuali.
-10. **I preset non raggiungono chi ha già i file**: i segretari si creano solo su elenco vuoto, i prompt cambiati
-    solo con «Ripristina predefinito», i `task` cambiati dei Bot solo con il ripristino del Bot. Qualunque piano di
-    adozione deve tenerne conto (§7).
+1. **Questions have no path.** The only tool that opens work is `open_plan_task`, and the planner has two
+   allowed outcomes: a proposal or "Questions for the user:" (`planner_instructions.md`). A question like
+   "where is login handled?" or "what changed this week?" today becomes a `strong` / `high` effort
+   planning that **can't answer** (or answers violating the instructions) and risks proposing useless
+   tasks. It's the most serious gap for the non-technical user, who mostly asks questions. Positive note
+   verified: a `plan` concluded without a proposal reports the **whole report** in the thread, split into
+   parts if needed (`plan_without_proposal` in `src-tauri/src/hub/events/texts.rs`), so the channel to
+   return an answer already exists; only the allowed outcome is missing.
+2. **A single generic `work` Bot.** `general` has the `task` "General-purpose coding agent." and model
+   `Default`: the planner uses it for everything (feature, bug, test, docs, refactor) and the only quality
+   lever is the `model` override. No specialised instructions for reproducing a bug, writing tests,
+   documenting for a non-technical reader, refactoring without changing behaviour.
+3. **A single `plan` Bot.** The secretary's choice is fake: there's always only `planner`. The
+   Coordinator's prompt ("pick … the one whose task fits the work") is ready for more planners, the pool
+   isn't.
+4. **Three Bots with a skill but no `kinds`** (`intake`, `setup`, `skill-wizard`): intended (interactive
+   skills), but for the HUB user they're invisible, because the secretary sees only Bots with `plan` and
+   the planner skips them. Workspace setup and skill creation aren't reachable from chat: they must be
+   opened as tabs.
+5. **No cheap tier** (§1.4): a quick-question Bot costs at least as much as a `Standard` Bot.
+6. **Effort ignored on OpenCode**: two Bots differing only in effort are identical on OpenCode.
+7. **Git and release have no home.** The delivery instructions (`board/texts.rs`) tell the worker how to
+   commit and integrate; a git operation asked by the user (clean up branches, resolve a conflict, prepare
+   a tag) has neither a Bot nor safety rules beyond the worker standard. The planner forbids itself
+   state-changing git commands, but nothing guides a worker that must use them.
+8. **No routing among secretaries.** The user must know who to call: `@luca` for status, `@mario` for
+   work, `@giulia` for vague ideas. An average user will almost always write to the same name: the
+   Coordinator must handle the common cases alone (status, question, work) without passing the buck.
+9. **Risk of misrouting on the Bots' `task`.** The `task` is the only choice signal, both for the
+   secretary and the planner: with more Bots of the same `kind`, vague or overlapping texts produce random
+   choices.
+10. **Presets don't reach those who already have the files**: secretaries are created only on an empty
+    list, changed prompts only with "Restore default", changed Bot `task`s only with restoring the Bot.
+    Any adoption plan must account for it (§7).
 
 ---
 
-## 2. Persona di riferimento e catalogo delle richieste
+## 2. Reference persona and request catalogue
 
 ### 2.1 Persona
 
-**Marta**, titolare di una piccola attività, ha un gestionale web fatto da un freelance e ora lo fa evolvere con
-cli-companion. Sa cosa vuole ottenere, non sa leggere il codice, conosce git solo di nome ("salvare", "tornare
-indietro", "pubblicare"). Scrive in italiano, a frasi brevi, spesso nello stesso thread e quasi sempre allo stesso
-segretario. Si fida di ciò che le viene mostrato, quindi l'azione distruttiva deve essere impossibile senza un clic
-esplicito. Ha un budget: preferisce che una domanda costi poco e che il modello forte si usi dove serve.
+**Marta**, owner of a small business, has a web management system built by a freelancer and now evolves
+it with cli-companion. She knows what she wants to achieve, can't read code, knows git only by name
+("save", "go back", "publish"). She writes in Italian, in short sentences, often in the same thread and
+almost always to the same secretary. She trusts what she's shown, so the destructive action must be
+impossible without an explicit click. She has a budget: she prefers a question to cost little and the
+strong model to be used where needed.
 
-Conseguenze di progetto:
+Design consequences:
 
-- **un punto d'ingresso** che regge i casi comuni (Coordinatore), gli altri segretari come specialisti facoltativi;
-- **risposte senza modifiche** come cittadine di prima classe (domande, ricerche, stato);
-- **specializzazione nei Bot**, non nei segretari (i segretari non conoscono il codice, per progetto);
-- **sicurezza per costruzione**: le operazioni rischiose sono Bot disattivati di serie, con skill che chiedono conferma.
+- **one entry point** that handles the common cases (Coordinator), the other secretaries as optional
+  specialists;
+- **answers without modifications** as first-class citizens (questions, research, status);
+- **specialisation in the Bots**, not the secretaries (secretaries don't know the code, by design);
+- **safety by construction**: risky operations are Bots disabled by default, with skills that ask for
+  confirmation.
 
-### 2.2 Catalogo delle richieste
+### 2.2 Request catalogue
 
-Frequenza stimata per la persona (A = più volte al giorno, M = settimanale, B = occasionale); rischio = danno
-possibile se gestita male (B basso, M medio, A alto).
+Estimated frequency for the persona (A = several times a day, M = weekly, B = occasional); risk = possible
+damage if mishandled (B low, M medium, A high).
 
-| # | Tipo | Esempi di Marta | Freq. | Rischio | Note |
+| # | Type | Marta's examples | Freq. | Risk | Notes |
 |---|---|---|---|---|---|
-| R1 | Stato del progetto | «a che punto siamo?», «cosa è fallito ieri?» | A | B | sola lettura della board |
-| R2 | Domanda veloce sul codice | «dove si cambia il testo della mail di benvenuto?», «usiamo già Stripe?» | A | B | sola lettura, risposta breve |
-| R3 | Domanda su git / storia | «cosa è cambiato questa settimana?», «chi ha toccato la pagina ordini?» | M | B | `git log`/`diff` in sola lettura |
-| R4 | Ricerca / R&D / esplorazione | «si può aggiungere il pagamento a rate? quanto è difficile?», «confronta due librerie di PDF» | M | B | report lungo, nessuna modifica; può concludersi con una proposta |
-| R5 | Sviluppo feature | «aggiungi l'export in Excel degli ordini» | A | M | il caso centrale |
-| R6 | Correzione bug | «il totale del carrello è sbagliato con lo sconto» | A | M | riprodurre prima di correggere |
-| R7 | Refactoring | «il codice degli ordini è un groviglio, sistemalo» | B | A | il comportamento non deve cambiare |
-| R8 | Test / QA | «aggiungi i test sul checkout», «verifica che il login funzioni» | M | B | spesso dopo R5/R6 |
-| R9 | Documentazione | «scrivi una guida per i miei dipendenti», «aggiorna il README» | M | B | lingua del lettore, non tecnica |
-| R10 | Review | «controlla il lavoro fatto oggi» | M | B | già coperta dal Reviewer |
-| R11 | Operazioni git | «elimina i branch vecchi», «risolvi il conflitto», «torna alla versione di ieri» | B | **A** | rischio di perdita di lavoro |
-| R12 | Release / deploy | «prepara la versione 1.4», «pubblica» | B | **A** | effetti esterni, spesso irreversibili |
-| R13 | Gestione della coda | «riprova quello fallito», «metti in pausa», «cancella quel task» | M | M | Operatore, con conferma per l'irreversibile |
-| R14 | Setup / configurazione | «fai in modo che i worker installino le dipendenze», «cambia il branch base» | B | M | proposte di impostazioni (Project Setup) |
-| R15 | Creazione di skill | «insegna agli agenti le nostre regole di stile» | B | B | Skill Wizard |
-| R16 | Idea vaga | «vorrei qualcosa per fidelizzare i clienti» | M | B | va chiarita prima di pianificare |
+| R1 | Project status | "where are we?", "what failed yesterday?" | A | B | board read-only |
+| R2 | Quick question about the code | "where is the welcome email text changed?", "do we already use Stripe?" | A | B | read-only, short answer |
+| R3 | Question about git / history | "what changed this week?", "who touched the orders page?" | M | B | `git log`/`diff` read-only |
+| R4 | Research / R&D / exploration | "can we add installment payments? how hard is it?", "compare two PDF libraries" | M | B | long report, no modifications; can end with a proposal |
+| R5 | Feature development | "add Excel export of orders" | A | M | the central case |
+| R6 | Bug fix | "the cart total is wrong with the discount" | A | M | reproduce before fixing |
+| R7 | Refactoring | "the orders code is a tangle, sort it out" | B | A | behaviour must not change |
+| R8 | Testing / QA | "add tests for checkout", "verify login works" | M | B | often after R5/R6 |
+| R9 | Documentation | "write a guide for my employees", "update the README" | M | B | reader's language, non-technical |
+| R10 | Review | "check the work done today" | M | B | already covered by the Reviewer |
+| R11 | Git operations | "delete old branches", "resolve the conflict", "go back to yesterday's version" | B | **A** | risk of losing work |
+| R12 | Release / deploy | "prepare version 1.4", "publish" | B | **A** | external, often irreversible effects |
+| R13 | Queue management | "retry the failed one", "pause", "delete that task" | M | M | Operator, with confirmation for the irreversible |
+| R14 | Setup / configuration | "make the workers install dependencies", "change the base branch" | B | M | settings proposals (Project Setup) |
+| R15 | Skill creation | "teach the agents our style rules" | B | B | Skill Wizard |
+| R16 | Vague idea | "I'd like something to build customer loyalty" | M | B | must be clarified before planning |
 
 ---
 
-## 3. Pool di segretari proposta
+## 3. Proposed secretary pool
 
-> Storico: i segretari sono stati tolti nella 0.32 con l'Agents HUB.
+> Historical: the secretaries were removed in 0.32 with the Agents HUB.
 
-Principio confermato: i segretari si dividono per **modo di lavorare con l'utente** (come oggi), non per dominio
-tecnico. La diversificazione per dominio va nei Bot (§4), dove c'è chi conosce il codice.
+Confirmed principle: secretaries are divided by **way of working with the user** (as today), not by
+technical domain. Domain diversification goes in the Bots (§4), where there are those who know the code.
 
-### 3.1 `coordinator` — Coordinatore (`mario`) — **da modificare**, seeded
+### 3.1 `coordinator` — Coordinator (`mario`) — **to be modified**, seeded
 
-- **Ruolo**: il punto d'ingresso unico. Risponde da sé sullo stato (R1), apre una **domanda** o una **ricerca** con il
-  Bot giusto (R2–R4), apre la pianificazione per il lavoro (R5–R12), rimanda agli specialisti solo ciò che non può
-  fare (R13 → Operatore, R14/R15 → tab dei Bot interattivi, R16 lunga → Analista, ma con una domanda può gestirla).
-- **Tool**: invariati (già ha lettura + `open_plan_task` + `decide_proposal` + `relay_answer` + `set_thread_state`).
-  Nessun tool che cambia la coda: il test sui preset seeded resta valido.
-- **Modifica del prompt** (bozza, aggiunta alla mansione; resta sotto i 2000 caratteri togliendo ridondanze):
+- **Role**: the single entry point. It answers on status on its own (R1), opens a **question** or a
+  **research** with the right Bot (R2–R4), opens planning for the work (R5–R12), and passes to the
+  specialists only what it can't do (R13 → Operator, R14/R15 → interactive Bot tabs, a long R16 →
+  Analyst, but with one question it can handle it).
+- **Tools**: unchanged (it already has read + `open_plan_task` + `decide_proposal` + `relay_answer` +
+  `set_thread_state`). No board-changing tool: the seeded-presets test stays valid.
+- **Prompt change** (draft, added to the job; stays under 2000 characters by removing redundancies):
 
   > Sort each request before acting. A question about the state of the work: answer it from the board yourself. A
   > question about the code, its history or a technical option, with nothing to change: open a planning task with
@@ -271,237 +287,245 @@ tecnico. La diversificazione per dominio va nei Bot (§4), dove c'è chi conosce
   > given (their kinds include plan), by their task. To stop, delete or edit a task, or to change the queue, tell
   > the user to ask a secretary that operates the queue.
 
-- **Giustificazione**: lacuna 1 e 8 di §1.6. È il segretario che l'utente medio userà per tutto; il routing per
-  `task` del Bot sfrutta il meccanismo esistente (`bot_choice.rs`) senza tool nuovi.
-- **Sovrapposizione**: con l'Analista sulle idee vaghe (lui fa al massimo una domanda; l'Analista intervista); con il
-  Cronista sullo stato (il Cronista è la versione che non può aprire nulla, utile da dare a chi vuole solo leggere).
+- **Justification**: gap 1 and 8 of §1.6. It's the secretary the average user will use for everything;
+  routing by the Bot's `task` exploits the existing mechanism (`bot_choice.rs`) without new tools.
+- **Overlap**: with the Analyst on vague ideas (it asks at most one question; the Analyst interviews);
+  with the Reporter on status (the Reporter is the version that can't open anything, useful for those who
+  only want to read).
 
-### 3.2 `analyst` — Analista (`giulia`) — invariato nella mansione, ritocco del routing, seeded
+### 3.2 `analyst` — Analyst (`giulia`) — job unchanged, routing tweak, seeded
 
-- **Ruolo**: R16 (idee vaghe) e i lavori grossi che meritano un brief prima della pianificazione.
-- **Tool**: invariati (`thread_read`, `post_message`, `open_plan_task`).
-- **Modifica**: una frase per il caso "la richiesta è in realtà una domanda": aprire la pianificazione con il Bot
-  che risponde alle domande invece di intervistare. Senza `decide_proposal`, resta il rimando a «Rispondi».
-- **Giustificazione**: il valore (domande su obiettivo, criteri, esclusioni, mai tecniche) è specifico e non
-  duplicato dal Coordinatore.
+- **Role**: R16 (vague ideas) and big jobs that deserve a brief before planning.
+- **Tools**: unchanged (`thread_read`, `post_message`, `open_plan_task`).
+- **Change**: one sentence for the case "the request is actually a question": open planning with the Bot
+  that answers questions instead of interviewing. Without `decide_proposal`, the referral to "Reply"
+  remains.
+- **Justification**: the value (questions about goal, criteria, exclusions, never technical) is specific
+  and not duplicated by the Coordinator.
 
-### 3.3 `reporter` — Cronista (`luca`) — invariato, seeded
+### 3.3 `reporter` — Reporter (`luca`) — unchanged, seeded
 
-- **Ruolo**: R1, solo lettura. È anche il segretario "sicuro" da lasciare a chi deve solo seguire (es. un socio).
-- **Giustificazione**: costo minimo (nessun task), nessun rischio. Il suo prompt è già completo
+- **Role**: R1, read-only. It's also the "safe" secretary to leave to those who only need to follow along
+  (e.g. a partner).
+- **Justification**: minimal cost (no task), no risk. Its prompt is already complete
   (`presets/reporter.md`).
 
-### 3.4 `operator` — Operatore (`ugo`) — invariato, opt-in
+### 3.4 `operator` — Operator (`ugo`) — unchanged, opt-in
 
-- **Ruolo**: R13. Ritenta, riordina, pausa, parallelismo; fermare/eliminare/chiudere/modificare con scheda di conferma.
-- **Seeded**: **no**, come oggi. Le regole del repository (test `only_the_presets_that_do_not_change_the_board_are_seeded`)
-  e la persona (fiducia in ciò che vede) vanno nella stessa direzione: la si aggiunge da «Aggiungi da modello».
-- **Modifica facoltativa**: nessuna nel prompt; nella UI di primo avvio dell'HUB, un suggerimento a crearlo (vedi §8,
-  decisione D3).
+- **Role**: R13. Retry, reorder, pause, parallelism; stop/delete/close/edit with a confirmation card.
+- **Seeded**: **no**, as today. The repository rules (`only_the_presets_that_do_not_change_the_board_are_seeded`
+  test) and the persona (trust in what you see) point the same way: it's added from "Add from template".
+- **Optional change**: none in the prompt; in the HUB first-launch UI, a suggestion to create it (see §8,
+  decision D3).
 
-### 3.5 Nuovo segretario per le domande veloci? — **valutato e sconsigliato** come preset seeded
+### 3.5 A new secretary for quick questions? — **evaluated and advised against** as a seeded preset
 
-Si è valutato un preset `scout` ("Esploratore", nome `sara`, tool `thread_read`, `post_message`, `board_status`,
-`task_details`, `open_plan_task`) che apre **solo** domande e ricerche.
+A `scout` preset ("Explorer", name `sara`, tools `thread_read`, `post_message`, `board_status`,
+`task_details`, `open_plan_task`) was evaluated that opens **only** questions and research.
 
-- **Contro**: (a) non sarebbe garantito dal codice: `open_plan_task` accetta qualunque Bot con `plan`
-  (`bot_choice::check`), quindi il limite "solo Bot di domanda" starebbe nel prompt; (b) aggiunge un nome da
-  ricordare, contro la lacuna 8; (c) il modello del segretario è lo stesso per tutti, quindi non costa meno del
-  Coordinatore; (d) un preset seeded nuovo non arriva a chi ha già segretari (§1.2).
-- **Pro**: un segretario che non può mai far partire lavoro di modifica, da dare a un utente che deve solo chiedere.
-- **Raccomandazione**: non aggiungerlo ora; il Coordinatore modificato copre R2–R4. Se in futuro servirà il limite
-  vero, la strada giusta è nel codice (un tool `open_question_task` che accetta solo Bot marcati come "risposta", vedi
-  §7, task T9), non un preset.
+- **Against**: (a) it wouldn't be guaranteed by the code: `open_plan_task` accepts any Bot with `plan`
+  (`bot_choice::check`), so the "question Bots only" limit would live in the prompt; (b) it adds a name to
+  remember, against gap 8; (c) the secretary's model is the same for all, so it doesn't cost less than the
+  Coordinator; (d) a new seeded preset doesn't reach those who already have secretaries (§1.2).
+- **For**: a secretary that can never start modification work, to give to a user who only needs to ask.
+- **Recommendation**: don't add it now; the modified Coordinator covers R2–R4. If a real limit is needed
+  later, the right path is in the code (an `open_question_task` tool accepting only Bots marked as
+  "answer", see §7, task T9), not a preset.
 
-### 3.6 Come il segretario instrada
+### 3.6 How the secretary routes
 
-L'instradamento resta **per `task` del Bot**, l'unico segnale che motore e pianificatore già usano. Perché funzioni:
+Routing remains **by the Bot's `task`**, the only signal the engine and the planner already use. For it
+to work:
 
-- i `task` dei Bot dello stesso `kind` devono essere **mutuamente esclusivi** e iniziare con il verbo dell'esito
-  ("Answers…", "Researches…", "Plans…", "Fixes…");
-- il prompt del segretario nomina la **categoria** ("the bot whose task says it answers questions"), mai l'id, come
-  richiede il test `presets_that_open_or_change_work_say_how_to_choose_the_bot`;
-- se l'utente ha cancellato il Bot giusto, il segretario sceglie il pianificatore generico: degrado accettabile,
-  nessun errore.
+- the `task`s of the Bots of the same `kind` must be **mutually exclusive** and start with the outcome
+  verb ("Answers…", "Researches…", "Plans…", "Fixes…");
+- the secretary's prompt names the **category** ("the bot whose task says it answers questions"), never
+  the id, as the `presets_that_open_or_change_work_say_how_to_choose_the_bot` test requires;
+- if the user deleted the right Bot, the secretary chooses the generic planner: acceptable degradation,
+  no error.
 
 ---
 
-## 4. Pool di Bot proposta
+## 4. Proposed Bot pool
 
-Tutti con `agent: None` (agente del workspace), modello per **fascia** (mai per nome), skill del plugin. "Seeded"
-indica se la migrazione li crea; "spento" che li crea con `enabled: false` (campo esistente di `AgentBot`): visibili e
-pronti, ma esclusi dal segretario (`bot_choice::describe` filtra gli abilitati) e dal pianificatore (le istruzioni
-vietano i Bot non abilitati).
+All with `agent: None` (the workspace agent), model by **tier** (never by name), plugin skill. "Seeded"
+means the migration creates them; "off" that it creates them with `enabled: false` (an existing
+`AgentBot` field): visible and ready, but excluded by the secretary (`bot_choice::describe` filters the
+enabled ones) and by the planner (the instructions forbid the disabled Bots).
 
-### 4.1 Tabella riassuntiva
+### 4.1 Summary table
 
-| Id | Nome | Kinds | Fascia | Effort | Skill | Stato | Priorità |
+| Id | Name | Kinds | Tier | Effort | Skill | Status | Priority |
 |---|---|---|---|---|---|---|---|
-| `general` | General | `[work]` | Default | — | — | esistente, `task` da precisare | must |
-| `planner` | Planner | `[plan]` | Strong | high | — | esistente, `task` da precisare | must |
-| `reviewer` | Reviewer | `[review]` | Strong | high | — | invariato | — |
-| `intake` | Intake | `[]` | Strong | high | `task-intake` | invariato | — |
-| `setup` | Setup | `[]` | Standard | medium | `project-setup` | invariato | — |
-| `skill-wizard` | Skill Wizard | `[]` | Standard | medium | `skill-wizard` | invariato | — |
-| `quick-answer` | Quick Answer | `[plan]` | Standard | low | `code-answer` | **nuovo**, seeded acceso | must |
-| `researcher` | Researcher | `[plan]` | Strong | high | `code-research` | **nuovo**, seeded acceso | should |
-| `bug-fixer` | Bug Fixer | `[work]` | Strong | high | `bug-fix` | **nuovo**, seeded acceso | must |
-| `test-writer` | Test Writer | `[work]` | Standard | medium | `test-qa` | **nuovo**, seeded acceso | should |
-| `docs-writer` | Docs Writer | `[work]` | Standard | medium | `docs-writer` | **nuovo**, seeded acceso | should |
-| `refactorer` | Refactorer | `[work]` | Strong | high | `safe-refactor` | **nuovo**, seeded acceso | could |
-| `git-operator` | Git Operator | `[work]` | Strong | medium | `git-ops` | **nuovo**, seeded **spento** | could |
-| `release` | Release | `[work]` | Strong | high | `release-prep` | **nuovo**, seeded **spento** | could |
-| (esempio) | Security Reviewer | `[review]` | Strong | high | skill utente | **non predefinito**: esempio in documentazione | — |
-| (esempio) | Feature (stack X) | `[work]` | Default | — | skill utente con le convenzioni del progetto | **non predefinito** | — |
+| `general` | General | `[work]` | Default | — | — | existing, `task` to be refined | must |
+| `planner` | Planner | `[plan]` | Strong | high | — | existing, `task` to be refined | must |
+| `reviewer` | Reviewer | `[review]` | Strong | high | — | unchanged | — |
+| `intake` | Intake | `[]` | Strong | high | `task-intake` | unchanged | — |
+| `setup` | Setup | `[]` | Standard | medium | `project-setup` | unchanged | — |
+| `skill-wizard` | Skill Wizard | `[]` | Standard | medium | `skill-wizard` | unchanged | — |
+| `quick-answer` | Quick Answer | `[plan]` | Standard | low | `code-answer` | **new**, seeded on | must |
+| `researcher` | Researcher | `[plan]` | Strong | high | `code-research` | **new**, seeded on | should |
+| `bug-fixer` | Bug Fixer | `[work]` | Strong | high | `bug-fix` | **new**, seeded on | must |
+| `test-writer` | Test Writer | `[work]` | Standard | medium | `test-qa` | **new**, seeded on | should |
+| `docs-writer` | Docs Writer | `[work]` | Standard | medium | `docs-writer` | **new**, seeded on | should |
+| `refactorer` | Refactorer | `[work]` | Strong | high | `safe-refactor` | **new**, seeded on | could |
+| `git-operator` | Git Operator | `[work]` | Strong | medium | `git-ops` | **new**, seeded **off** | could |
+| `release` | Release | `[work]` | Strong | high | `release-prep` | **new**, seeded **off** | could |
+| (example) | Security Reviewer | `[review]` | Strong | high | user skill | **non-default**: example in documentation | — |
+| (example) | Feature (stack X) | `[work]` | Default | — | user skill with the project conventions | **non-default** | — |
 
-Totale predefiniti: da 6 a 14 (12 accesi). Il limite di leggibilità è il system prompt del segretario: solo i Bot
-con `plan` entrano nel suo elenco (3 righe), quindi la crescita dei Bot `work` non pesa sul segretario; pesa su
-`get_workspace_settings.bots` del pianificatore, che è un coding agent con contesto ampio.
+Total defaults: from 6 to 14 (12 on). The readability limit is the secretary's system prompt: only the
+Bots with `plan` enter its list (3 lines), so the growth of the `work` Bots doesn't weigh on the
+secretary; it weighs on the planner's `get_workspace_settings.bots`, which is a coding agent with a large
+context.
 
-### 4.2 Bot esistenti da modificare
+### 4.2 Existing Bots to modify
 
-**`general`** — resta il ripiego e il Bot delle feature (R5). Un Bot "feature" separato è **sconsigliato**: sarebbe
-identico a General e renderebbe ambigua la scelta.
+**`general`** — remains the fallback and the feature Bot (R5). A separate "feature" Bot is **advised
+against**: it would be identical to General and would make the choice ambiguous.
 
-- `task` proposto: `General-purpose coding agent: new features and any change no specialized bot covers.`
-- Modello `Default` invariato: rispetta la scelta dei worker del workspace (`worker_agents[<agente>].model`), che è
-  la leva che l'utente ha già.
+- proposed `task`: `General-purpose coding agent: new features and any change no specialized bot covers.`
+- Model `Default` unchanged: it respects the choice of the workspace's workers
+  (`worker_agents[<agent>].model`), which is the lever the user already has.
 
-**`planner`** — il `task` va reso esclusivo rispetto ai due nuovi Bot di `plan`.
+**`planner`** — the `task` must be made exclusive relative to the two new `plan` Bots.
 
-- `task` proposto: `Plans changes to the project: explores the repository read-only and proposes queue tasks.`
+- proposed `task`: `Plans changes to the project: explores the repository read-only and proposes queue tasks.`
 
-### 4.3 Bot nuovi
+### 4.3 New Bots
 
 **`quick-answer` — Quick Answer** (R2, R3)
 
 - `task`: `Answers a quick question about the code or its git history, read-only, in a few lines. Changes nothing and proposes nothing.`
-- Kinds `[plan]`: è l'unico `kind` che oggi (a) un segretario può aprire, (b) gira in un worktree isolato in sola
-  lettura (`board/plan.rs`, `TaskKind::isolated`; [BOARD.MD](BOARD.MD), "Task di pianificazione") e (c) restituisce
-  il report intero al thread. **Richiede** il nuovo esito "Answer" nelle istruzioni del pianificatore (§7, T1).
-- Fascia `Standard`, effort `low`: leggere qualche file e rispondere non richiede il modello forte; è la richiesta più
-  frequente, quindi è dove il costo conta di più. Su OpenCode l'effort si scarta: resta il modello "mini".
-- Rischio: basso (sola lettura, worktree). Rischio residuo: una domanda che in realtà chiede una modifica; la skill
-  dice di rispondere e di suggerire all'utente di chiedere la modifica, senza proporla.
+- Kinds `[plan]`: it's the only `kind` that today (a) a secretary can open, (b) runs in an isolated
+  read-only worktree (`board/plan.rs`, `TaskKind::isolated`; [BOARD.MD](BOARD.MD), "Planning tasks"), and
+  (c) returns the whole report to the thread. It **requires** the new "Answer" outcome in the planner
+  instructions (§7, T1).
+- Tier `Standard`, effort `low`: reading a few files and answering doesn't need the strong model; it's the
+  most frequent request, so that's where cost matters most. On OpenCode the effort is discarded: the
+  "mini" model remains.
+- Risk: low (read-only, worktree). Residual risk: a question that actually asks for a modification; the
+  skill says to answer and suggest the user ask for the modification, without proposing it.
 
 **`researcher` — Researcher** (R4)
 
 - `task`: `Researches a technical question in depth, read-only: options, feasibility, risks and effort, in a structured report. May propose tasks only if the user asked for them.`
-- Kinds `[plan]`, fascia `Strong`, effort `high`: il valore è nell'analisi (confronti, rischi, stime), dove il
-  modello forte ripaga. Esito: "Answer" con un report strutturato, oppure (se la richiesta lo chiedeva) una proposta
-  come il Planner.
-- Giustificazione della separazione da `quick-answer`: costo (la stessa domanda fatta a un `strong/high` costa
-  diverse volte tanto) e forma dell'esito (tre righe contro un report). Separazione dal `planner`: l'esito atteso
-  è conoscenza, non task.
+- Kinds `[plan]`, tier `Strong`, effort `high`: the value is in the analysis (comparisons, risks,
+  estimates), where the strong model pays off. Outcome: "Answer" with a structured report, or (if the
+  request asked for it) a proposal like the Planner.
+- Justification for separating it from `quick-answer`: cost (the same question asked to a
+  `strong/high` costs several times more) and outcome form (three lines versus a report). Separation
+  from the `planner`: the expected outcome is knowledge, not tasks.
 
 **`bug-fixer` — Bug Fixer** (R6)
 
 - `task`: `Fixes a reported bug: reproduces it, adds a failing regression test, fixes the root cause and verifies.`
-- Kinds `[work]`, fascia `Strong`, effort `high`: le istruzioni del pianificatore già prescrivono `strong` per i
-  "hard bugs"; un Bot dedicato rende la scelta esplicita invece che un override di `model`.
-- Rischio: medio (cambia codice), mitigato dalla review di obiettivo che il pianificatore aggiunge per "the fix of a
-  hard bug".
+- Kinds `[work]`, tier `Strong`, effort `high`: the planner instructions already prescribe `strong` for
+  "hard bugs"; a dedicated Bot makes the choice explicit instead of a `model` override.
+- Risk: medium (changes code), mitigated by the goal review the planner adds for "the fix of a hard bug".
 
 **`test-writer` — Test Writer** (R8)
 
 - `task`: `Adds or improves automated tests for existing behaviour, following the project's test conventions; changes production code only to make it testable.`
-- Kinds `[work]`, fascia `Standard`, effort `medium`: lavoro ben definito, ripetitivo. Coerente con lo standard dei
-  worker (`board/prompts/engineering_standard.md`, regole *Tests are part of the change* ed *E2E scenarios*) che la
-  skill non deve ripetere.
+- Kinds `[work]`, tier `Standard`, effort `medium`: well-defined, repetitive work. Consistent with the
+  worker standard (`board/prompts/engineering_standard.md`, rules *Tests are part of the change* and *E2E
+  scenarios*) which the skill mustn't repeat.
 
 **`docs-writer` — Docs Writer** (R9)
 
 - `task`: `Writes or updates documentation (README, guides, comments) for the stated audience and language; does not change behaviour.`
-- Kinds `[work]`, fascia `Standard`, effort `medium`. Il punto di valore è la regola "scrivi per il lettore
-  dichiarato" (la persona chiede guide per non tecnici), che il Bot generico non ha.
+- Kinds `[work]`, tier `Standard`, effort `medium`. The value point is the rule "write for the stated
+  reader" (the persona asks for guides for non-technical people), which the generic Bot doesn't have.
 
 **`refactorer` — Refactorer** (R7)
 
 - `task`: `Restructures existing code without changing its behaviour, in small verified steps, with tests run before and after.`
-- Kinds `[work]`, fascia `Strong`, effort `high`: il rischio della persona è alto (non può accorgersi di una
-  regressione), quindi qualità massima. Priorità "could": richiesta rara.
+- Kinds `[work]`, tier `Strong`, effort `high`: the persona's risk is high (she can't notice a
+  regression), so maximum quality. Priority "could": rare request.
 
-**`git-operator` — Git Operator** (R11) — seeded **spento**
+**`git-operator` — Git Operator** (R11) — seeded **off**
 
 - `task`: `Performs git maintenance asked by the user (branch cleanup, conflict resolution, reverting a change) safely: never rewrites shared history or force-pushes.`
-- Kinds `[work]`, fascia `Strong` (gli errori costano lavoro perso), effort `medium` (le operazioni sono brevi).
-- Perché spento: è l'unico Bot che deve usare comandi git che cambiano stato fuori dal flusso di consegna. Il worker
-  gira già in un worktree con istruzioni di consegna (`board/texts.rs`); operazioni come "elimina i branch vecchi"
-  toccano il repository condiviso. Verificato nel codice il caso del task che non produce commit: `complete_task` non
-  richiede `commit` (`board/report.rs`, `parse_report_fields`), il diffstat "no committed changes"
-  (`automation/worktrees.rs`) è solo informativo, l'esito è Done e worktree e branch si puliscono alla chiusura. Nelle
-  consegne local merge, commit e push il flusso si conclude pulito; in modalità **pr** invece `gh pr create` fallisce
-  ("No commits between ...") se il worker segue alla lettera i passi di consegna (`board/texts.rs`, `delivery_steps`
-  e `GIT_DONE`), che non prevedono il caso senza commit. Per Git Operator il caso è coperto dalla skill `git-ops`
-  (`agents/presets/git-ops.md`): senza un commit proprio il worker salta commit, push, PR e merge e chiude
-  `completed` senza `commit`. Resta aperto per gli altri Bot: una riga per il task senza commit nei passi di
-  consegna generici (miglioramento a parte).
-- Le domande su git in sola lettura (R3) **non** vanno qui ma a `quick-answer`.
+- Kinds `[work]`, tier `Strong` (mistakes cost lost work), effort `medium` (the operations are short).
+- Why off: it's the only Bot that must use state-changing git commands outside the delivery flow. The
+  worker already runs in a worktree with delivery instructions (`board/texts.rs`); operations like "delete
+  old branches" touch the shared repository. Verified in the code for the task that produces no commit:
+  `complete_task` doesn't require `commit` (`board/report.rs`, `parse_report_fields`), the "no committed
+  changes" diffstat (`automation/worktrees.rs`) is informational only, the outcome is Done and worktree and
+  branch are cleaned up at close. In local merge, commit, and push deliveries the flow ends cleanly; in
+  **pr** mode instead `gh pr create` fails ("No commits between ...") if the worker follows the delivery
+  steps literally (`board/texts.rs`, `delivery_steps` and `GIT_DONE`), which don't cover the no-commit case.
+  For Git Operator the case is covered by the `git-ops` skill (`agents/presets/git-ops.md`): without a
+  commit of its own the worker skips commit, push, PR, and merge and closes `completed` without `commit`.
+  It remains open for the other Bots: a line for the no-commit task in the generic delivery steps (a
+  separate improvement).
+- Read-only git questions (R3) **don't** go here but to `quick-answer`.
 
-**`release` — Release** (R12) — seeded **spento**
+**`release` — Release** (R12) — seeded **off**
 
 - `task`: `Prepares a release: version bump, changelog and release notes from the merged work; never publishes, tags remotely or deploys without the user's explicit confirmation.`
-- Kinds `[work]`, fascia `Strong`, effort `high`. Spento perché gli effetti (pubblicazione, deploy) sono esterni e
-  irreversibili e dipendono dal progetto; l'utente lo accende quando lo configura (eventualmente con una skill
-  utente con i comandi del suo progetto, vedi §5.3).
+- Kinds `[work]`, tier `Strong`, effort `high`. Off because the effects (publication, deploy) are external
+  and irreversible and depend on the project; the user enables it when configuring it (possibly with a
+  user skill with their project's commands, see §5.3).
 
-### 4.4 Esempi non predefiniti
+### 4.4 Non-default examples
 
-Da documentare (es. in [BOARD.MD](BOARD.MD) o nella UI dei Bot come "idee"), non da creare:
+To document (e.g. in [BOARD.MD](BOARD.MD) or in the Bots UI as "ideas"), not to create:
 
-- **Security Reviewer** (`[review]`, Strong/high, skill utente con la checklist dell'organizzazione): una seconda
-  review indipendente; predefinirlo raddoppierebbe il costo di ogni review.
-- **Bot su un altro agente** (es. il Reviewer su OpenCode per una review indipendente): già previsto da
-  `planner_instructions.md` ("a Bot that uses that agent") e dai Bot derivati (`bots/derived.rs`).
-- **Bot di stack** (una skill utente con le convenzioni del progetto): l'utente lo crea con Skill Wizard.
+- **Security Reviewer** (`[review]`, Strong/high, user skill with the organisation's checklist): a second
+  independent review; making it a default would double the cost of every review.
+- **Bot on another agent** (e.g. the Reviewer on OpenCode for an independent review): already provided for
+  by `planner_instructions.md` ("a Bot that uses that agent") and by the derived Bots
+  (`bots/derived.rs`).
+- **Stack Bot** (a user skill with the project's conventions): the user creates it with Skill Wizard.
 
-### 4.5 Compatibilità con più agenti
+### 4.5 Compatibility with multiple agents
 
-- Nessun preset nomina un modello (`ModelChoice::Tier`), quindi la pool vale con Claude Code e OpenCode; il test
-  `presets_are_well_formed` lo garantisce già.
-- Su OpenCode l'effort si scarta (§1.4): `quick-answer` (Standard/low) e `test-writer` (Standard/medium) diventano
-  equivalenti per costo; accettabile, perché la differenza di esito sta nella skill.
-- Le skill nuove vanno spedite nel pacchetto di entrambe le integrazioni (`plugin_skills` di
-  `agents/claude_code/plugin_skills.rs` e `agents/opencode/plugin_skills.rs`): avviene da sé per ogni voce di
-  `agents::presets::PRESETS` ([BOARD.MD](BOARD.MD), "Skill del plugin e Bot"); verificato nel codice che una skill
-  nuova richiede l'aggiornamento del pacchetto su entrambe le integrazioni: la versione del pacchetto dipende dal
-  testo di tutte le skill (`version_of` in `agents/opencode/plugin.rs`, `plugin_version` in
-  `agents/claude_code/plugin.rs`), quindi la prontezza diventa `Outdated` finché l'utente non lo aggiorna (per
-  OpenCode le skill registrate a runtime sono `SKILL_IDS` dell'`index.ts` generato). Nel frattempo l'AgentGate
-  (`board/agent_gate.rs`) tiene i task dell'agente in `queued` con il motivo visibile; l'aggiornamento si fa dal
-  dialogo dei plugin, che riavvia l'app. Dopo l'aggiornamento vanno riavviate solo le sessioni interattive già
-  aperte: i worker partono già con il pacchetto nuovo. All'accettazione (`board/agent.rs`, `resolve_with_bot`) si
-  rifiuta un Bot solo se l'agente non sa caricarne la skill (skill sconosciuta alla build), non se la skill non è
-  ancora installata.
-- Le fasce sono due: se si vuole una fascia economica vera per `quick-answer` serve una terza fascia (`Light`/`Fast`)
-  nel contratto (§8, D2).
+- No preset names a model (`ModelChoice::Tier`), so the pool applies with Claude Code and OpenCode; the
+  `presets_are_well_formed` test already guarantees it.
+- On OpenCode the effort is discarded (§1.4): `quick-answer` (Standard/low) and `test-writer`
+  (Standard/medium) become equivalent in cost; acceptable, because the outcome difference is in the skill.
+- The new skills must be shipped in both integrations' packages (`plugin_skills` of
+  `agents/claude_code/plugin_skills.rs` and `agents/opencode/plugin_skills.rs`): it happens on its own for
+  every entry of `agents::presets::PRESETS` ([BOARD.MD](BOARD.MD), "Plugin skills and Bots"); verified in
+  the code that a new skill requires updating the package on both integrations: the package version depends
+  on the text of all the skills (`version_of` in `agents/opencode/plugin.rs`, `plugin_version` in
+  `agents/claude_code/plugin.rs`), so readiness becomes `Outdated` until the user updates it (for OpenCode
+  the runtime-registered skills are `SKILL_IDS` of the generated `index.ts`). Meanwhile the `AgentGate`
+  (`board/agent_gate.rs`) keeps the agent's tasks `queued` with the reason visible; the update is done from
+  the plugins dialog, which restarts the app. After the update only the already-open interactive sessions
+  need restarting: workers start with the new package already. At acceptance (`board/agent.rs`,
+  `resolve_with_bot`) a Bot is refused only if the agent can't load its skill (skill unknown to the build),
+  not if the skill isn't installed yet.
+- There are two tiers: to have a real cheap tier for `quick-answer`, a third tier (`Light`/`Fast`) is
+  needed in the contract (§8, D2).
 
 ---
 
-## 5. Pool di skill proposta
+## 5. Proposed skill pool
 
-### 5.1 Vincoli comuni (verificati nei test di `agents/presets.rs`)
+### 5.1 Common constraints (verified in the `agents/presets.rs` tests)
 
-- id kebab-case = nome della cartella e del frontmatter `name`; `description` obbligatoria;
-- testo **ASCII**, fine riga LF, in inglese;
-- **nessun nome di agente o modello** (test `skills_name_no_agent_and_no_model`, con elenco di nomi vietati);
-- le skill dei worker non ripetono lo standard dei worker (`engineering_standard.md`) né le istruzioni di consegna: le
-  istruzioni del task hanno la precedenza in caso di conflitto (`texts/skill.rs`);
-- **rischio di attivazione spontanea**: le skill del plugin compaiono anche nelle sessioni interattive dell'utente
-  (sono nell'elenco delle skill dell'agente come `cli-companion-notify:<id>`). Una descrizione generica ("Use when
-  fixing a bug") farebbe caricare `bug-fix` in qualunque sessione. Ogni `description` delle skill da worker deve
-  quindi dire che vale **solo per un task di cli-companion il cui Bot la nomina**, come già fanno le skill
-  esistenti con "Only works inside a cli-companion terminal".
+- kebab-case id = folder name and frontmatter `name`; `description` required;
+- **ASCII** text, LF line endings, in English;
+- **no agent or model name** (test `skills_name_no_agent_and_no_model`, with a list of forbidden names);
+- the worker skills don't repeat the worker standard (`engineering_standard.md`) or the delivery
+  instructions: the task's instructions take precedence in case of conflict (`texts/skill.rs`);
+- **risk of spontaneous activation**: the plugin skills also appear in the user's interactive sessions
+  (they're in the agent's skill list as `cli-companion-notify:<id>`). A generic description ("Use when
+  fixing a bug") would make `bug-fix` load in any session. Every worker-skill `description` must therefore
+  say it applies **only to a cli-companion task whose Bot names it**, as the existing skills already do
+  with "Only works inside a cli-companion terminal".
 
-Struttura comune delle bozze: `## When this applies`, `## Rules`, `## Workflow`, `## Report` (cosa mettere in
-`complete_task.summary`).
+Common structure of the drafts: `## When this applies`, `## Rules`, `## Workflow`, `## Report` (what to
+put in `complete_task.summary`).
 
-### 5.2 Skill nuove
+### 5.2 New skills
 
-**`code-answer`** — per `quick-answer` (task `plan`)
+**`code-answer`** — for `quick-answer` (`plan` task)
 
-- Scopo: rispondere a una domanda breve leggendo il minimo indispensabile.
-- Bozza:
+- Purpose: answer a short question by reading the minimum necessary.
+- Draft:
 
   ```markdown
   ---
@@ -520,252 +544,261 @@ Struttura comune delle bozze: `## When this applies`, `## Rules`, `## Workflow`,
   of the question; name files only when the user needs them; say what you could not verify.
   ```
 
-**`code-research`** — per `researcher` (task `plan`)
+**`code-research`** — for `researcher` (`plan` task)
 
-- Scopo: indagine tecnica con esito strutturato (R4), anche R&D di fattibilità.
-- Regole chiave: sola lettura; esperimenti solo con build/test i cui output sono ignorati da git (stessa regola di
-  `planner_instructions.md`); fonti esterne solo se l'agente ha accesso alla rete e citandole; **report** con
-  sezioni `Question`, `Findings`, `Options` (pro, contro, effort relativo), `Recommendation`, `Open points`; proposta
-  di task solo se la richiesta la chiede.
+- Purpose: technical investigation with a structured outcome (R4), also feasibility R&D.
+- Key rules: read-only; experiments only with build/test whose output git ignores (same rule as
+  `planner_instructions.md`); external sources only if the agent has network access and citing them;
+  **report** with sections `Question`, `Findings`, `Options` (pros, cons, relative effort),
+  `Recommendation`, `Open points`; task proposal only if the request asks for it.
 
-**`bug-fix`** — per `bug-fixer` (task `work`)
+**`bug-fix`** — for `bug-fixer` (`work` task)
 
-- Regole chiave: riprodurre prima di toccare il codice (test che fallisce, o passi documentati se non automatizzabile);
-  correggere la causa, non il sintomo; la regressione resta come test; se il bug non si riproduce, `ask_user` o
-  chiusura `failed` con i passi provati, **mai** una correzione alla cieca; nel report: causa, correzione, test.
+- Key rules: reproduce before touching the code (a failing test, or documented steps if not automatable);
+  fix the cause, not the symptom; the regression stays as a test; if the bug doesn't reproduce, `ask_user`
+  or close `failed` with the tried steps, **never** a blind fix; in the report: cause, fix, test.
 
-**`test-qa`** — per `test-writer` (task `work`)
+**`test-qa`** — for `test-writer` (`work` task)
 
-- Regole chiave: seguire framework e convenzioni esistenti, nessun framework nuovo senza che la specifica lo chieda
-  (coerente con le regole E2E di `planner_instructions.md`: "Without a suite, write no scenarios and do not propose to
-  set one up"); test deterministici; un test che rivela un bug non si "aggiusta": si segnala in `follow_ups`.
+- Key rules: follow the existing framework and conventions, no new framework without the spec asking for
+  it (consistent with the E2E rules of `planner_instructions.md`: "Without a suite, write no scenarios and
+  do not propose to set one up"); deterministic tests; a test that reveals a bug isn't "fixed": it's
+  reported in `follow_ups`.
 
-**`docs-writer`** — per `docs-writer` (task `work`)
+**`docs-writer`** — for `docs-writer` (`work` task)
 
-- Regole chiave: individuare lettore e lingua dalla specifica (default: la lingua della richiesta); per un lettore non
-  tecnico niente gergo e passi numerati; verificare ogni comando o percorso citato nel repository; non cambiare
-  codice se non nei commenti.
+- Key rules: identify reader and language from the spec (default: the request's language); for a
+  non-technical reader no jargon and numbered steps; verify every command or path cited in the repository;
+  don't change code except in comments.
 
-**`safe-refactor`** — per `refactorer` (task `work`)
+**`safe-refactor`** — for `refactorer` (`work` task)
 
-- Regole chiave: test verdi prima di iniziare (se mancano sul codice toccato, scriverli prima); passi piccoli, ognuno
-  verificato; nessun cambio di comportamento, API pubblica o formato dei dati salvo richiesta; nel report l'elenco
-  dei passi e la prova dell'equivalenza.
+- Key rules: green tests before starting (if they're missing on the touched code, write them first); small
+  steps, each verified; no change of behaviour, public API, or data format unless requested; in the report
+  the list of steps and the proof of equivalence.
 
-**`git-ops`** — per `git-operator` (task `work`)
+**`git-ops`** — for `git-operator` (`work` task)
 
-- Regole di sicurezza (bloccanti):
-  - mai `push --force`/`--force-with-lease` su branch condivisi, mai riscrivere la storia di `main` o del branch base;
-  - mai `reset --hard`, `clean -fd`, `branch -D`, `stash drop`, eliminazione di branch remoti **senza** una conferma
-    ottenuta con `ask_user` che elenca esattamente cosa si perde;
-  - prima di ogni operazione distruttiva, un riferimento di salvataggio (tag o branch locale `backup/<data>`)
-    citato nel report;
-  - git in un worktree del task, non nel checkout dell'utente, salvo che la specifica lo chieda; mai `stash` sullo
-    stack condiviso (stesso rischio documentato per i worktree);
-  - nel report: comandi eseguiti, stato prima e dopo, come tornare indietro.
+- Safety rules (blocking):
+  - never `push --force`/`--force-with-lease` on shared branches, never rewrite the history of `main` or
+    the base branch;
+  - never `reset --hard`, `clean -fd`, `branch -D`, `stash drop`, or deleting remote branches **without**
+    a confirmation obtained with `ask_user` listing exactly what's lost;
+  - before every destructive operation, a save reference (tag or local branch `backup/<date>`) cited in the
+    report;
+  - git in the task's worktree, not in the user's checkout, unless the spec asks for it; never `stash` on
+    the shared stack (the same risk documented for worktrees);
+  - in the report: commands run, state before and after, how to go back.
 
-**`release-prep`** — per `release` (task `work`)
+**`release-prep`** — for `release` (`work` task)
 
-- Regole chiave: version bump e changelog dai commit integrati; comandi di build e pubblicazione **solo** quelli
-  documentati dal progetto; pubblicazione, tag remoti e deploy solo dopo `ask_user` con il riepilogo; senza
-  istruzioni di rilascio nel repository, chiudere `failed` chiedendo di configurarle (eventualmente con una skill
-  utente).
+- Key rules: version bump and changelog from the integrated commits; build and publish commands **only**
+  those documented by the project; publication, remote tags, and deploy only after `ask_user` with the
+  summary; without release instructions in the repository, close `failed` asking to configure them
+  (possibly with a user skill).
 
-### 5.3 Skill esistenti da modificare
+### 5.3 Existing skills to modify
 
-- **`task-intake`** (`agents/presets/task-intake.md`): la sezione sui Bot cita `general` / `reviewer` / `planner`
-  ([BOARD.MD](BOARD.MD), "Skill del plugin e Bot"); va generalizzata a "scegli fra i Bot con il `kind` giusto per
-  `task`", come fa già `planner_instructions.md`, così i Bot nuovi vengono usati anche dall'Intake interattivo.
-- **`skill-wizard`** (`agents/presets/skill-wizard.md`): prima di creare una skill, confrontare la richiesta con le
-  skill del plugin (elencate dall'app) e suggerire di usare o specializzare un Bot esistente invece di duplicare
-  (es. "le nostre regole sui bug" = skill utente da dare a un Bot derivato da Bug Fixer, non una copia di `bug-fix`).
-  **Fatto (T8)**: `list_skills` restituisce solo le skill dell'utente; le skill del plugin (nome e descrizione)
-  sono nel campo `get_workspace_settings.plugin_skills` (`automation/settings.rs`), che la skill legge insieme ai
-  `bots` (sezione "Do not duplicate a plugin skill").
+- **`task-intake`** (`agents/presets/task-intake.md`): the section about the Bots cites `general` /
+  `reviewer` / `planner` ([BOARD.MD](BOARD.MD), "Plugin skills and Bots"); it should be generalised to
+  "choose among the Bots with the right `kind` for the `task`", as `planner_instructions.md` already does,
+  so the new Bots are also used by interactive Intake.
+- **`skill-wizard`** (`agents/presets/skill-wizard.md`): before creating a skill, compare the request with
+  the plugin skills (listed by the app) and suggest using or specialising an existing Bot instead of
+  duplicating (e.g. "our rules on bugs" = a user skill to give to a Bot derived from Bug Fixer, not a copy
+  of `bug-fix`). **Done (T8)**: `list_skills` returns only the user's skills; the plugin skills (name and
+  description) are in the `get_workspace_settings.plugin_skills` field (`automation/settings.rs`), which
+  the skill reads together with `bots` (section "Do not duplicate a plugin skill").
 
-### 5.4 Come evitare duplicazioni con le skill utente
+### 5.4 How to avoid duplications with user skills
 
-- Spazi dei nomi separati: le skill del plugin si caricano come `cli-companion-notify:<id>`, quelle dell'utente con il
-  loro nome (`worker_skill_invocation`), quindi non collidono mai nel caricamento.
-- Un Bot ha **una** skill (`AgentBot.skill: Option<SkillRef>`): per combinare regole del progetto e skill del plugin
-  l'utente crea una skill utente che le include; Skill Wizard lo suggerisce (§5.3).
-- I preset non dipendono mai da skill utente (test `presets_are_well_formed`: la skill deve essere del plugin).
+- Separate namespaces: the plugin skills load as `cli-companion-notify:<id>`, the user ones with their own
+  name (`worker_skill_invocation`), so they never collide when loading.
+- A Bot has **one** skill (`AgentBot.skill: Option<SkillRef>`): to combine project rules and a plugin skill
+  the user creates a user skill that includes them; Skill Wizard suggests it (§5.3).
+- Presets never depend on user skills (test `presets_are_well_formed`: the skill must be a plugin one).
 
 ---
 
-## 6. Matrice di instradamento
+## 6. Routing matrix
 
-Segretario = quello che l'utente probabilmente menziona; tra parentesi l'alternativa (colonna storica: i segretari sono
-stati tolti nella 0.32). "Plan→Work" = un task `plan` che
-propone task `work`, eseguiti dopo l'accettazione.
+Secretary = the one the user probably mentions; the alternative in parentheses (historical column: the
+secretaries were removed in 0.32). "Plan→Work" = a `plan` task that proposes `work` tasks, run after
+acceptance.
 
-| # | Richiesta | Segretario | Tipo di task | Bot | Skill | Fascia / effort |
+| # | Request | Secretary | Task type | Bot | Skill | Tier / effort |
 |---|---|---|---|---|---|---|
-| R1 | Stato del progetto | Cronista (Coordinatore) | nessuno | — | — | modello del segretario |
-| R2 | Domanda veloce sul codice | Coordinatore (Analista) | `plan`, esito Answer | `quick-answer` | `code-answer` | Standard / low |
-| R3 | Domanda su git / storia | Coordinatore | `plan`, esito Answer | `quick-answer` | `code-answer` | Standard / low |
-| R4 | Ricerca / R&D / esplorazione | Coordinatore (Analista) | `plan`, esito Answer (o proposta se chiesta) | `researcher` | `code-research` | Strong / high |
-| R5 | Sviluppo feature | Coordinatore (Analista se vaga) | Plan→Work (+ review se ≥2 task) | `planner` → `general` (+ `reviewer`) | — | Strong/high → Default (+ Strong/high) |
-| R6 | Correzione bug | Coordinatore | Plan→Work + review | `planner` → `bug-fixer` + `reviewer` | `bug-fix` | Strong/high → Strong/high |
-| R7 | Refactoring | Coordinatore | Plan→Work + review | `planner` → `refactorer` + `reviewer` | `safe-refactor` | Strong/high → Strong/high |
-| R8 | Test / QA | Coordinatore | Plan→Work | `planner` → `test-writer` | `test-qa` | Strong/high → Standard/medium |
-| R9 | Documentazione | Coordinatore | Plan→Work | `planner` → `docs-writer` | `docs-writer` | Strong/high → Standard/medium |
-| R10 | Review | Coordinatore | Plan→Review (o review di obiettivo automatica) | `planner` → `reviewer` | — | Strong/high |
-| R11 | Operazioni git | Coordinatore | Plan→Work | `planner` → `git-operator` (se acceso; altrimenti il pianificatore chiede di accenderlo) | `git-ops` | Strong/high → Strong/medium |
-| R12 | Release / deploy | Coordinatore | Plan→Work | `planner` → `release` (se acceso) | `release-prep` | Strong/high → Strong/high |
-| R13 | Gestione della coda | Operatore (opt-in) | nessuno (azione o scheda di conferma) | — | — | modello del segretario |
-| R14 | Setup / configurazione | nessuno: il segretario indica il tab | sessione interattiva | `setup` | `project-setup` | Standard / medium |
-| R15 | Creazione di skill | nessuno: il segretario indica il tab | sessione interattiva | `skill-wizard` | `skill-wizard` | Standard / medium |
-| R16 | Idea vaga | Analista (Coordinatore con una domanda) | intervista → Plan→Work | `planner` → come R5 | — | come R5 |
+| R1 | Project status | Reporter (Coordinator) | none | — | — | the secretary's model |
+| R2 | Quick question about the code | Coordinator (Analyst) | `plan`, Answer outcome | `quick-answer` | `code-answer` | Standard / low |
+| R3 | Question about git / history | Coordinator | `plan`, Answer outcome | `quick-answer` | `code-answer` | Standard / low |
+| R4 | Research / R&D / exploration | Coordinator (Analyst) | `plan`, Answer outcome (or proposal if asked) | `researcher` | `code-research` | Strong / high |
+| R5 | Feature development | Coordinator (Analyst if vague) | Plan→Work (+ review if ≥2 tasks) | `planner` → `general` (+ `reviewer`) | — | Strong/high → Default (+ Strong/high) |
+| R6 | Bug fix | Coordinator | Plan→Work + review | `planner` → `bug-fixer` + `reviewer` | `bug-fix` | Strong/high → Strong/high |
+| R7 | Refactoring | Coordinator | Plan→Work + review | `planner` → `refactorer` + `reviewer` | `safe-refactor` | Strong/high → Strong/high |
+| R8 | Testing / QA | Coordinator | Plan→Work | `planner` → `test-writer` | `test-qa` | Strong/high → Standard/medium |
+| R9 | Documentation | Coordinator | Plan→Work | `planner` → `docs-writer` | `docs-writer` | Strong/high → Standard/medium |
+| R10 | Review | Coordinator | Plan→Review (or automatic goal review) | `planner` → `reviewer` | — | Strong/high |
+| R11 | Git operations | Coordinator | Plan→Work | `planner` → `git-operator` (if on; otherwise the planner asks to enable it) | `git-ops` | Strong/high → Strong/medium |
+| R12 | Release / deploy | Coordinator | Plan→Work | `planner` → `release` (if on) | `release-prep` | Strong/high → Strong/high |
+| R13 | Queue management | Operator (opt-in) | none (action or confirmation card) | — | — | the secretary's model |
+| R14 | Setup / configuration | none: the secretary points to the tab | interactive session | `setup` | `project-setup` | Standard / medium |
+| R15 | Skill creation | none: the secretary points to the tab | interactive session | `skill-wizard` | `skill-wizard` | Standard / medium |
+| R16 | Vague idea | Analyst (Coordinator with one question) | interview → Plan→Work | `planner` → as R5 | — | as R5 |
 
-Note:
+Notes:
 
-- R11 e R12 con il Bot spento: il pianificatore, per le sue istruzioni ("If the Bot you would need is disabled or not
-  ready, do not propose: complete with the question for the user"), chiude con una domanda che nomina il Bot. È il
-  comportamento voluto: l'utente accende consapevolmente il Bot rischioso.
-- R14 e R15 restano fuori dall'HUB per scelta (le skill sono interattive e propongono impostazioni da approvare).
-  Il Coordinatore deve saperlo dire: oggi nessun prompt di segretario lo menziona (§7, T6).
+- R11 and R12 with the Bot off: the planner, per its instructions ("If the Bot you would need is disabled
+  or not ready, do not propose: complete with the question for the user"), closes with a question naming
+  the Bot. It's the intended behaviour: the user consciously enables the risky Bot.
+- R14 and R15 remain outside the HUB by choice (the skills are interactive and propose settings to
+  approve). The Coordinator must be able to say so: today no secretary prompt mentions it (§7, T6).
 
 ---
 
-## 7. Piano di adozione
+## 7. Adoption plan
 
-### 7.1 Cosa succede a chi ha già i file
+### 7.1 What happens to those who already have the files
 
-| Elemento | Utente nuovo | Utente esistente |
+| Element | New user | Existing user |
 |---|---|---|
-| Bot nuovi | creati dal passo di migrazione v4 (il file nuovo passa da tutti i passi) | creati **una volta** dal passo v4 se l'id manca; nomi liberi come "Researcher 2" se presi |
-| `task` cambiati di `general` / `planner` | dal preset | aggiornati **una volta** dal passo v5 solo se il `task` è ancora il vecchio testo del preset; un testo personalizzato resta (§8, D4) |
-| Segretari (prompt cambiati) | dal seeding | **invariati** finché l'utente non usa «Ripristina predefinito» |
-| Skill del plugin nuove | nel pacchetto dell'agente | al prossimo aggiornamento del pacchetto (prontezza `outdated`) |
-| Task in coda | — | invariati (snapshot del Bot) |
+| New Bots | created by migration step v4 (the new file goes through all steps) | created **once** by step v4 if the id is missing; free names like "Researcher 2" if taken |
+| Changed `task` of `general` / `planner` | from the preset | updated **once** by step v5 only if the `task` is still the preset's old text; a custom text stays (§8, D4) |
+| Secretaries (changed prompts) | from seeding | **unchanged** until the user uses "Restore default" |
+| New plugin skills | in the agent's package | at the next package update (readiness `outdated`) |
+| Queued tasks | — | unchanged (Bot snapshot) |
 
-### 7.2 Task di implementazione (ordinati)
+### 7.2 Implementation tasks (ordered)
 
-Ogni task è pensato per diventare una specifica per un worker. Dimensione: S (< mezza giornata di worker), M, L.
+Every task is designed to become a spec for a worker. Size: S (< half a day of worker), M, L.
 
-**T1 — Esito "Answer" dei task di pianificazione** · must · M · nessuna dipendenza
+**T1 — "Answer" outcome of planning tasks** · must · M · no dependency
 
-- `src-tauri/src/board/prompts/planner_instructions.md`: terzo esito di `complete_task`: se la richiesta è una
-  domanda (o la skill del Bot lo chiede), nessuna proposta, `summary` che inizia con "Answer:".
-- `src-tauri/src/hub/events/texts.rs` (`plan_without_proposal`): titolo diverso per un report che inizia con
-  "Answer:" (es. «Risposta: <titolo>») invece di «Pianificazione conclusa senza proposta».
-- `src/lib/plan.ts`: `planQuestions` non deve trattare le risposte come domande; eventuale `planAnswer` e badge
-  «Risposta» nel dettaglio.
-- Test: `hub/events/texts.rs`, `src-tauri/src/automation/tests/plan.rs`, test del frontend di `plan.ts`.
-- Rischio: le istruzioni del pianificatore sono condivise da tutti i Bot `plan`; l'esito Answer non deve diventare
-  una scorciatoia del Planner per non proporre (regola: solo se la richiesta non chiede modifiche).
+- `src-tauri/src/board/prompts/planner_instructions.md`: a third `complete_task` outcome: if the request
+  is a question (or the Bot's skill asks for it), no proposal, a `summary` starting with "Answer:".
+- `src-tauri/src/hub/events/texts.rs` (`plan_without_proposal`): a different title for a report starting
+  with "Answer:" (e.g. "Answer: <title>") instead of "Planning ended without a proposal".
+- `src/lib/plan.ts`: `planQuestions` mustn't treat answers as questions; an optional `planAnswer` and an
+  "Answer" badge in the detail.
+- Tests: `hub/events/texts.rs`, `src-tauri/src/automation/tests/plan.rs`, frontend tests of `plan.ts`.
+- Risk: the planner instructions are shared by all `plan` Bots; the Answer outcome mustn't become a
+  shortcut for the Planner not to propose (rule: only if the request asks for no modifications).
 
-**T2 — Skill del plugin nuove** · must (`code-answer`, `bug-fix`), should/could (le altre) · M · nessuna dipendenza
+**T2 — New plugin skills** · must (`code-answer`, `bug-fix`), should/could (the others) · M · no
+dependency
 
-- Un file per skill in `src-tauri/src/agents/presets/<id>.md` (bozze in §5.2) e una voce in
+- One file per skill in `src-tauri/src/agents/presets/<id>.md` (drafts in §5.2) and an entry in
   `agents::presets::PRESETS`.
-- I test di `agents/presets.rs` (ASCII, nomi vietati, frontmatter) coprono già i vincoli; aggiornare i test che
-  contano le skill (es. `bots/skills.rs` usa `PLUGIN_SKILLS.len()`: si adatta da solo).
-- Verificare il pacchetto delle due integrazioni (cartelle `skills/<id>/` del plugin Claude Code e comandi di
-  OpenCode) e la prontezza `outdated` dopo l'aggiornamento.
+- The `agents/presets.rs` tests (ASCII, forbidden names, frontmatter) already cover the constraints; update
+  the tests that count the skills (e.g. `bots/skills.rs` uses `PLUGIN_SKILLS.len()`: it adapts on its own).
+- Verify the package of both integrations (the `skills/<id>/` folders of the Claude Code plugin and the
+  OpenCode commands) and the `outdated` readiness after the update.
 
-**T3 — Bot nuovi: preset e migrazione v4** · must · M · dipende da T2 (le skill devono esistere: test
-`presets_are_well_formed`)
+**T3 — New Bots: presets and v4 migration** · must · M · depends on T2 (the skills must exist:
+`presets_are_well_formed` test)
 
-- `src-tauri/src/bots/presets.rs`: nuove voci in `PRESETS` (array a dimensione fissa: da 6 al nuovo numero), con i
-  campi di §4.3; aggiornare `the_presets_come_in_order`, `each_preset_has_the_model_effort_and_skill_of_its_job`,
+- `src-tauri/src/bots/presets.rs`: new entries in `PRESETS` (fixed-size array: from 6 to the new number),
+  with the fields of §4.3; update `the_presets_come_in_order`,
+  `each_preset_has_the_model_effort_and_skill_of_its_job`,
   `each_preset_runs_only_the_task_kinds_of_its_job`.
-- `BotPreset` non ha un campo `enabled`: per i Bot spenti serve un campo `enabled_by_default: bool` (o equivalente)
-  usato da `BotPreset::bot()`, oppure si accettano tutti accesi (§8, D5).
-- `src-tauri/src/bots/migrations.rs`: passo congelato `add_domain_bots` (3→4) che aggiunge i Bot con JSON scritto per
-  esteso (non da `PRESETS`, per la regola dei passi congelati), salta gli id presenti e usa `free_name`.
-  **Attenzione**: `free_name` di `migrations.rs` confronta solo i nomi dei Bot, mentre `agent_bots::ensure_free`
-  vieta anche i nomi dei segretari; un segretario chiamato `researcher` renderebbe il Bot "Researcher" non salvabile
-  dall'editor (`ensure_free` confronta in minuscolo). I nomi con uno spazio ("Quick Answer", "Bug Fixer") non
-  possono mai essere handle di segretario; quelli di una parola ("Researcher", "Release", "Refactorer") sì: il passo
-  deve ricevere anche i nomi dei segretari (oggi non li legge) oppure i preset devono usare nomi con uno spazio.
-- `src-tauri/src/bots.rs`: aggiungere il passo all'elenco; `bots/tests.rs`: `schema_version` 4, fixture v3 → v4,
-  test "un Bot cancellato non ricompare", test `the_steps_match_the_presets_of_the_current_release`.
-- Bindings ts-rs: nessun tipo cambia se non si aggiunge un campo a `AgentBot`; con `enabled_by_default` solo il
-  preset cambia (Rust interno), non `AgentBot.ts`.
+- `BotPreset` has no `enabled` field: for the off Bots an `enabled_by_default: bool` field (or equivalent)
+  is needed, used by `BotPreset::bot()`, or we accept all of them on (§8, D5).
+- `src-tauri/src/bots/migrations.rs`: a frozen `add_domain_bots` step (3→4) that adds the Bots with JSON
+  written out explicitly (not from `PRESETS`, per the frozen-steps rule), skips the present ids, and uses
+  `free_name`. **Warning**: `migrations.rs`'s `free_name` compares only the Bots' names, while
+  `agent_bots::ensure_free` also forbids the secretaries' names; a secretary named `researcher` would make
+  the "Researcher" Bot unsavable from the editor (`ensure_free` compares in lowercase). Names with a space
+  ("Quick Answer", "Bug Fixer") can never be a secretary handle; single-word ones ("Researcher", "Release",
+  "Refactorer") can: the step must also receive the secretaries' names (today it doesn't read them) or the
+  presets must use names with a space.
+- `src-tauri/src/bots.rs`: add the step to the list; `bots/tests.rs`: `schema_version` 4, v3 → v4 fixture,
+  test "a deleted Bot doesn't come back", test `the_steps_match_the_presets_of_the_current_release`.
+- ts-rs bindings: no type changes unless a field is added to `AgentBot`; with `enabled_by_default` only the
+  preset changes (internal Rust), not `AgentBot.ts`.
 
-**T4 — `task` più esclusivi per `general` e `planner`** · must · S · dipende da T3 (stesso file e stessi test)
+**T4 — More exclusive `task` for `general` and `planner`** · must · S · depends on T3 (same file and same
+tests)
 
-- Testi di §4.2 in `bots/presets.rs` e decisione D4 per gli utenti esistenti (nessun passo, o un passo che aggiorna il
-  `task` solo se è ancora identico al vecchio testo del preset: sicuro, perché un testo uguale al vecchio preset non
-  è una personalizzazione).
+- Texts of §4.2 in `bots/presets.rs` and decision D4 for existing users (no step, or a step that updates
+  the `task` only if it's still identical to the preset's old text: safe, because a text equal to the old
+  preset isn't a customisation).
 
-**T5 — Prompt del Coordinatore e dell'Analista** · must · S · dipende da T1 e T3 (il routing nomina categorie di Bot
-che devono esistere)
+**T5 — Coordinator and Analyst prompts** · must · S · depends on T1 and T3 (the routing names Bot
+categories that must exist)
 
-- `src-tauri/src/hub/settings/presets/coordinator.md` e `analyst.md` (bozza in §3.1); test di `presets.rs`
-  (lunghezza, ASCII, "the bots you are given", "kinds", niente `` `general` ``).
-- Avviso nella UI dei segretari quando il prompt di un segretario nato da preset differisce dal preset corrente
-  (proposta: «È disponibile una versione aggiornata: Ripristina predefinito»), così gli utenti esistenti ricevono il
-  routing. Richiede di confrontare `Secretary.system_prompt` con `SecretaryPreset::prompt_text()`: un campo
-  calcolato nella vista o un confronto nel frontend con `HubSecretaryPreset.system_prompt` (già esposto da
-  `presets::views`). Nessun binding nuovo nel secondo caso.
+- `src-tauri/src/hub/settings/presets/coordinator.md` and `analyst.md` (draft in §3.1); `presets.rs` tests
+  (length, ASCII, "the bots you are given", "kinds", no `` `general` ``).
+- A warning in the secretaries UI when a preset-born secretary's prompt differs from the current preset
+  (proposal: "An updated version is available: Restore default"), so existing users receive the routing.
+  Requires comparing `Secretary.system_prompt` with `SecretaryPreset::prompt_text()`: a field computed in
+  the view or a comparison in the frontend with `HubSecretaryPreset.system_prompt` (already exposed by
+  `presets::views`). No new binding in the second case.
 
-**T6 — Il segretario indica i tab per setup e skill** · should · S · dipende da T5
+**T6 — The secretary points to the tabs for setup and skills** · should · S · depends on T5
 
-- Una frase nel prompt del Coordinatore: per configurare il workspace o creare una skill, aprire dal pannello dei
-  terminali il Bot Setup o Skill Wizard. Nessun tool nuovo.
+- One sentence in the Coordinator prompt: to configure the workspace or create a skill, open the Setup or
+  Skill Wizard Bot from the terminal panel. No new tool.
 
-**T7 — `task-intake` generico sui Bot** · should · S · dipende da T3
+**T7 — `task-intake` generic over the Bots** · should · S · depends on T3
 
-- `src-tauri/src/agents/presets/task-intake.md`: scelta del Bot per `kind` e `task`, come `planner_instructions.md`;
-  aggiornare la sezione di [BOARD.MD](BOARD.MD).
+- `src-tauri/src/agents/presets/task-intake.md`: Bot choice by `kind` and `task`, like
+  `planner_instructions.md`; update the section of [BOARD.MD](BOARD.MD).
 
-**T8 — Skill Wizard e skill del plugin** · could · M · dipende da T2
+**T8 — Skill Wizard and plugin skills** · could · M · depends on T2
 
-- Esporre le skill del plugin al Wizard (campo in `get_workspace_settings` o elenco nel testo della skill) e regola
-  anti-duplicazione di §5.3.
+- Expose the plugin skills to the Wizard (a field in `get_workspace_settings` or a list in the skill text)
+  and the anti-duplication rule of §5.3.
 
-**T9 — Tool `open_question_task` con limite nel codice** · could · L · dipende da T1, T3
+**T9 — `open_question_task` tool with the limit in code** · could · L · depends on T1, T3
 
-- Solo se si vuole un segretario che non possa mai avviare modifiche (§3.5): un flag sul Bot (es. `answers_only`) o
-  un `kind` dedicato, con `bot_choice::check` che lo verifica. Impatta `AgentBot` (binding `AgentBot.ts`),
-  migrazione, UI dei Bot. Da non fare prima di aver misurato l'uso di T1–T5.
+- Only if a secretary that can never start modifications is wanted (§3.5): a flag on the Bot (e.g.
+  `answers_only`) or a dedicated `kind`, with `bot_choice::check` verifying it. It affects `AgentBot`
+  (binding `AgentBot.ts`), migration, Bots UI. Not to be done before measuring the use of T1–T5.
 
-**T10 — Fascia economica** · could · L · indipendente
+**T10 — Cheap tier** · could · L · independent
 
-- `ModelTier::Light` (o `Fast`) nel contratto `agents/contracts/models.rs`, voci suggerite per ogni integrazione,
-  `tier_models` con tre fasce, bindings ts-rs di `ModelTier`, UI dell'editor dei Bot, `planner_instructions.md`
-  (testo sulle fasce). Poi `quick-answer` passa a `Light`.
+- `ModelTier::Light` (or `Fast`) in the `agents/contracts/models.rs` contract, suggested entries per
+  integration, `tier_models` with three tiers, ts-rs bindings of `ModelTier`, Bot editor UI,
+  `planner_instructions.md` (text about tiers). Then `quick-answer` moves to `Light`.
 
-**T11 — Documentazione** · must · S · dopo T1–T5
+**T11 — Documentation** · must · S · after T1–T5
 
-- [BOARD.MD](BOARD.MD) ("Skill del plugin e Bot", "Agente e modello di un task") e [archivio/HUB.MD](archivio/HUB.MD) ("Segretari
-  predefiniti", "Pianificazione dal thread") aggiornati; esempi non predefiniti di §4.4.
+- [BOARD.MD](BOARD.MD) ("Plugin skills and Bots", "A task's agent and model") updated;
+  non-default examples of §4.4.
 
-Ordine consigliato: T2 → T1 → T3 → T4 → T5 → T11 (il nucleo "must"), poi T6, T7, T8, e solo dopo un periodo d'uso T9
-e T10. Ogni passo lascia l'app coerente: le skill senza Bot sono innocue, l'esito Answer senza `quick-answer` non è
-mai scelto dal Planner, i Bot senza prompt aggiornati sono comunque scelti dal pianificatore.
+Recommended order: T2 → T1 → T3 → T4 → T5 → T11 (the "must" core), then T6, T7, T8, and only after a
+period of use T9 and T10. Every step leaves the app coherent: skills without Bots are harmless, the Answer
+outcome without `quick-answer` is never chosen by the Planner, the Bots without updated prompts are still
+chosen by the planner.
 
-### 7.3 Rischi aperti
+### 7.3 Open risks
 
-- **Qualità della scelta del Bot da parte di un modello locale**: il segretario può girare su un modello piccolo
-  (provider OpenAI-compatibile locale); con tre Bot `plan` la scelta deve restare banale (`task` esclusivi, verbo
-  iniziale). Da provare con il modello che si consiglia nella documentazione.
-- **Attivazione spontanea delle skill da worker** nelle sessioni interattive (§5.1): descrizioni da rivedere con cura
-  e da provare in una sessione normale.
-- **Esito Answer abusato** dal Planner per evitare di proporre (T1): regola stretta e test sulle istruzioni.
-- **Task `work` senza commit in modalità pr**: chiuso per `git-operator` (la skill `git-ops` fa saltare commit,
-  push, PR e merge e chiudere `completed` senza `commit`); aperto per i testi di consegna generici in modalità pr
-  (`board/texts.rs`), dove `gh pr create` fallisce se un altro Bot chiude senza commit seguendo i passi alla lettera
-  (§4.3). Local merge, commit e push si concludono puliti.
-- **Costo**: 12 Bot accesi non costano nulla finché non sono scelti, ma `bug-fixer` e `refactorer` sono `strong/high`
-  dove prima il pianificatore poteva scegliere `general` con il modello del workspace: il costo medio di un bug sale.
-  È voluto (qualità), ma va detto nella documentazione.
+- **Quality of the Bot choice by a local model**: the secretary can run on a small model (local
+  OpenAI-compatible provider); with three `plan` Bots the choice must stay trivial (exclusive `task`s,
+  initial verb). To be tried with the model recommended in the documentation.
+- **Spontaneous activation of worker skills** in interactive sessions (§5.1): descriptions to be reviewed
+  carefully and tried in a normal session.
+- **Answer outcome abused** by the Planner to avoid proposing (T1): strict rule and tests on the
+  instructions.
+- **`work` task without commits in pr mode**: closed for `git-operator` (the `git-ops` skill makes it skip
+  commit, push, PR, and merge and close `completed` without `commit`); open for the generic delivery texts
+  in pr mode (`board/texts.rs`), where `gh pr create` fails if another Bot closes without commits following
+  the steps literally (§4.3). Local merge, commit, and push end cleanly.
+- **Cost**: 12 Bots on cost nothing until they're chosen, but `bug-fixer` and `refactorer` are `strong/high`
+  where before the planner could choose `general` with the workspace model: the average cost of a bug
+  rises. It's intended (quality), but it must be said in the documentation.
 
 ---
 
-## 8. Decisioni aperte
+## 8. Open decisions
 
-| # | Decisione | Opzioni | Raccomandazione |
+| # | Decision | Options | Recommendation |
 |---|---|---|---|
-| D1 | Come rispondere alle domande sul codice | (a) esito "Answer" dei task `plan` + Bot `quick-answer`/`researcher`; (b) nuovo `TaskKind` `ask`; (c) tool nuovo del segretario che lancia un agente senza task | **(a)**: riusa worktree in sola lettura, report intero nel thread, scelta del Bot esistente; (b) tocca `TaskKind`, ruoli, migrazioni dei Bot e UI per un guadagno solo di chiarezza; (c) rompe il principio "tutto passa dalla board" |
-| D2 | Fascia economica per le domande | (a) restare su `Standard` + effort `low`; (b) aggiungere `Light` (T10) | **(a) ora, (b) dopo** aver misurato quante domande arrivano: (b) cambia un contratto condiviso da tutte le integrazioni |
-| D3 | Operatore seeded? | (a) opt-in come oggi; (b) seeded | **(a)**, con un suggerimento nella UI al primo avvio («Vuoi un segretario che gestisca la coda?»): il test sui preset seeded esprime una regola di sicurezza che vale ancora |
-| D4 | `task` aggiornati per chi ha già `general` e `planner` | (a) nessuna migrazione (solo ripristino); (b) passo che aggiorna il testo solo se identico al vecchio preset | **(b)**: nessuna personalizzazione persa e routing corretto per tutti; senza, gli utenti esistenti avrebbero due Bot `plan` con testi sovrapposti |
-| D5 | Bot rischiosi (`git-operator`, `release`) | (a) seeded spenti; (b) non predefiniti, solo esempi; (c) seeded accesi | **(a)**: visibili e pronti, ma l'utente li accende di proposito; il pianificatore spiega perché servono. Richiede `enabled_by_default` nel preset (T3). Se si vuole evitare il campo: **(b)** |
-| D6 | Bot "feature" separato da General | (a) no, General è il Bot delle feature; (b) sì | **(a)**: due Bot uguali rendono casuale la scelta |
-| D7 | Segretario dedicato alle domande veloci | (a) no, Coordinatore esteso; (b) preset opt-in `scout`; (c) preset seeded | **(a)** (motivi in §3.5); rivalutare con T9 se serve un limite vero |
-| D8 | Aggiornare i segretari esistenti | (a) solo «Ripristina predefinito»; (b) avviso "versione aggiornata" nella UI (T5); (c) migrazione automatica dei prompt | **(b)**: (c) sovrascriverebbe prompt che l'utente può aver personalizzato, e oggi nulla distingue un prompt intatto da uno modificato se non il confronto testuale |
-| D9 | Quante skill nuove nella prima release | (a) tutte le 7; (b) solo `code-answer` e `bug-fix`, le altre dopo | **(b)** come prima tappa, perché coprono le due richieste più frequenti (R2, R6) e il rischio di attivazione spontanea (§5.1) si verifica su due skill prima che su sette |
+| D1 | How to answer questions about the code | (a) "Answer" outcome of `plan` tasks + `quick-answer`/`researcher` Bots; (b) new `TaskKind` `ask`; (c) new secretary tool that launches an agent without a task | **(a)**: reuses the read-only worktree, the whole report in the thread, the existing Bot choice; (b) touches `TaskKind`, roles, Bot migrations, and UI for a gain only in clarity; (c) breaks the "everything goes through the board" principle |
+| D2 | Cheap tier for questions | (a) stay on `Standard` + `low` effort; (b) add `Light` (T10) | **(a) now, (b) after** measuring how many questions arrive: (b) changes a contract shared by all integrations |
+| D3 | Operator seeded? | (a) opt-in as today; (b) seeded | **(a)**, with a suggestion in the first-launch UI ("Do you want a secretary that manages the queue?"): the seeded-presets test expresses a safety rule that still applies |
+| D4 | `task` updated for those who already have `general` and `planner` | (a) no migration (restore only); (b) a step that updates the text only if identical to the old preset | **(b)**: no customisation lost and correct routing for everyone; without it, existing users would have two `plan` Bots with overlapping texts |
+| D5 | Risky Bots (`git-operator`, `release`) | (a) seeded off; (b) non-default, examples only; (c) seeded on | **(a)**: visible and ready, but the user enables them on purpose; the planner explains why they're needed. Requires `enabled_by_default` in the preset (T3). To avoid the field: **(b)** |
+| D6 | A "feature" Bot separate from General | (a) no, General is the feature Bot; (b) yes | **(a)**: two identical Bots make the choice random |
+| D7 | A dedicated secretary for quick questions | (a) no, extended Coordinator; (b) opt-in `scout` preset; (c) seeded preset | **(a)** (reasons in §3.5); re-evaluate with T9 if a real limit is needed |
+| D8 | Updating existing secretaries | (a) only "Restore default"; (b) "updated version" warning in the UI (T5); (c) automatic prompt migration | **(b)**: (c) would overwrite prompts the user may have customised, and today nothing distinguishes an untouched prompt from a modified one except the textual comparison |
+| D9 | How many new skills in the first release | (a) all 7; (b) only `code-answer` and `bug-fix`, the others later | **(b)** as a first stage, because they cover the two most frequent requests (R2, R6) and the spontaneous-activation risk (§5.1) is verified on two skills before seven |

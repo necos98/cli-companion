@@ -1,197 +1,221 @@
-# Contribuire a cli-companion
+# Contributing to cli-companion
 
-Guida breve per chi sviluppa sul progetto: come lanciare i controlli, quale lingua usare, dove mettere il codice
-e come aggiungere un comando, uno store, un contratto o un'integrazione. L'architettura è descritta in
-[docs/DESIGN.MD](docs/DESIGN.MD) (mappa dei moduli, dipendenze, flussi) e il Tasks Manager in
-[docs/BOARD.MD](docs/BOARD.MD).
+A short guide for anyone developing on the project: how to run the checks, which language to use,
+where code lives, and how to add a command, a store, a contract, or an integration. The architecture
+is described in [docs/DESIGN.MD](docs/DESIGN.MD) (module map, dependencies, flows) and the Tasks
+Manager in [docs/BOARD.MD](docs/BOARD.MD).
 
-## Preparare l'ambiente
+## Setting up the environment
 
-Prerequisiti: Node >= 24 e Rust stable (`rustfmt` e `clippy` inclusi). Il progetto è Windows-first (ConPTY e WSL).
+Prerequisites: Node ≥ 24 and a stable Rust toolchain (`rustfmt` and `clippy` included). The project
+is Windows-first (ConPTY and WSL).
 
 ```powershell
 npm ci
-npm run tauri dev     # app + hot reload (frontend su http://localhost:1420)
+npm run tauri dev     # app + hot reload (frontend at http://localhost:1420)
 ```
 
-Con `tauri dev` attivo, una modifica in `src-tauri/` ricompila e riavvia l'app.
+With `tauri dev` running, a change under `src-tauri/` recompiles and restarts the app.
 
-## Comandi
+## Commands
 
-La CI (`.github/workflows/ci.yml`) esegue questi controlli, nello stesso ordine, a ogni push su `main` e a ogni
-pull request, tranne la build del frontend e il cambio di versione: la build gira nella pipeline di release
-(`build-windows.yml`, dentro `tauri build`). I job sono due e devono essere verdi entrambi:
+CI (`.github/workflows/ci.yml`) runs the checks below, in the same order, on every push to `main`
+and every pull request, except the frontend build and the version bump: the build runs in the
+release pipeline (`build-windows.yml`, inside `tauri build`). There are two jobs, and both must pass:
 
-- **`checks`** (Windows, `windows-latest`): tutti i controlli della tabella, cioè bindings senza diff, lint,
-  formato del frontend, tipi, test del frontend, formato del Rust, clippy e test del Rust.
-- **`checks-linux`** (Linux, `ubuntu-24.04`): lint, tipi, test del frontend, clippy e test del Rust. Installa le
-  stesse dipendenze di sistema del job `build-linux` di `build-windows.yml`. Bindings, prettier e rustfmt non
-  dipendono dalla piattaforma e non si ripetono. Serve perché una parte del codice è sotto `#[cfg(windows)]`: un job
-  verde su Windows non dice se clippy e i test passano anche su Linux.
+- **`checks`** (Windows, `windows-latest`): every check in the table — bindings with no diff, lint,
+  frontend format, types, frontend tests, Rust format, clippy, and Rust tests.
+- **`checks-linux`** (Linux, `ubuntu-24.04`): lint, types, frontend tests, clippy, and Rust tests.
+  It installs the same system dependencies as the `build-linux` job of `build-windows.yml`.
+  Bindings, Prettier, and rustfmt are platform-independent and are not repeated. It exists because
+  part of the code is under `#[cfg(windows)]`: a green Windows job says nothing about whether clippy
+  and the tests also pass on Linux.
 
-Lanciali in locale prima di aprire la pull request.
+Run them locally before opening a pull request.
 
-| Cosa | Comando | Note |
+| What | Command | Notes |
 |---|---|---|
-| Bindings TypeScript | `npm run bindings` | rigenera `src/bindings/` dai DTO Rust (ts-rs, lancia `cargo test export_bindings`); la CI fallisce se `git diff src/bindings` non è vuoto |
-| Lint | `npm run lint` | ESLint (react-hooks, divieto dello stack gluestack/react-native) |
-| Formato (TS) | `npm run format` / `npm run format:check` | Prettier su `src`, `tests`, `scripts` e i file di configurazione; larghezza 120; `src/bindings` escluso |
-| Tipi (TS) | `npm run typecheck` | `tsc --noEmit` |
+| TypeScript bindings | `npm run bindings` | regenerates `src/bindings/` from the Rust DTOs (ts-rs; runs `cargo test export_bindings`); CI fails if `git diff src/bindings` is non-empty |
+| Lint | `npm run lint` | ESLint (react-hooks, bans the gluestack/react-native stack) |
+| Format (TS) | `npm run format` / `npm run format:check` | Prettier over `src`, `tests`, `scripts`, and the config files; width 120; `src/bindings` excluded |
+| Types (TS) | `npm run typecheck` | `tsc --noEmit` |
 | Test (TS) | `npm test` | `node --test tests/*.test.mjs` |
-| Formato (Rust) | `cargo fmt` / `cargo fmt --check` | da `src-tauri/`, larghezza 120 (`rustfmt.toml`) |
-| Lint (Rust) | `cargo clippy --all-targets -- -D warnings` | da `src-tauri/`: i warning sono errori |
-| Test (Rust) | `cargo test` | da `src-tauri/` |
-| Build frontend | `npm run build` | `tsc && vite build` |
-| Versione | `npm run bump -- 0.18.0` | unico modo per cambiarla: aggiorna `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` e `Cargo.lock`; vedi [docs/RELEASE.MD](docs/RELEASE.MD) per il rilascio |
+| Format (Rust) | `cargo fmt` / `cargo fmt --check` | from `src-tauri/`, width 120 (`rustfmt.toml`) |
+| Lint (Rust) | `cargo clippy --all-targets -- -D warnings` | from `src-tauri/`: warnings are errors |
+| Test (Rust) | `cargo test` | from `src-tauri/` |
+| Frontend build | `npm run build` | `tsc && vite build` |
+| Version | `npm run bump -- 0.18.0` | the only way to change it: updates `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, and `Cargo.lock`; see [docs/RELEASE.MD](docs/RELEASE.MD) for releasing |
 
-### Una nota su `WSLENV` e `cargo test`
+### A note on `WSLENV` and `cargo test`
 
-Il backend legge il `WSLENV` ereditato (Windows Terminal lo imposta) per aggiungervi le variabili di sessione che
-devono attraversare il confine verso WSL. La logica è in `pty::env::env_vars`, **pura**: riceve il valore ereditato
-come argomento, quindi i test non dipendono dalla shell da cui girano e `cargo test` passa anche con `WSLENV`
-impostato. Sui rami nati prima di quella separazione (con il vecchio `pty.rs` in un solo file) il test
-`session_env_is_set_and_wsl_adds_wslenv` leggeva il valore reale e falliva sotto Windows Terminal: lì, e solo lì,
-lancia `env -u WSLENV cargo test` (da Git Bash) o rimuovi la variabile dalla shell prima di indagare. Se scrivi un
-nuovo test che dipende dall'ambiente, passa il valore come argomento invece di leggerlo.
+The backend reads the inherited `WSLENV` (Windows Terminal sets it) to append the session variables
+that must cross the boundary into WSL. The logic lives in `pty::env::env_vars` and is **pure**: it
+takes the inherited value as an argument, so the tests don't depend on the shell they run from and
+`cargo test` passes even with `WSLENV` set. On branches created before that separation (with the old
+single-file `pty.rs`), the test `session_env_is_set_and_wsl_adds_wslenv` read the real value and
+failed under Windows Terminal: there, and only there, run `env -u WSLENV cargo test` (from Git Bash)
+or remove the variable from your shell before investigating. If you write a new test that depends on
+the environment, pass the value as an argument instead of reading it.
 
-Un'altra regola dei test di rete: **non devono mai parlare con l'app vera**. La suite gira anche dal terminale di
-un worker, dove `CLI_COMPANION_SESSION`, `CLI_COMPANION_TOKEN` e `CLI_COMPANION_PORT` sono reali. Per questo le
-connessioni di `ipc` passano da `connect_local`, che nei build di test va in panic se la porta è quella
-predefinita o quella dichiarata in `CLI_COMPANION_PORT`: usa porte effimere e un contratto finto.
+Another rule for network tests: **they must never talk to the real app**. The suite also runs from a
+worker's terminal, where `CLI_COMPANION_SESSION`, `CLI_COMPANION_TOKEN`, and `CLI_COMPANION_PORT`
+are real. For that reason `ipc` connections go through `connect_local`, which in test builds panics
+if the port is the default one or the one declared in `CLI_COMPANION_PORT`: use ephemeral ports and
+a fake contract.
 
-## Lingua
+## Language
 
-- **Italiano**: interfaccia, documentazione (`docs/`, README, questo file), commenti nel codice e messaggi di commit.
-- **Inglese**: tutto ciò che legge il **modello**: le skill e i preset del plugin (`agents/presets/*.md`), i prompt dei
-  worker e del reviewer (`board/prompts/*.md`, `board/texts.rs`, `BOOTSTRAP_PROMPT`, `STOP_BLOCK_REASON`), le istruzioni
-  e le descrizioni dei tool MCP, gli errori delle RPC e le note che l'app scrive sui task. Se non sei sicuro di chi
-  leggerà un testo, chiediti se finisce nel contesto di un modello: in quel caso è in inglese.
-- Il testo di un task (titolo e specifica) è nella lingua della conversazione con l'Intake.
-- Gli errori tipizzati (`validate::ValidationError`) portano i due testi (italiano per l'interfaccia, inglese per
-  il modello) nella stessa riga della tabella: un codice con una sola lingua non compila.
-- Identificatori, nomi di file e di comandi Tauri sono in inglese o nel lessico tecnico già in uso.
-- Messaggi di commit: una riga di titolo con l'area (`Board UI: azioni, modificabilità e limiti letti dal backend`),
-  poi, se serve, il perché.
+- **Italian**: UI, documentation (`docs/`, README, this file), code comments, and commit messages.
+- **English**: everything the **model** reads — the plugin skills and presets
+  (`agents/presets/*.md`), the worker and reviewer prompts (`board/prompts/*.md`, `board/texts.rs`,
+  `BOOTSTRAP_PROMPT`, `STOP_BLOCK_REASON`), the MCP tool instructions and descriptions, the RPC
+  errors, and the notes the app writes on tasks. If you're unsure who reads a piece of text, ask
+  whether it ends up in a model's context: if so, it's in English.
+- A task's text (title and spec) is in the language of the conversation with Intake.
+- Typed errors (`validate::ValidationError`) carry both texts (Italian for the UI, English for the
+  model) on the same row of the table: a code with a single language doesn't compile.
+- Identifiers, file names, and Tauri command names are in English (or in the technical vocabulary
+  already in use).
+- Commit messages: a one-line subject with the area (`Board UI: actions, editability, and limits read
+  from the backend`), then, if needed, the why.
 
-## Dove va il codice
+## Where code lives
 
-I moduli e le loro dipendenze sono in [docs/DESIGN.MD](docs/DESIGN.MD), "Mappa dei moduli". Le regole da tenere:
+The modules and their dependencies are in [docs/DESIGN.MD](docs/DESIGN.MD), "Module map". Rules to
+keep in mind:
 
-- **Logica pura separata dall'I/O.** Le decisioni (cosa avviare, quale evento ammettere, quali variabili impostare,
-  quale transizione è lecita) stanno in funzioni senza `AppHandle`, processi o file, con tempo e casualità passati dal
-  chiamante: `board/`, `automation::Registry`, `ipc/gate.rs`, `pty/env.rs`, `schedule.rs`, `validate/`. L'effetto
-  (git, file, evento Tauri, timer) lo esegue il livello sopra, attraverso un trait (`Host`, `IpcHandler`, `Backend`) che
-  i test sostituiscono con un finto. Se una funzione ha bisogno di un orologio, passalo come parametro.
-- **Il core non nomina un agente.** Tutto ciò che è di un coding agent specifico sta in `agents/<nome>/`; fuori da lì si
-  usano i contratti. Lo verificano `agents/architecture.rs` e `tests/architecture.test.mjs`. L'agente di un uso
-  (worker, preset) si sceglie solo con `registry::resolve_agent`, che rispetta abilitazione, predefinito e contratto
-  richiesto; quanto è pronto in un ambiente lo dice `agents/readiness.rs`.
-- **`board` non dipende da `automation`**, e `ipc` non importa `automation`: parla con il core tramite `IpcHandler`.
-- **Input validato al confine.** Branch, modelli, repository, regole, nomi e percorsi che finiscono in una riga di
-  comando passano da `validate/` o dal validatore del modulo; non si interpola mai un input in una shell: si
-  rifiuta (`None`/errore) ciò che non è rappresentabile in modo sicuro, non lo si "escapa".
-- **Lavoro bloccante fuori dal main thread.** I comandi che lanciano processi, toccano il disco o la rete sono `async`
-  e passano da `crate::blocking`; i comandi sincroni girano sul main thread e congelano la finestra.
-- **Errori mai ignorati.** Rust: si propaga un `Result` con il contesto o si registra con `log::`. Frontend:
-  `report("operazione fallita", err, { notify: true })` (`src/lib/errors.ts`); un errore davvero ignorabile si dichiara
-  con `ignoreError("motivo")`.
-- **Frontend.** Logica pura in `src/lib/` (senza React né Tauri), stato in `src/stores/`, azioni in `src/app/`, hook
-  condivisi in `src/hooks/` (quelli di una feature accanto ai suoi componenti). Un componente legge da sé ciò che
-  mostra con `useStore(store, selector)`; non tiene copie dello stato.
-- **Un file, una responsabilità.** Quando un file mescola temi o diventa lungo, spezzalo in moduli coesi (come
-  `board/`, `automation/`, `pty/`); i test lunghi vanno in `tests.rs` o `<modulo>/tests.rs`.
-- **Contratto con il frontend.** Un tipo che attraversa `invoke`/`emit` è un DTO con `#[derive(TS)]` + `#[ts(export)]`;
-  non si copia a mano in TypeScript.
+- **Pure logic separated from I/O.** Decisions (what to start, which event to admit, which variables
+  to set, which transition is legal) live in functions without `AppHandle`, processes, or files, with
+  time and randomness passed by the caller: `board/`, `automation::Registry`, `ipc/gate.rs`,
+  `pty/env.rs`, `schedule.rs`, `validate/`. The effect (git, files, Tauri events, timers) is executed
+  by the layer above through a trait (`Host`, `IpcHandler`, `Backend`) that tests replace with a
+  fake. If a function needs a clock, pass it as a parameter.
+- **The core never names an agent.** Everything specific to a coding agent lives in
+  `agents/<name>/`; outside it, only the contracts are used. Enforced by `agents/architecture.rs`
+  and `tests/architecture.test.mjs`. The agent for a use (worker, preset) is chosen only through
+  `registry::resolve_agent`, which respects enablement, the default, and the required contract;
+  readiness in an environment is reported by `agents/readiness.rs`.
+- **`board` does not depend on `automation`**, and `ipc` does not import `automation`: it talks to
+  the core through `IpcHandler`.
+- **Input is validated at the boundary.** Branches, models, repositories, rules, names, and paths
+  that end up in a command line pass through `validate/` or the module's own validator; input is
+  never interpolated into a shell: what can't be represented safely is rejected (`None`/error), not
+  "escaped".
+- **Blocking work off the main thread.** Commands that spawn processes or touch disk or network are
+  `async` and go through `crate::blocking`; synchronous commands run on the main thread and freeze
+  the window.
+- **Errors are never ignored.** Rust: propagate a `Result` with context or log it with `log::`.
+  Frontend: `report("operation failed", err, { notify: true })` (`src/lib/errors.ts`); an error that
+  is genuinely ignorable is declared with `ignoreError("reason")`.
+- **Frontend.** Pure logic in `src/lib/` (no React, no Tauri), state in `src/stores/`, actions in
+  `src/app/`, shared hooks in `src/hooks/` (a feature's hooks next to its components). A component
+  reads what it renders with `useStore(store, selector)`; it keeps no copies of state.
+- **One file, one responsibility.** When a file mixes concerns or grows long, split it into cohesive
+  modules (like `board/`, `automation/`, `pty/`); long tests go in `tests.rs` or
+  `<module>/tests.rs`.
+- **Contract with the frontend.** A type that crosses `invoke`/`emit` is a DTO with
+  `#[derive(TS)]` + `#[ts(export)]`; it is never hand-copied into TypeScript.
 
-## Ricette
+## Recipes
 
-### Aggiungere un comando Tauri
+### Adding a Tauri command
 
-1. Scrivi la funzione con `#[tauri::command]` nel modulo che possiede il dominio (`pub async fn …(app: AppHandle, …)
-   -> Result<T, String>`). Valida gli argomenti per primi; il lavoro bloccante va dentro `crate::blocking(move || …)`.
-   La logica decisionale in una funzione pura a parte, con i suoi test.
-2. Se restituisce o riceve un tipo nuovo, rendilo un DTO: `#[derive(TS)]` + `#[ts(export)]` accanto a
-   `Serialize`/`Deserialize`, poi `npm run bindings` e commit dei file generati nello stesso commit.
-3. Registralo nel `tauri::generate_handler![…]` di `src-tauri/src/lib.rs`. I comandi dell'app non richiedono permessi in
-   `capabilities/default.json` (solo i plugin e la finestra).
-4. Aggiungi il wrapper nell'oggetto `api` di `src/lib/tauri.ts`: `invoke<T>("nome_comando", { chiaveCamelCase })`.
-   Tauri v2 converte gli argomenti in camelCase (`workspace_id` → `workspaceId`).
-5. Se il file Rust con il comando è nuovo, aggiungilo all'elenco di `tests/tauri-args.test.mjs`: il test confronta gli
-   argomenti di ogni comando registrato con le chiavi inviate da `api` e fallisce se un comando registrato non è mai
-   invocato dal frontend.
-6. Chi lo usa lo chiama da un'azione (`src/app/actions/`) o da un hook, non direttamente da un componente quando
-   deve aggiornare uno store.
+1. Write the function with `#[tauri::command]` in the module that owns the domain
+   (`pub async fn …(app: AppHandle, …) -> Result<T, String>`). Validate the arguments first; blocking
+   work goes inside `crate::blocking(move || …)`. Decision logic goes in a separate pure function
+   with its own tests.
+2. If it returns or receives a new type, make it a DTO: `#[derive(TS)]` + `#[ts(export)]` next to
+   `Serialize`/`Deserialize`, then `npm run bindings` and commit the generated files in the same
+   commit.
+3. Register it in the `tauri::generate_handler![…]` of `src-tauri/src/lib.rs`. App commands don't
+   need permissions in `capabilities/default.json` (only the plugins and the window do).
+4. Add the wrapper in the `api` object of `src/lib/tauri.ts`: `invoke<T>("command_name",
+   { camelCaseKey })`. Tauri v2 converts arguments to camelCase (`workspace_id` → `workspaceId`).
+5. If the Rust file with the command is new, add it to `tests/tauri-args.test.mjs`: the test compares
+   the arguments of every registered command with the keys sent by `api` and fails if a registered
+   command is never invoked by the frontend.
+6. Callers invoke it from an action (`src/app/actions/`) or a hook, never directly from a component
+   when it must update a store.
 
-Per un **evento** verso il frontend: `emit` dal Rust (payload = DTO), la riga in `TauriEvents` (`src/lib/tauri.ts`) e un
-`useTauriEvent("nome", handler)`; quelli dei coding agent e dell'automazione si registrano in
-`src/hooks/useAppEvents.ts` con i gestori di `src/app/events.ts`.
+For an **event** to the frontend: `emit` from Rust (payload = DTO), a line in `TauriEvents`
+(`src/lib/tauri.ts`), and a `useTauriEvent("name", handler)`; coding-agent and automation events are
+registered in `src/hooks/useAppEvents.ts` with the handlers from `src/app/events.ts`.
 
-### Aggiungere uno store (frontend)
+### Adding a store (frontend)
 
-1. Crea `src/stores/<tema>.ts`: l'interfaccia dello stato, lo stato iniziale, le **transizioni pure**
-   `(stato, argomenti) => stato` (stesso oggetto se non cambia nulla, così non si notifica) e una factory che le lega a
-   `createStore` (`src/lib/store.ts`) con metodi con nome, come `createWorkspacesStore()`; esporta l'istanza
-   (`workspacesStore`). Niente React, Tauri o CSS: solo `import type` dai bindings e import con l'estensione `.ts`, così
-   `node --test` lo carica senza bundler.
-2. Scrivi `tests/stores-<tema>.test.mjs` sulle transizioni e sull'archivio (vedi `tests/stores-workspaces.test.mjs`).
-3. Nei componenti: `useStore(store, selector, isEqual?)` (`shallowEqual` per array e oggetti piccoli). Il selettore
-   derivato condiviso va in `stores/selectors.ts`; le scritture passano da funzioni di `src/app/` che leggono con
-   `getState()`.
+1. Create `src/stores/<topic>.ts`: the state interface, the initial state, the **pure transitions**
+   `(state, args) => state` (returning the same object when nothing changes, so the store doesn't
+   notify), and a factory that binds them to `createStore` (`src/lib/store.ts`) with named methods,
+   like `createWorkspacesStore()`; export the instance (`workspacesStore`). No React, Tauri, or CSS:
+   only `import type` from the bindings and imports with the `.ts` extension, so `node --test` loads
+   it without a bundler.
+2. Write `tests/stores-<topic>.test.mjs` over the transitions and the store (see
+   `tests/stores-workspaces.test.mjs`).
+3. In components: `useStore(store, selector, isEqual?)` (`shallowEqual` for arrays and small objects).
+   Shared derived selectors go in `stores/selectors.ts`; writes go through `src/app/` functions that
+   read with `getState()`.
 
-### Aggiungere una migrazione di un file su disco
+### Adding an on-disk file migration
 
-I file strutturati passano da `store/`: un `JsonFile` statico con la catena di migrazioni. La versione di un file è il
-numero dei suoi passi: per cambiare il formato **aggiungi un passo in coda** (una funzione pura `Value -> Value`, con il
-suo test) e non modificare mai uno già rilasciato. Un file senza busta è la versione 0. Per un valore nuovo con un
-default basta `#[serde(default)]`; il passo serve quando si rinomina, si sposta o si converte. Come si comporta il
-recupero (backup datati, avvisi, file illeggibili) è in DESIGN.MD, "`store/`".
+Structured files go through `store/`: a static `JsonFile` with a migration chain. A file's version is
+the number of its steps: to change the format **append a step at the end** (a pure function
+`Value -> Value`, with its own test) and never modify one that's already released. A file without an
+envelope is version 0. For a new value with a default, `#[serde(default)]` is enough; a step is needed
+when you rename, move, or convert. How recovery behaves (dated backups, warnings, unreadable files)
+is in DESIGN.MD, "`store/`".
 
-### Aggiungere un metodo RPC / un tool MCP
+### Adding an RPC method / MCP tool
 
-Il metodo si aggiunge a `Method` in `automation/roles.rs` (nome sul filo, `ALL`, `roles`: il `match` è esaustivo e ti
-obbliga a decidere quali ruoli — `worker`, `reviewer`, `planner`, `session` — lo possono chiamare), con il gestore in
-`automation/rpc.rs` (o nel modulo dell'ambito) e la definizione del tool, con descrizione in inglese, in
-`mcp/tools.rs`. Un test verifica che la tabella dei ruoli e i tool esposti coincidano. Aggiorna BOARD.MD, "Tool MCP".
+Add the method to `Method` in `automation/roles.rs` (wire name, `ALL`, `roles`: the `match` is
+exhaustive and forces you to decide which roles — `worker`, `reviewer`, `planner`, `session` — may
+call it), the handler in `automation/rpc.rs` (or in the owning module), and the tool definition, with
+an English description, in `mcp/tools.rs`. A test verifies that the role table and the exposed tools
+match. Update BOARD.MD, "MCP tools".
 
-### Aggiungere un contratto per i coding agent
+### Adding a coding-agent contract
 
-Non aggiungere un `if agent == "…"` nel core. Un file in `src-tauri/src/agents/contracts/` con il trait (e i tipi che
-scambia), un campo in `Capabilities` (e in `declared()` e in `Capability`), il test in `agents/conformance.rs`,
-l'implementazione nelle integrazioni esistenti (anche `None`) e nella `FakeIntegration` dei test. Poi aggiorna la guida
-nella wiki. Dettagli: [docs/wiki/integrare-un-coding-agent.md](docs/wiki/integrare-un-coding-agent.md), "Se un contratto
-non basta".
+Don't add `if agent == "…"` in the core. Add a file in `src-tauri/src/agents/contracts/` with the
+trait (and the types it exchanges), a field in `Capabilities` (and in `declared()` and `Capability`),
+the test in `agents/conformance.rs`, the implementation in the existing integrations (even `None`),
+and in the `FakeIntegration` used by tests. Then update the wiki guide. Details:
+[docs/wiki/integrare-un-coding-agent.md](docs/wiki/integrare-un-coding-agent.md), "When a contract
+isn't enough".
 
-### Aggiungere l'integrazione di un coding agent
+### Adding a coding-agent integration
 
-Una cartella `src-tauri/src/agents/<nome>/` con una struct che implementa `AgentIntegration` e i contratti che
-l'agente supporta (tutti dichiarati in `capabilities()`, presenti o `None`), una riga in `INTEGRATIONS` di
-`agents/registry.rs` e una nei due test architetturali (`agents/architecture.rs`, `tests/architecture.test.mjs`).
-La UI e i comandi Tauri sono generici e non si toccano; `cargo test conformance` verifica da solo ogni integrazione
-registrata. L'integrazione compare agli utenti solo se la abilitano (Impostazioni → Generale → Integrazioni), e ogni
-funzione (preset, worker, modelli) solo se dichiara il contratto relativo. La procedura completa, la checklist e un esempio sviluppato (OpenCode) sono nella guida:
+A folder `src-tauri/src/agents/<name>/` with a struct implementing `AgentIntegration` and the
+contracts the agent supports (all declared in `capabilities()`, present or `None`), a line in
+`INTEGRATIONS` in `agents/registry.rs`, and one in the two architectural tests
+(`agents/architecture.rs`, `tests/architecture.test.mjs`). The UI and the Tauri commands are generic
+and untouched; `cargo test conformance` verifies every registered integration on its own. An
+integration appears to users only once they enable it (Settings → General → Integrations), and each
+capability (presets, workers, models) only if it declares the relevant contract. The full procedure,
+checklist, and a worked example (OpenCode) are in the guide:
 [docs/wiki/integrare-un-coding-agent.md](docs/wiki/integrare-un-coding-agent.md).
 
-### Aggiungere un preset
+### Adding a preset
 
-Una voce in `PRESETS` (`agents/presets.rs`) e un file `agents/presets/<id>.md` (SKILL.md completo, in inglese). Ogni
-integrazione che dichiara `presets` lo include nel suo pacchetto e l'app espone le voci rapide `builtin:preset:<id>`
-(con l'agente del workspace) e `builtin:preset:<id>@<agente>` (sottomenu “Avvia con…”). Il testo non nomina agenti né
-modelli: li legge da `get_workspace_settings` (lo verifica un test in `agents/presets.rs`).
+An entry in `PRESETS` (`agents/presets.rs`) and a file `agents/presets/<id>.md` (a complete SKILL.md,
+in English). Every integration that declares `presets` ships it in its package, and the app exposes
+the quick launches `builtin:preset:<id>` (with the workspace agent) and `builtin:preset:<id>@<agent>`
+(the "Launch with…" submenu). The text names no agent and no model: it reads them from
+`get_workspace_settings` (verified by a test in `agents/presets.rs`).
 
-## Test
+## Tests
 
-- **TypeScript**: `tests/*.test.mjs` con `node:test`. Si testano i moduli puri di `src/lib/` e `src/stores/`
-  direttamente (type-stripping di Node, nessun bundler). Ci sono anche test "di contratto" che leggono i sorgenti:
-  `tests/tauri-args.test.mjs`, `tests/bindings.test.mjs`, `tests/architecture.test.mjs`.
-- **Rust**: test unitari in un modulo `#[cfg(test)]` in fondo al file o, se lunghi, in `tests.rs` /
-  `<modulo>/tests.rs`. `automation` si prova con un `Host` finto (timer in linea), `mcp` con un `Backend` finto,
-  `ipc` con porte effimere. Ogni cambiamento di comportamento porta i suoi test: percorso principale, casi limite e
-  fallimenti.
-- Prima di aprire la PR: `npm run bindings` (nessun diff), `npm run lint`, `npm run format:check`, `npm run typecheck`,
-  `npm test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
+- **TypeScript**: `tests/*.test.mjs` with `node:test`. Pure modules from `src/lib/` and `src/stores/`
+  are tested directly (Node type-stripping, no bundler). There are also "contract" tests that read
+  the sources: `tests/tauri-args.test.mjs`, `tests/bindings.test.mjs`, `tests/architecture.test.mjs`.
+- **Rust**: unit tests in a `#[cfg(test)]` module at the bottom of the file or, when long, in
+  `tests.rs` / `<module>/tests.rs`. `automation` is tested with a fake `Host` (inline timers), `mcp`
+  with a fake `Backend`, `ipc` with ephemeral ports. Every behaviour change brings its tests: happy
+  path, edge cases, and failures.
+- Before opening a PR: `npm run bindings` (no diff), `npm run lint`, `npm run format:check`,
+  `npm run typecheck`, `npm test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test`.
 
-## Documentazione
+## Documentation
 
-Se cambi un flusso, un contratto o la struttura dei moduli aggiorna [docs/DESIGN.MD](docs/DESIGN.MD); se cambi il
-modello, il ciclo di vita, la consegna o i tool MCP della coda, [docs/BOARD.MD](docs/BOARD.MD). I percorsi e i nomi
-citati nei documenti devono esistere nel codice: cercali prima di scriverli.
+If you change a flow, a contract, or the module structure, update [docs/DESIGN.MD](docs/DESIGN.MD);
+if you change the queue's model, lifecycle, delivery, or MCP tools, [docs/BOARD.MD](docs/BOARD.MD).
+Paths and names cited in the documents must exist in the code: check them before writing them.

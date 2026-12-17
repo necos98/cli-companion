@@ -4,6 +4,7 @@ import { ImagePlus } from "lucide-react";
 import { announceChatView, choosePaneView, loadChatControls } from "../../app/actions/chat";
 import { chatKeeper } from "../../app/chatKeeper";
 import { chatBlocks } from "../../lib/chatBlocks";
+import { turnTotals } from "../../lib/chatUsage";
 import { composerPlaceholder, sessionMode } from "../../lib/chatComposer";
 import { hasAnswerablePermission } from "../../lib/chatFormat";
 import type { ChatControls } from "../../lib/tauri";
@@ -40,6 +41,8 @@ export interface ChatPaneInfo {
 interface Props {
   tabId: string;
   agentId: string;
+  prelaunch?: boolean;
+  starting?: boolean;
   /** Il pannello riceve la tastiera. */
   focused: boolean;
   /** Il pannello e' visibile. */
@@ -76,10 +79,20 @@ const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).inclu
  * in fondo (al centro se la conversazione e' vuota), trascina e rilascia sull'intera
  * chat. Legge la sessione dal `chatKeeper`, che sopravvive ai cambi di vista.
  */
-export default function ChatView({ tabId, agentId, focused, active, awaitingAnswer, info }: Props) {
+export default function ChatView({
+  tabId,
+  agentId,
+  prelaunch,
+  starting,
+  focused,
+  active,
+  awaitingAnswer,
+  info,
+}: Props) {
   const subscribe = useCallback(
-    (listener: () => void) => chatKeeper.subscribe(tabId, agentId, listener),
-    [tabId, agentId],
+    (listener: () => void) =>
+      prelaunch ? chatKeeper.observe(tabId, listener) : chatKeeper.subscribe(tabId, agentId, listener),
+    [tabId, agentId, prelaunch],
   );
   const getSnapshot = useCallback(() => chatKeeper.get(tabId), [tabId]);
   const session = useSyncExternalStore(subscribe, getSnapshot);
@@ -98,19 +111,19 @@ export default function ChatView({ tabId, agentId, focused, active, awaitingAnsw
 
   // La chat e' in vista: le richieste di permesso diventano schede (anche quando la chat e' la vista predefinita).
   useEffect(() => {
-    announceChatView(tabId, true);
-  }, [tabId]);
+    if (!prelaunch) announceChatView(tabId, true);
+  }, [tabId, prelaunch]);
 
   useEffect(() => {
     let live = true;
-    loadChatControls(agentId, tabId).then(
+    loadChatControls(agentId, tabId, info?.workspaceId).then(
       (c) => live && setControls(c),
       () => live && setControls(null),
     );
     return () => {
       live = false;
     };
-  }, [agentId, tabId]);
+  }, [agentId, tabId, info?.workspaceId]);
 
   // Il terminale del tab puo' partire dopo la chat: si riprova da soli qualche volta.
   useEffect(() => {
@@ -151,7 +164,8 @@ export default function ChatView({ tabId, agentId, focused, active, awaitingAnsw
     e.stopPropagation();
     dragDepth.current = 0;
     setDragging(false);
-    if (status === "ready" && !chat.closed) draft.addFiles(Array.from(e.dataTransfer.files));
+    if ((prelaunch || status === "ready") && !starting && !chat.closed)
+      draft.addFiles(Array.from(e.dataTransfer.files));
   };
 
   if (status === "error" && retries.current >= AUTO_RETRIES) {
@@ -188,7 +202,9 @@ export default function ChatView({ tabId, agentId, focused, active, awaitingAnsw
       features={features}
       controls={controls}
       draft={draft}
-      ready={status === "ready"}
+      usage={chat.usage ?? turnTotals(chat.byId)}
+      prelaunch={prelaunch}
+      ready={prelaunch || status === "ready"}
       closed={chat.closed}
       awaitingTerminal={awaitingTerminal}
       working={working}
@@ -227,7 +243,7 @@ export default function ChatView({ tabId, agentId, focused, active, awaitingAnsw
         {empty ? (
           <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-6 pb-[12vh] pt-6 max-sm:px-3">
             <h2 className="mb-[22px] text-balance text-center text-2xl font-medium tracking-[-0.02em]">
-              {status === "loading"
+              {starting || (!prelaunch && status === "loading")
                 ? "Apertura della chat…"
                 : `Cosa facciamo in ${info?.workspaceName ?? "questo progetto"}?`}
             </h2>

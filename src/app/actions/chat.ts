@@ -8,6 +8,25 @@ import type { PermissionMode } from "../../bindings/PermissionMode";
 import { runtimeStore } from "../../stores/tabRuntime";
 import { paneViewStore } from "../../stores/paneView";
 import type { PaneView } from "../../stores/paneView";
+import { tabsStore } from "../../stores/tabs";
+import { chatKeeper } from "../chatKeeper";
+import { launchChatDraft } from "./chatLaunch";
+
+const sending = new Set<string>();
+
+async function connectNewChat(tabId: string, agentId: string): Promise<void> {
+  const unsubscribe = chatKeeper.subscribe(tabId, agentId, () => undefined);
+  try {
+    for (let attempt = 0; attempt < 30 && tabsStore.get(tabId); attempt += 1) {
+      if (chatKeeper.get(tabId).status === "ready") return;
+      chatKeeper.retry(tabId);
+      await new Promise<void>((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(chatKeeper.get(tabId).error ?? "Apertura della chat non riuscita.");
+  } finally {
+    unsubscribe();
+  }
+}
 
 /**
  * Invia un messaggio all'agente del tab, con gli allegati gia' nello staging
@@ -19,14 +38,25 @@ export async function sendChatMessage(
   text: string,
   attachmentIds: readonly string[] = [],
 ): Promise<boolean> {
+  if (sending.has(tabId)) return false;
+  sending.add(tabId);
   try {
-    await api.chatSend(tabId, text, attachmentIds);
+    const tab = tabsStore.get(tabId);
+    if (tab?.pendingLaunch && tab.agentId) {
+      await launchChatDraft(tabId);
+      await connectNewChat(tabId, tab.agentId);
+    }
+    const first = tabsStore.get(tabId)?.awaitingFirstMessage === true;
+    await api.chatSend(tabId, text, attachmentIds, first);
+    if (first) tabsStore.updateTab(tabId, { awaitingFirstMessage: false });
     // Come l'Invio nel terminale: l'agente ora lavora.
     runtimeStore.userInput(tabId, true);
     return true;
   } catch (e) {
     report("invio del messaggio", e, { notify: true });
     return false;
+  } finally {
+    sending.delete(tabId);
   }
 }
 
@@ -63,8 +93,8 @@ export function announceChatView(tabId: string, visible: boolean): void {
  * livelli li legge l'agente e il backend li tiene un'ora, cosi' aprire una chat dopo l'ora li
  * rilegge.
  */
-export function loadChatControls(agentId: string, tabId: string): Promise<ChatControls> {
-  return api.chatControls(agentId, tabId);
+export function loadChatControls(agentId: string, tabId: string, workspaceId?: string | null): Promise<ChatControls> {
+  return api.chatControls(agentId, tabId, workspaceId);
 }
 
 export async function setChatModel(tabId: string, model: string): Promise<boolean> {

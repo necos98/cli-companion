@@ -17,6 +17,8 @@ pub struct FakeChat {
     pub commands: Mutex<Vec<ChatCommand>>,
     /// Frame degli hook ricevuti da `on_frame`, in ordine.
     pub frames: Mutex<Vec<Value>>,
+    /// Transcript ricevuti da `on_transcript`, in ordine.
+    pub transcripts: Mutex<Vec<String>>,
     /// Il `transcript_path` del contesto dell'ultima apertura.
     pub opened_transcript: Mutex<Option<String>>,
     /// Elementi restituiti da `snapshot()`.
@@ -43,6 +45,7 @@ impl Default for FakeChat {
             sink: Mutex::default(),
             commands: Mutex::default(),
             frames: Mutex::default(),
+            transcripts: Mutex::default(),
             opened_transcript: Mutex::default(),
             items: Mutex::default(),
             features: Mutex::new(ChatFeatures { permission_reply: true, interrupt: true }),
@@ -73,6 +76,10 @@ impl FakeChat {
 
     pub fn received_frames(&self) -> Vec<Value> {
         lock(&self.frames).clone()
+    }
+
+    pub fn received_transcripts(&self) -> Vec<String> {
+        lock(&self.transcripts).clone()
     }
 
     pub fn opened_transcript(&self) -> Option<String> {
@@ -117,6 +124,10 @@ impl ChatSession for FakeSession {
 
     fn on_frame(&self, frame: &Value) {
         lock(&self.0.frames).push(frame.clone());
+    }
+
+    fn on_transcript(&self, path: &str) {
+        lock(&self.0.transcripts).push(path.to_string());
     }
 
     fn close(&self) {

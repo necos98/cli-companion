@@ -1,8 +1,8 @@
 use super::super::mapping::{local_user_id, Conversation};
 use super::{apply, conversation_for, feed, kinds, lines, WORK_DIR};
 use crate::chat::{
-    ChatEvent, ChatItem, ChatOrigin, ChatUsage, NoticeLevel, PermissionDecision, PermissionState, TodoStatus,
-    ToolStatus, TurnOutcome,
+    ChatEvent, ChatItem, ChatOrigin, ChatSessionUsage, ChatUsage, NoticeLevel, PermissionDecision, PermissionState,
+    TodoStatus, ToolStatus, TurnOutcome,
 };
 use serde_json::{json, Value};
 
@@ -447,4 +447,21 @@ fn a_long_command_output_is_not_resent_at_every_chunk() {
     notify(&mut conversation, "item/started", started);
     let chunk = json!({ "threadId": THREAD, "itemId": "c2", "delta": "x".repeat(9000) });
     assert!(notify(&mut conversation, "item/commandExecution/outputDelta", chunk).is_empty());
+}
+
+#[test]
+fn usage_reports_latest_context_and_cumulative_thread_tokens() {
+    let mut conversation = conversation_for(COMMAND);
+    let events = feed(&mut conversation, COMMAND);
+    assert_eq!(
+        events.iter().rev().find(|event| matches!(event, ChatEvent::UsageUpdated { .. })),
+        Some(&ChatEvent::UsageUpdated {
+            usage: ChatSessionUsage {
+                input_tokens: Some(480),
+                output_tokens: Some(120),
+                context_tokens: Some(150),
+                context_window: Some(258400),
+            },
+        }),
+    );
 }

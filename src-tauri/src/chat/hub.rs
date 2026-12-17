@@ -58,6 +58,9 @@ impl Live {
         let state = lock(&self.state);
         *lock(&self.output) = Some(Arc::clone(&output));
         output(state.snapshot());
+        if let Some(event) = state.usage_update() {
+            output(event);
+        }
     }
 }
 
@@ -130,6 +133,22 @@ impl ChatHub {
     /// Invia un messaggio dell'utente all'agente.
     pub fn send(&self, tab_id: &str, text: &str) -> Result<(), String> {
         self.send_message(tab_id, OutgoingMessage::text(text))
+    }
+
+    /// Wait for the new session before claiming attachments or sending input.
+    pub fn wait_to_send(&self, tab_id: &str) -> Result<(), String> {
+        use std::time::{Duration, Instant};
+
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if self.live_tab(tab_id)?.session.ready_to_send() {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err("La sessione non è ancora pronta. Riprova tra qualche secondo.".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// fase 4a: chat. Invia un messaggio con i suoi allegati (gia' nella
@@ -275,6 +294,16 @@ impl ChatHub {
         let Some(tab) = self.tab(tab_id) else { return };
         if tab.agent_id == agent_id && !lock(&tab.live.state).is_closed() {
             tab.session.on_frame(frame);
+        }
+    }
+
+    /// Consegna il transcript indicato da un hook alla chat aperta del tab, se e'
+    /// dello stesso agente e la sorgente non ha chiuso: l'adattatore puo'
+    /// rileggerlo (es. la chat si e' aperta prima di conoscere il path).
+    pub fn transcript(&self, tab_id: &str, agent_id: &str, path: &str) {
+        let Some(tab) = self.tab(tab_id) else { return };
+        if tab.agent_id == agent_id && !lock(&tab.live.state).is_closed() {
+            tab.session.on_transcript(path);
         }
     }
 

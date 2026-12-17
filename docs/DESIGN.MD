@@ -1,1707 +1,1752 @@
 # cli-companion — Design
 
-App desktop (Windows) per gestire cartelle di lavoro ("workspace") locali e WSL2,
-aprirci dentro terminali integrati a tab e far lavorare dei coding agent su una coda di task.
+A desktop app (Windows) for managing local and WSL2 work folders ("workspaces"), opening integrated
+tabbed terminals inside them, and running coding agents on a task queue.
 
-Documenti collegati: [BOARD.MD](BOARD.MD) (contratto del Tasks Manager: board, consegna, strumenti MCP,
-E2E), [RELEASE.MD](RELEASE.MD), [UPDATER.MD](UPDATER.MD), la guida
-[wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md) e, per chi sviluppa sul
-progetto, [CONTRIBUTING.md](../CONTRIBUTING.md).
+Related documents: [BOARD.MD](BOARD.MD) (the Tasks Manager contract: board, delivery, MCP tools,
+E2E), [RELEASE.MD](RELEASE.MD), [UPDATER.MD](UPDATER.MD), the guide
+[wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md), and, for those developing
+on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Stack
 
 - **Tauri v2** + **Rust** (backend), **React 18 + TypeScript + Vite** (frontend)
-- UI: **shadcn/ui** (componenti in `src/components/ui/`, stile new-york) +
-  **Tailwind CSS v4** (tema dark in `src/index.css`, alias `@/` -> `src/`).
-  Nota storica: la prima versione usava gluestack-ui v1 + react-native-web,
-  rimossi perché incompatibili con il dev server Vite 8 (sorgenti .jsx/.tsx
-  grezzi non pre-bundlati -> schermata bianca). Lo vieta la regola ESLint `no-restricted-imports`
-  (`eslint.config.js`).
-- Terminali: **xterm.js** (`@xterm/xterm` + `@xterm/addon-fit`) nel frontend,
-  **portable-pty** (ConPTY su Windows) nel backend. Il ConPTY è quello distribuito con l'app
-  (`conpty.dll` + `OpenConsole.exe` accanto all'eseguibile, vedi `src-tauri/windows/conpty/README.md`), non quello
-  di sistema: su Windows 10 quest'ultimo ridisegna male le interfacce a schermo intero dei coding agent
-- Persistenza: **JSON** nella app-data dir di Tauri. Tutti i file strutturati (`workspaces.json`,
-  `workspace_defaults.json`, `launch_settings.json`, `bots.json`, `notify_sounds.json`, `schedule.json`,
-  `boards/<workspace_id>.json`) passano da `store/` (busta `{schema_version, data}`, migrazioni, backup datati,
-  avvisi). Fanno eccezione `session.json` e `scrollback/<tab_id>.txt` (blob del frontend, `session.rs`), gli archivi
-  dei task conclusi (`boards/archive/<workspace_id>.jsonl`, una riga per task), scritti con `write_atomic` / in coda al
-  file, la cache delle favicon dei progetti (`favicons/<workspace_id>.json`, `favicon/cache.rs`), scritta con
-  `write_atomic`, e i WAV dei suoni di notifica personalizzati (`sounds/<ding|attention>.wav`, `write_atomic_bytes`).
-- Log: **tauri-plugin-log** (file nella cartella dei log dell'app, vedi `store/` più sotto)
-- Board dei task: **React Flow** (`@xyflow/react`) + **dagre** (`@dagrejs/dagre`) per il layout a grafo
-- Contratto Rust ↔ TypeScript: **ts-rs** (vedi "Tipi TypeScript generati")
+- UI: **shadcn/ui** (components in `src/components/ui/`, new-york style) + **Tailwind CSS v4** (dark
+  theme in `src/index.css`, alias `@/` -> `src/`). Historical note: the first version used
+  gluestack-ui v1 + react-native-web, removed because incompatible with the Vite 8 dev server (raw
+  non-pre-bundled .jsx/.tsx sources -> white screen). The `no-restricted-imports` ESLint rule
+  (`eslint.config.js`) forbids it.
+- Terminals: **xterm.js** (`@xterm/xterm` + `@xterm/addon-fit`) in the frontend, **portable-pty**
+  (ConPTY on Windows) in the backend. The ConPTY is the one shipped with the app (`conpty.dll` +
+  `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
+  one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
+- Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
+  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
+  `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
+  concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
+  `write_atomic` / appended to the file.
+- Log: **tauri-plugin-log** (files in the app's log folder, see `store/` below)
+- Task board: **React Flow** (`@xyflow/react`) + **dagre** (`@dagrejs/dagre`) for the graph layout
+- Rust ↔ TypeScript contract: **ts-rs** (see "Generated TypeScript types")
 
-## Architettura
+## Architecture
 
 ```text
-+----------------------+  invoke (comandi)    +---------------------------+
++----------------------+  invoke (commands)    +---------------------------+
 |  React (WebView)     | -------------------> |  Rust (Tauri)             |
-|  - stores (stato)    | <-- Channel<PtyEvent>|  - workspaces/  board/    |
-|  - app/ (azioni)     |     uno per sessione |  - automation/  agents/   |
-|  - hooks/ componenti |     pty              |  - pty/  ipc/  store/     |
-|  - xterm.js          | <-- eventi (emit) ---|  - platform/  validate    |
+|  - stores (state)    | <-- Channel<PtyEvent>|  - workspaces/  board/    |
+|  - app/ (actions)    |     one per session  |  - automation/  agents/   |
+|  - hooks/ components |     pty              |  - pty/  ipc/  store/     |
+|  - xterm.js          | <-- events (emit) ---|  - platform/  validate    |
 +----------------------+                      +-------------+-------------+
                                                             |
                                           +-----------------+-----------------+
                                           |                                   |
                                   ConPTY: powershell/cmd              wsl.exe -d <distro>
-                                  cwd = cartella                      --cd <linux-path>
+                                  cwd = folder                       --cd <linux-path>
 ```
 
-Frontend e backend comunicano solo via comandi Tauri (`invoke`) per le azioni, un `Channel` per lo
-stream di output di ogni terminale ed eventi Tauri (`emit`/`listen`) per il resto (`board-update`,
-`agent-event`, `automation-*`, `store-warning`, ...; l'elenco tipizzato è `TauriEvents` in
-`src/lib/tauri.ts`). Lo stesso eseguibile fa anche da client degli hook dei coding agent
-(`cli-companion --notify`), da processo ponte della chat (`cli-companion --chat-bridge`) e da server MCP
-(`cli-companion --mcp`): vedi `ipc/` e `mcp`.
+Frontend and backend communicate only via Tauri commands (`invoke`) for actions, one `Channel` for
+each terminal's output stream, and Tauri events (`emit`/`listen`) for the rest (`board-update`,
+`agent-event`, `automation-*`, `store-warning`, …; the typed list is `TauriEvents` in
+`src/lib/tauri.ts`). The same executable also acts as the coding-agent hook client
+(`cli-companion --notify`), as the chat bridge process (`cli-companion --chat-bridge`), and as the
+MCP server (`cli-companion --mcp`): see `ipc/` and `mcp`.
 
-### Tipi TypeScript generati (ts-rs)
+### Generated TypeScript types (ts-rs)
 
-I tipi dei DTO che attraversano `invoke`/`emit` sono generati dal Rust con la crate `ts-rs` e
-committati in `src/bindings/` (un file per tipo, cartella piatta). Non si modificano a mano.
+The DTO types that cross `invoke`/`emit` are generated from Rust with the `ts-rs` crate and
+committed in `src/bindings/` (one file per type, flat folder). They're never modified by hand.
 
-- Rigenerare: `npm run bindings` (`scripts/generate-bindings.mjs`): svuota `src/bindings/` e
-  lancia `cargo test export_bindings`; ts-rs scrive un file per ogni tipo esportato. La cartella
-  e il tipo degli interi a 64 bit (`number`) sono in `src-tauri/.cargo/config.toml`.
-- Aggiungere un DTO: `use ts_rs::TS;` e sul tipo `#[derive(TS)]` + `#[ts(export)]` (accanto a
-  `Serialize`/`Deserialize`, con gli stessi attributi `serde`), poi `npm run bindings` e commit
-  dei file generati.
-- La CI (passo "Bindings TypeScript aggiornati") rigenera e fallisce se `git diff src/bindings`
-  non e' vuoto: DTO Rust e bindings devono andare nello stesso commit.
-- I file generati sono esclusi da Prettier (`.prettierignore`) e da ESLint, e hanno `eol=lf`
+- Regenerate: `npm run bindings` (`scripts/generate-bindings.mjs`): empties `src/bindings/` and runs
+  `cargo test export_bindings`; ts-rs writes a file per exported type. The folder and the 64-bit
+  integer type (`number`) are in `src-tauri/.cargo/config.toml`.
+- Adding a DTO: `use ts_rs::TS;` and on the type `#[derive(TS)]` + `#[ts(export)]` (next to
+  `Serialize`/`Deserialize`, with the same `serde` attributes), then `npm run bindings` and commit
+  the generated files.
+- CI (the "TypeScript bindings up to date" step) regenerates and fails if `git diff src/bindings`
+  is non-empty: the Rust DTO and its bindings must be in the same commit.
+- The generated files are excluded from Prettier (`.prettierignore`) and ESLint, and have `eol=lf`
   (`.gitattributes`).
-- I moduli di `src/lib` importano i bindings **solo** con `import type`: l'import sparisce alla
-  compilazione e i moduli restano importabili da `node --test` senza passare da un bundler
-  (lo verifica `tests/bindings.test.mjs`, insieme al divieto di copie scritte a mano di un DTO).
-- `src/lib/tauri.ts` riesporta i bindings con i nomi usati dall'interfaccia e contiene l'oggetto `api`,
-  un wrapper tipizzato per ogni comando (`invoke<T>("nome_comando", { chiaviCamelCase })`).
-  `tests/tauri-args.test.mjs` confronta gli argomenti di ogni comando registrato in `lib.rs` con le chiavi
-  inviate da `api`.
+- `src/lib` modules import the bindings **only** with `import type`: the import disappears at
+  compile time and the modules stay importable from `node --test` without a bundler (verified by
+  `tests/bindings.test.mjs`, together with the ban on hand-written copies of a DTO).
+- `src/lib/tauri.ts` re-exports the bindings with the names used by the UI and holds the `api`
+  object, a typed wrapper per command (`invoke<T>("command_name", { camelCaseKeys })`).
+  `tests/tauri-args.test.mjs` compares the arguments of every command registered in `lib.rs` with
+  the keys sent by `api`.
 
-## Mappa dei moduli del backend (`src-tauri/src/`)
+## Backend module map (`src-tauri/src/`)
 
-Il crate è una libreria (`cli_companion_lib`, `lib.rs`) più un binario sottile (`main.rs`) che, prima di
-avviare la GUI, smista i rami da riga di comando: `--help`, `--version`, `--notify <evento> [agente]`
-(client degli hook, `ipc::run_notify`), `--chat-bridge <agente>` (processo ponte della chat, `ipc::run_chat_relay`),
-`--mcp` (server MCP su stdio, `mcp::run_stdio`) e `--check-update` (`updater`). Ogni ramo esce senza aprire
-finestre.
+The crate is a library (`cli_companion_lib`, `lib.rs`) plus a thin binary (`main.rs`) that, before
+starting the GUI, dispatches the command-line branches: `--help`, `--version`, `--notify <event>
+[agent]` (the hook client, `ipc::run_notify`), `--chat-bridge <agent>` (the chat bridge process,
+`ipc::run_chat_relay`), `--mcp` (the stdio MCP server, `mcp::run_stdio`), and `--check-update`
+(`updater`). Each branch exits without opening windows.
 
-### Livelli e dipendenze
+### Layers and dependencies
 
 ```text
- 5  lib.rs · main.rs      composizione: plugin, stati gestiti, `setup`, comandi, rami da riga di comando
- 4  automation   mcp      orchestrazione dei worker (registro, scheduler, git, E2E) / shim MCP verso l'app
- 3  pty          ipc      canali con terminali e agenti
- 2  board  workspaces  project   dominio: coda dei task (pura) / cartelle di lavoro / roadmap del Progetto
- 1  agents                integrazioni dei coding agent: contratti + registro + `claude_code/`
- 0  platform  validate  store  secrets  wsl  net  ttl_cache  schedule  logging  ...   fondamenta
+ 5  lib.rs · main.rs      composition: plugins, managed state, `setup`, commands, CLI branches
+ 4  automation   mcp      worker orchestration (registry, scheduler, git, E2E) / MCP shim to the app
+ 3  pty          ipc      channels with terminals and agents
+ 2  board  workspaces  project   domain: task queue (pure) / work folders / Project roadmap
+ 1  agents                coding-agent integrations: contracts + registry + `claude_code/`
+ 0  platform  validate  store  secrets  wsl  net  ttl_cache  schedule  logging  ...   foundations
 ```
 
-I numeri non descrivono ogni `use`, ma l'ordine in cui conviene pensare ai moduli: una freccia verso
-l'alto è l'eccezione e va giustificata. Le dipendenze reali (imports `crate::…` del codice di produzione,
-test esclusi) sono queste:
+The numbers don't describe every `use`, but the order in which it's worth thinking about the
+modules: an upward arrow is the exception and must be justified. The real dependencies (imports
+`crate::…` of production code, tests excluded) are:
 
-| Modulo | Dipende da | Non dipende da |
+| Module | Depends on | Does not depend on |
 |---|---|---|
-| `platform`, `validate`, `store`, `secrets` | nessun altro modulo dell'app (`store` solo da Tauri per `AppHandle` e dagli eventi; `secrets` solo dal crate `keyring`) | tutto il resto |
-| `agents` | `platform`, `validate`, `wsl`, `net`, `ttl_cache`, `chat` (solo i tipi del modello scambiati dal contratto `ChatBridge`) (+ `launch_settings` nei soli comandi Tauri) | `workspaces`, `board`, `automation`, `ipc` |
-| `workspaces` | `agents` (tipi dei contratti), `validate`, `platform`, `store`, `wsl` (+ `automation` nei soli comandi, per riallineare lo scheduler) | `board`, `ipc`, `pty` |
-| `board` | `workspaces` (`Delivery`, `Workspace`, `SettingsPatch`), `agents` (agente predefinito), `validate`, `store` | `automation`, `ipc`, `pty`, `mcp`, `tauri` |
-| `chat` | `agents` (contratto `ChatBridge` e `registry::find`), `pty` (`workspace_of_tab`), `workspaces` (`WorkspaceStore`, per il `Target` del tab), `ipc` (`is_valid_tab_id`) | `automation`, `board` |
-| `ipc` | `agents` (contratto `HookEvents`, tipo `HookEventKind` e ricerca nel registro con `registry::find`), `platform` | `automation`, `board`, `workspaces` |
-| `pty` | `ipc` (nomi delle variabili e `is_valid_tab_id`), `agents` (validità delle variabili d'ambiente, tipo `LaunchContext`), `platform`, `wsl`, `workspaces`, `automation` (credenziale di sessione e `user_input`), `chat` (solo `prepare_launch` all'apertura e `release_launch`/`close_tab` alla fine del flusso della shell) | `board` |
-| `automation` | `board`, `workspaces`, `agents`, `ipc` (tipi e trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (tool MCP del Progetto, obiettivo dei task ed esiti dei task conclusi; `TauriHost` lo legge e vi registra le proposte e gli esiti; `lib.rs` registra `goal_tasks` come sorgente dei task collegati), `pty` (solo `workspace_of_tab`, in `TauriHost`) | — |
-| `mcp` | `automation` (`Role`, `Gates`, `lock`, nomi dei metodi), `agents`, `workspaces`, `project` (nomi delle operazioni e limiti, nello schema di `propose_project_changes`), `ipc` (client RPC) | `tauri` |
-| `project` | `store`, `validate` (errori tipizzati, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX` e `id_from_title`: la regola degli id dei task; `TaskStatus` dei task collegati), `workspaces` (`Workspace` per l'interruttore, `WorkspaceStore` nei comandi per sapere se il workspace esiste, `now_millis`, `de_double_option`); i task collegati agli obiettivi arrivano da una sorgente `TaskSource` registrata da `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; dipendono da `project` solo `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` alla rimozione di un workspace), `automation` (tool MCP e obiettivo dei task, `automation/project.rs`) e `mcp` (schema dei tool) |
-| `favicon` | `files` (`FileSystem`, `LocalFileSystem`, `Root`, `rel_path`, `segments_within`, `run_script`: legge dentro la radice con le stesse regole della tab File), `workspaces` (`Workspace`, `WorkspaceStore`), `store` (`data_dir`, `write_atomic`), `validate`, `platform`, `ttl_cache`, `automation` (solo `OutputCap`) | `board`, `ipc`, `pty`, `project`; dipendono da `favicon` solo `lib.rs` e i comandi di `workspaces` (`favicon::invalidate` alla rimozione e al cambio di cartella) |
+| `platform`, `validate`, `store`, `secrets` | no other app module (`store` only on Tauri for `AppHandle` and on events; `secrets` only on the `keyring` crate) | everything else |
+| `agents` | `platform`, `validate`, `wsl`, `net`, `ttl_cache`, `chat` (only the model types exchanged by the `ChatBridge` contract) (+ `launch_settings` in the Tauri commands only) | `workspaces`, `board`, `automation`, `ipc` |
+| `workspaces` | `agents` (contract types), `validate`, `platform`, `store`, `wsl` (+ `automation` in the commands only, to realign the scheduler) | `board`, `ipc`, `pty` |
+| `board` | `workspaces` (`Delivery`, `Workspace`, `SettingsPatch`), `agents` (the default agent), `validate`, `store` | `automation`, `ipc`, `pty`, `mcp`, `tauri` |
+| `chat` | `agents` (the `ChatBridge` contract and `registry::find`), `pty` (`workspace_of_tab`), `workspaces` (`WorkspaceStore`, for the tab's `Target`), `ipc` (`is_valid_tab_id`) | `automation`, `board` |
+| `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `platform` | `automation`, `board`, `workspaces` |
+| `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
+| `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
+| `mcp` | `automation` (`Role`, `Gates`, `lock`, method names), `agents`, `workspaces`, `project` (operation names and limits, in the `propose_project_changes` schema), `ipc` (RPC client) | `tauri` |
+| `project` | `store`, `validate` (typed errors, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX`, and `id_from_title`: the task id rule; the `TaskStatus` of linked tasks), `workspaces` (`Workspace` for the switch, `WorkspaceStore` in the commands to know whether the workspace exists, `now_millis`, `de_double_option`); the tasks linked to the goals come from a `TaskSource` registered by `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; only `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` on workspace removal), `automation` (MCP tools and tasks' goal, `automation/project.rs`), and `mcp` (tool schema) depend on `project` |
 
-Le regole che questa tabella racchiude, e come sono garantite:
+The rules this table encodes, and how they're guaranteed:
 
-1. **Il core non nomina un coding agent.** Fuori da `agents/<integrazione>/` un agente si raggiunge solo
-   dai contratti (`agents/contracts/`) e dal registro (`agents/registry.rs`, l'unico punto che lo nomina).
-   Lo impongono `agents/architecture.rs` (Rust) e `tests/architecture.test.mjs` (`src/`): vedi
-   [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md).
-2. **`board` non dipende da `automation`.** `board/` è pura: nessun file importa `tauri`, `AppHandle`,
-   `automation` o `ipc`; tipi, validazione, operazioni sulla coda, scheduler e vista, con il tempo
-   passato dal chiamante. È `automation` che la possiede, la salva su disco (`automation/board_files.rs`)
-   e ne esegue gli effetti. Oggi nessun test lo impone: è una proprietà del codice da mantenere.
-3. **`ipc` delega tramite trait.** Il canale non sa cosa fa il core degli eventi: riceve un `IpcHandler`
-   (`authenticate`, `probe_credential`, `rpc`, `hook_event`) e `automation::IpcBridge` lo implementa
-   (`ipc::start_listener(app, Arc::new(IpcBridge(..)))` in `lib.rs`). Il formato dello stdin degli hook
-   è il contratto `HookEvents` dell'integrazione. Allo stesso modo `automation` parla con l'esterno solo
-   attraverso il trait `Host` (`TauriHost` in produzione, un host finto nei test) e `mcp` attraverso il
-   trait `Backend`.
-4. **Parti pure.** Hanno tempo e I/O iniettati e si provano senza finestra: `board/`, `automation::Registry`
-   (`registry.rs`, `boards.rs`, `worker.rs`), `schedule.rs` (logica), `ipc/gate.rs`, `ipc/wire.rs`,
-   `pty/env.rs` (`env_vars`, `merge_wslenv`), `user_skills`, `validate/`, `workspaces/settings_patch` e
-   `workspaces/validate`, `project/` (tutto salvo `files`, `state` e `commands`).
-5. **Input validato al confine.** Ogni valore che finisce in una riga di comando (branch, modello,
-   repository, regole, nomi) passa da `validate/` o dal modulo che lo possiede; i messaggi sono errori
-   tipizzati (`ValidationError`), in italiano per l'interfaccia e in inglese per gli strumenti letti dal
-   modello.
+1. **The core never names a coding agent.** Outside `agents/<integration>/`, an agent is reached
+   only through the contracts (`agents/contracts/`) and the registry (`agents/registry.rs`, the only
+   point that names it). Enforced by `agents/architecture.rs` (Rust) and `tests/architecture.test.mjs`
+   (`src/`): see [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md).
+2. **`board` does not depend on `automation`.** `board/` is pure: no file imports `tauri`,
+   `AppHandle`, `automation`, or `ipc`; types, validation, queue operations, scheduler, and view, with
+   time passed by the caller. It's `automation` that owns it, saves it to disk
+   (`automation/board_files.rs`), and executes its effects. No test enforces this today: it's a
+   property of the code to maintain.
+3. **`ipc` delegates through a trait.** The channel doesn't know what the core does with events: it
+   receives an `IpcHandler` (`authenticate`, `probe_credential`, `rpc`, `hook_event`) and
+   `automation::IpcBridge` implements it (`ipc::start_listener(app, Arc::new(IpcBridge(..)))` in
+   `lib.rs`). The hooks' stdin format is the integration's `HookEvents` contract. Likewise
+   `automation` talks to the outside only through the `Host` trait (`TauriHost` in production, a fake
+   host in tests) and `mcp` through the `Backend` trait.
+4. **Pure parts.** They have time and I/O injected and are tested without a window: `board/`,
+   `automation::Registry` (`registry.rs`, `boards.rs`, `worker.rs`), `schedule.rs` (logic),
+   `ipc/gate.rs`, `ipc/wire.rs`, `pty/env.rs` (`env_vars`, `merge_wslenv`), `user_skills`, `validate/`,
+   `workspaces/settings_patch` and `workspaces/validate`, `project/` (all except `files`, `state`,
+   and `commands`).
+5. **Input validated at the boundary.** Every value that ends up in a command line (branch, model,
+   repository, rules, names) passes through `validate/` or the owning module; the messages are typed
+   errors (`ValidationError`), in Italian for the UI and in English for the tools the model reads.
 
-Cicli che esistono davvero (e perché): `workspaces/commands.rs` e `pty/mod.rs` chiamano `AutomationState`
-perché cambiare consegna, fasce o archiviazione di un workspace, o aprire una shell, riguarda anche
-lo scheduler e i segreti di sessione; `automation::TauriHost` chiede a `pty` il workspace di un tab.
-Restano confinati ai comandi Tauri e all'host reale; la logica pura non li attraversa. Dello stesso tipo è
-`workspaces/commands.rs` e `workspaces/location.rs` → `favicon::invalidate` (rimozione e cambio di cartella cancellano
-la favicon salvata; `workspaces` non dipende da `files`, la ricerca sta in `favicon/`).
+Cycles that really exist (and why): `workspaces/commands.rs` and `pty/mod.rs` call `AutomationState`
+because changing a workspace's delivery, schedule, or archiving, or opening a shell, also concerns
+the scheduler and the session secrets; `automation::TauriHost` asks `pty` for a tab's workspace.
+They stay confined to the Tauri commands and the real host; the pure logic doesn't cross them.
 
-### Dove sta cosa
+### Where things are
 
-| Modulo | Responsabilità |
+| Module | Responsibility |
 |---|---|
-| `platform/` | `Target` (Windows o distro WSL) e `TargetKind`; costruzione dei comandi per target (`cmd /c`, `wsl.exe`, finestra nascosta); `output_with_timeout` (output limitato a 8 MiB per stream); conversioni di path Windows/WSL |
-| `wsl.rs`, `wsl/home.rs` | ciò che è davvero WSL: distro installate, esistenza di una cartella, `$HOME` della distro |
-| `validate/` | predicati sui valori che finiscono in comandi esterni (`valid_branch`, `valid_model`, `normalize_repo`), `ValidationError` con codici stabili e messaggi bilingui |
-| `store/` | persistenza JSON comune: busta versionata, migrazioni, backup, avvisi (`StoreWarning`), `write_atomic` |
-| `workspaces/` | il `Workspace` (target, avvii, impostazioni dei worker, consegna, repository, archiviazione), il suo store in memoria e `workspaces.json`, i comandi Tauri, le patch di impostazioni proposte dagli agenti |
-| `files/` | esplora risorse (tab File) con il salvataggio dell'editor sul checkout di un repository o sul worktree di un task: un repository e' la root (`.`) o uno configurato o rilevato del workspace, mai `.git`/`.worktrees`, e la sua cartella reale deve stare dentro quella del workspace (`root.rs`); `files_list`, `files_read`, `files_git_status`, `files_open` (Esplora risorse, senza allargare le capability). Percorsi validati (`path.rs`: niente `..`, assoluti, backslash, caratteri di controllo; `.git` e `.worktrees` irraggiungibili) e poi risolti con i symlink e verificati dentro la radice (`root.rs`). Il disco passa dal trait `FileSystem` (`fs.rs`): `std::fs` su Windows, script `sh` costanti con i percorsi come argomenti in una distro WSL (`wsl.rs`); elenco ordinato e tagliato a 10.000 voci, ignorati secondo `git ls-files` o, fuori da un repository, cartelle nascoste e `node_modules` (`list.rs`, `ignored.rs`), lettura fino a 1 MiB classificata testo/binario (`content.rs`), `git status --porcelain=v1 -z` (`status.rs`), si aprono con l'app predefinita solo i tipi visualizzabili di un'allowlist (testo, immagini, PDF, documenti senza macro, audio e video: `viewable.rs`), ogni altro file si puo' solo mostrare nella cartella (`open.rs`). `files_write` (`write.rs`, `text.rs`) e' l'unico che scrive: percorso risolto dentro la radice come la lettura (link che escono o rotti rifiutati), sostituzione solo se il file ha ancora l'impronta SHA-256 letta all'apertura (`FilesContent.hash`; altrimenti risponde `conflict` con lo stato attuale, e il controllo si ripete subito prima di scrivere), fine riga e BOM del file conservati, tetto di 1 MiB, file nuovo solo con `create`; scrittura atomica (`store::write_atomic_bytes` in locale, script `sh` con il contenuto su stdin di `wsl.exe` in WSL) |
-| `favicon/` | favicon del progetto per la riga del workspace nella sidebar e la sua intestazione: candidati fissi dentro il progetto con priorità documentata (`candidates.rs`), icone dichiarate da `index.html`/`public/index.html` con `href` solo relativo (`html.rs`), formato dai primi byte e tetto di 256 KB (`image.rs`), scelta pura (`search.rs`), lettura con `FileSystem` e `Root::locate` in locale (`local.rs`) o con un solo `wsl.exe` (`wsl.rs`), copia in `favicons/<workspace_id>.json` (`cache.rs`), ricerche recenti e generazioni della cache (`state.rs`); comandi `workspace_favicon`, `refresh_workspace_favicon` |
-| `agents/` | contratti (`contracts/`), registro, rilevamento, pacchetti/plugin, preset, regole dei worker; `claude_code/` è l'unica integrazione |
-| `headroom/` | proxy Headroom di compressione del contesto: impostazioni globali (`headroom.json`), controllo `/health` con cache breve, `process` (il proxy avviato dall'app con `auto_start`: un solo figlio condiviso (lock mai tenuto durante l'attesa di `/health`, fino a 120 s per i worker; i terminali interattivi non attendono), log in `logs/headroom-proxy.log`, fermato all'uscita o alla disattivazione, mai un proxy altrui), `launch_env` (la decisione che, su Windows, aggiunge ai lanci le variabili del contratto `ProxyRouting` dell'agente, senza conoscerne nessuna; l'impostazione `openai_upstream` diventa `--openai-api-url` del proxy) e comandi Tauri |
-| `board/` | la coda dei task di un workspace: modello, ciclo di vita, scheduler, vista, formato su disco, recupero, archivio (pura) |
-| `automation/` | registro di worker e board, scheduler a timer, avvio e pulizia dei worktree, E2E, RPC dei tool MCP, autenticazione per sessione, salvataggio delle board |
-| `pty/` | una shell per tab in un PTY, con output su un `Channel` |
-| `chat/` | chat unificata: modello dei messaggi (`ChatItem`, `ChatEvent`), stato normalizzato per tab (`ChatState`, puro), `ChatHub` che lo collega alla sessione dell'agente tramite il contratto `ChatBridge`, comandi `chat_*` |
-| `ipc/` | listener TCP locale, client `--notify`, protocollo delle righe JSON, cancello degli eventi |
-| `mcp.rs`, `mcp/` | server MCP su stdio (`--mcp`): inoltra le `tools/call` come RPC all'app |
-| `session.rs` | `session.json` e `scrollback/` |
-| `schedule.rs`, `awake.rs` | fasce orarie (logica pura + `schedule.json`) e blocco dello standby |
-| `launch_settings.rs`, `bots.rs` | impostazioni globali degli avvii e dei Bot (su `store/`) |
-| `notify_sounds/` | suoni di notifica personalizzati (ding e richiamo): validazione del WAV (`wav.rs`, pura), file in `sounds/` con `write_atomic_bytes`, scelta in `notify_sounds.json` su `store/`, comandi `notify_sound*` |
-| `launch_migration/` | migrazione dei vecchi id `builtin:preset:*` verso i Bot: tabella congelata (`ids.rs`), riconciliazione pura (`reconcile.rs`), passo all'avvio (`mod.rs`) |
-| `project.rs`, `project/` | Progetto (spento di default, `project_enabled` per workspace): roadmap di milestone, obiettivi, backlog, decisioni e storia sopra la coda dei task, senza toccarne l'esecuzione; proposte di modifica approvate dall'utente, una sola funzione pura che applica le operazioni (`apply_ops`), `projects/<workspace_id>.json` su `store/`, comandi `project_*` ed evento `project-update`; modello e regole in [PROJECT.MD](PROJECT.MD) |
-| `attachments/` | i file allegati a una sessione: salvataggio, elenco e pulizia, in una cartella dei dati dell'app e mai nella repository dell'utente. Estratto nella 0.32 dagli allegati dell'Agents HUB, che non c'è più |
-| `secrets.rs` | segreti nel portachiavi del sistema operativo (crate `keyring`) dietro il trait `SecretStore`; un finto in memoria per i test. Nella 0.32 serve solo a cancellare all'avvio la chiave dell'Agents HUB e i segreti dei connettori rimossi; si toglie nella 0.33 |
-| `user_skills.rs`, `user_skills/` | skill globali dell'utente: archivio e sincronizzazione nelle cartelle degli agenti |
-| `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | toast cliccabile (Windows), controllo aggiornamenti da CLI, client HTTP via `curl`, cache con scadenza, log su file |
+| `platform/` | `Target` (Windows or WSL distro) and `TargetKind`; command construction per target (`cmd /c`, `wsl.exe`, hidden window); `output_with_timeout` (output limited to 8 MiB per stream); Windows/WSL path conversions |
+| `wsl.rs`, `wsl/home.rs` | what is genuinely WSL: installed distros, existence of a folder, the distro's `$HOME` |
+| `validate/` | predicates on values that end up in external commands (`valid_branch`, `valid_model`, `normalize_repo`), `ValidationError` with stable codes and bilingual messages |
+| `store/` | common JSON persistence: versioned envelope, migrations, backups, warnings (`StoreWarning`), `write_atomic` |
+| `workspaces/` | the `Workspace` (target, launches, worker settings, delivery, repositories, archiving), its in-memory store and `workspaces.json`, the Tauri commands, the agent-proposed settings patches |
+| `files/` | explores resources (File tab) with the editor save on a repository's checkout or a task's worktree: a repository is the root (`.`) or a configured/detected one of the workspace, never `.git`/`.worktrees`, and its real folder must be inside the workspace's (`root.rs`); `files_list`, `files_read`, `files_git_status`, `files_open` (Explorer, without widening capabilities). Paths validated (`path.rs`: no `..`, absolute, backslash, control characters; `.git` and `.worktrees` unreachable) then resolved with symlinks and verified inside the root (`root.rs`). Disk goes through the `FileSystem` trait (`fs.rs`): `std::fs` on Windows, constant `sh` scripts with paths as arguments in a WSL distro (`wsl.rs`); listing sorted and capped at 10,000 entries, ignored according to `git ls-files` or, outside a repository, hidden folders and `node_modules` (`list.rs`, `ignored.rs`), read up to 1 MiB classified text/binary (`content.rs`), `git status --porcelain=v1 -z` (`status.rs`), only the viewable types of an allowlist are opened with the default app (text, images, PDF, documents without macros, audio and video: `viewable.rs`), any other file can only be shown in its folder (`open.rs`). `files_write` (`write.rs`, `text.rs`) is the only one that writes: path resolved inside the root like reading (escaping or broken links refused), replacement only if the file still has the SHA-256 fingerprint read at open (`FilesContent.hash`; otherwise it answers `conflict` with the current state, and the check is repeated right before writing), line endings and BOM preserved, 1 MiB cap, new file only with `create`; atomic write (`store::write_atomic_bytes` locally, an `sh` script with the content on `wsl.exe`'s stdin in WSL) |
+| `agents/` | contracts (`contracts/`), registry, detection, packages/plugins, presets, worker rules; `claude_code/` is one integration |
+| `headroom/` | the Headroom context-compression proxy: global settings (`headroom.json`), `/health` check with a short cache, `process` (the app-started proxy with `auto_start`: a single shared child (lock never held while waiting for `/health`, up to 120 s for workers; interactive terminals don't wait), log in `logs/headroom-proxy.log`, stopped on exit or deactivation, never someone else's proxy), `launch_env` (the decision that, on Windows, adds to the launches the variables of the agent's `ProxyRouting` contract without knowing any of them; the `openai_upstream` setting becomes the proxy's `--openai-api-url`) and the Tauri commands |
+| `board/` | a workspace's task queue: model, lifecycle, scheduler, view, on-disk format, recovery, archive (pure) |
+| `automation/` | registry of workers and boards, timer scheduler, worktree start and cleanup, E2E, the MCP tools' RPC, per-session authentication, board saving |
+| `pty/` | one shell per tab in a PTY, with output on a `Channel` |
+| `chat/` | unified chat: the message model (`ChatItem`, `ChatEvent`), the per-tab normalised state (`ChatState`, pure), the `ChatHub` that connects it to the agent's session through the `ChatBridge` contract, the `chat_*` commands |
+| `ipc/` | local TCP listener, the `--notify` client, the JSON-lines protocol, the event gate |
+| `mcp.rs`, `mcp/` | the stdio MCP server (`--mcp`): forwards `tools/call` as RPC to the app |
+| `session.rs` | `session.json` and `scrollback/` |
+| `schedule.rs`, `awake.rs` | time windows (pure logic + `schedule.json`) and standby blocking |
+| `launch_settings.rs`, `bots.rs` | global launch and Bot settings (on `store/`) |
+| `launch_migration/` | migration of the old `builtin:preset:*` ids to the Bots: a frozen table (`ids.rs`), pure reconciliation (`reconcile.rs`), a startup step (`mod.rs`) |
+| `project.rs`, `project/` | Project (off by default, `project_enabled` per workspace): a roadmap of milestones, goals, backlog, decisions, and history above the task queue, without touching its execution; user-approved change proposals, a single pure function that applies the operations (`apply_ops`), `projects/<workspace_id>.json` on `store/`, the `project_*` commands and the `project-update` event; model and rules in [PROJECT.MD](PROJECT.MD) |
+| `attachments/` | the files attached to a session: save, list, and cleanup, in an app data folder and never in the user's repository. Extracted in 0.32 from the Agents HUB attachments, which no longer exist |
+| `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. In 0.32 it only serves to delete at startup the Agents HUB key and the removed connectors' secrets; it's removed in 0.33 |
+| `user_skills.rs`, `user_skills/` | the user's global skills: store and synchronisation into the agents' folders |
+| `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | clickable toast (Windows), CLI update check, HTTP client via `curl`, expiring cache, file logging |
 
-## Flussi principali
+## Main flows
 
-### Avvio
+### Startup
 
-1. `main.rs` esce subito per i rami da riga di comando; altrimenti `run()` (`lib.rs`) costruisce
-   l'app: prima il plugin di log (`logging::plugin()`), poi opener, dialog, clipboard, notification,
-   updater, process, e gli stati gestiti (`WorkspaceStore`, `PtyState`, store delle impostazioni degli avvii e dei bot,
+1. `main.rs` exits immediately for the CLI branches; otherwise `run()` (`lib.rs`) builds the app:
+   first the log plugin (`logging::plugin()`), then opener, dialog, clipboard, notification, updater,
+   process, and the managed states (`WorkspaceStore`, `PtyState`, the launch and bot settings stores,
    `AutomationState`).
-2. `setup`, in quest'ordine: `store::install_emitter` (da qui un avviso dello store diventa un evento
-   `store-warning`), `store::legacy::migrate_legacy_data` (copia dei vecchi identifier), caricamento di
-   `workspaces.json`, `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `bots.json`, la pulizia
-   dei dati dell'Agents HUB e dei connettori lasciati dalla 0.31 (vedi "Dati dell'Agents HUB e dei connettori" in
-   `store/`), `launch_migration::reconcile_at_startup`
-   (dopo workspace, impostazioni degli avvii e bot:
-   crea una volta sola, in modo idempotente, il “Bot derivato” `<bot>-<agente>` a cui punta un avvio predefinito
-   migrato, copia del Bot del preset con l'agente fissato e nome tipo “Intake (OpenCode)”, adattato a 24 caratteri e
-   reso unico, `preset` = id del preset di base, costruito da `bots/derived.rs::derived_bot`; con un agente
-   sconosciuto ripiega sul Bot del preset, e riscrive ogni id legacy rimasto), delle board (`automation::load_boards`: migra i file
-   vecchi e fa fallire come interrotti i task `running`), `automation::auto::init` (carica `schedule.json` e
-   lancia il thread del timer, che aspetta `frontend_ready`), il ripristino in background delle skill utente
-   e infine `ipc::start_listener` (apre il socket in modo sincrono: la porta è nota prima del primo terminale).
-3. Il frontend (`App.tsx`) avvia gli hook di fondo: `useInitialData` legge workspace, profili degli agenti, avvii
-   integrati e impostazioni; `useBoardsSync` carica le board e ascolta `board-update`; `useGitSync` tiene in `gitStore` lo stato Git dei
-   workspace visibili (ogni 15 s, al focus e dopo un `board-update`; le PR aperte ogni 2 minuti); `useFaviconSync`
-   tiene in `faviconsStore` le favicon dei progetti visibili (vedi "Favicon dei progetti"); `useSessionPersistence`
-   ripristina i tab quando workspace e profili sono pronti; `useAppEvents` registra i listener degli eventi.
-4. Quando sessione ripristinata e listener sono pronti, `useFrontendReady` chiama `frontend_ready`. Solo allora
-   il timer di `automation::auto` fa il primo giro (con un tetto di 30 s se il frontend non risponde): rivaluta
-   tutte le board (i task in coda ripartono) e riallinea le worktree con le board; da lì ogni 30 s. Così i primi
-   `automation-spawn` trovano i listener già registrati.
-5. All'uscita (`RunEvent::Exit`) si annullano le esecuzioni E2E, si salvano le board con un salvataggio ancora in
-   coda (`automation::flush_on_exit`) e si chiudono tutti i terminali (`pty::close_all_on_exit`).
+2. `setup`, in this order: `store::install_emitter` (from here a store warning becomes a
+   `store-warning` event), `store::legacy::migrate_legacy_data` (copy of the old identifiers),
+   loading of `workspaces.json`, `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `bots.json`, the cleanup of the Agents HUB
+   and connector data left by 0.31 (see "Agents HUB and connector data" in `store/`),
+   `launch_migration::reconcile_at_startup` (after workspaces, launch settings, and bots: creates
+   once, idempotently, the "derived Bot" `<bot>-<agent>` that a migrated default launch points at, a
+   copy of the preset's Bot with the agent fixed and a name like "Intake (OpenCode)", adapted to 24
+   characters and made unique, `preset` = the base preset's id, built by `bots/derived.rs::derived_bot`;
+   with an unknown agent it falls back on the preset's Bot, and rewrites any remaining legacy id),
+   of the boards (`automation::load_boards`: migrates old files and fails the `running` tasks as
+   interrupted), `automation::auto::init` (loads `schedule.json` and starts the timer thread, which
+   waits for `frontend_ready`), the background restore of the user skills, and finally
+   `ipc::start_listener` (opens the socket synchronously: the port is known before the first
+   terminal).
+3. The frontend (`App.tsx`) starts the background hooks: `useInitialData` reads workspaces, agent
+   profiles, built-in launches, and settings; `useBoardsSync` loads the boards and listens for
+   `board-update`; `useGitSync` keeps the Git state of visible workspaces in `gitStore` (every 15 s,
+   on focus, and after a `board-update`; open PRs every 2 minutes); `useSessionPersistence` restores
+   the tabs when workspaces and profiles are ready; `useAppEvents` registers the event listeners.
+4. When the session is restored and the listeners are ready, `useFrontendReady` calls
+   `frontend_ready`. Only then does the `automation::auto` timer do its first round (with a 30 s cap
+   if the frontend doesn't answer): it re-evaluates all the boards (queued tasks restart) and
+   realigns the worktrees with the boards; from there every 30 s. That way the first
+   `automation-spawn` events find the listeners already registered.
+5. On exit (`RunEvent::Exit`) the E2E runs are cancelled, the boards are saved with a still-queued
+   save (`automation::flush_on_exit`), and all the terminals are closed (`pty::close_all_on_exit`).
 
-### Sessione di terminale
+### Terminal session
 
-1. La UI crea il tab (`app/actions/tabs.ts`: chiave UUID = `tab_id`, bot, gruppo del layout) e monta un
-   `TerminalView`, che chiama `pty_spawn(workspace_id, tab_id, cols, rows, cwd?, channel)`.
-2. `pty_spawn` (async, lavoro su `crate::blocking`) valida il `tab_id` (`ipc::is_valid_tab_id`), risolve il
-   workspace e il suo `Target`, **prenota** lo slot nel `Registry` (al massimo 32 sessioni, un solo PTY per tab,
-   sotto lo stesso lock), controlla la cartella di partenza, chiede ad `AutomationState` il **segreto di sessione**,
-   costruisce il comando (`session_command`: PowerShell/shell custom su Windows, `wsl.exe -d <distro> --cd <path>`
-   su WSL, con `CLI_COMPANION_SESSION`, `CLI_COMPANION_TOKEN`, `CLI_COMPANION_PORT`, `TERM`, `COLORTERM` e, su
-   WSL, `WSLENV`) e apre il PTY. Se un passo fallisce, la prenotazione e la credenziale si liberano da sole (drop).
-3. Un thread legge il PTY e inoltra i chunk (decodifica UTF-8 incrementale) sul `Channel`; un altro scrive i byte
-   accodati da `pty_write`. Un Invio scritto nel terminale di un worker in attesa avvisa l'automazione
-   (`automation::user_input`).
-4. Alla fine del flusso (shell uscita o `pty_close`) la sessione esce dalla tabella, il figlio viene atteso, la
-   credenziale viene revocata e il canale riceve `exit`; il frontend chiude il tab.
+1. The UI creates the tab (`app/actions/tabs.ts`: UUID key = `tab_id`, bot, layout group) and mounts
+   a `TerminalView`, which calls `pty_spawn(workspace_id, tab_id, cols, rows, cwd?, channel)`.
+2. `pty_spawn` (async, work on `crate::blocking`) validates the `tab_id` (`ipc::is_valid_tab_id`),
+   resolves the workspace and its `Target`, **reserves** the slot in the `Registry` (at most 32
+   sessions, one PTY per tab, under the same lock), checks the starting folder, asks
+   `AutomationState` for the **session secret**, builds the command (`session_command`:
+   PowerShell/custom shell on Windows, `wsl.exe -d <distro> --cd <path>` on WSL, with
+   `CLI_COMPANION_SESSION`, `CLI_COMPANION_TOKEN`, `CLI_COMPANION_PORT`, `TERM`, `COLORTERM` and, on
+   WSL, `WSLENV`), and opens the PTY. If a step fails, the reservation and the credential free
+   themselves (drop).
+3. One thread reads the PTY and forwards the chunks (incremental UTF-8 decoding) on the `Channel`;
+   another writes the bytes queued by `pty_write`. An Enter written into a waiting worker's terminal
+   alerts automation (`automation::user_input`).
+4. At the end of the flow (shell exited or `pty_close`) the session leaves the table, the child is
+   awaited, the credential is revoked, and the channel receives `exit`; the frontend closes the tab.
 
-### Chat di un tab
+### A tab's chat
 
-Il selettore "Terminale | Chat" sta nell'intestazione del pannello (`PaneHeader`) e compare solo se l'agente del tab
-dichiara il contratto `chat-bridge` (`capabilities` di `agent_profiles`); la vista scelta si ricorda per tab
-(`stores/paneView.ts`). Il terminale resta montato sotto la chat.
+New interactive chats start as drafts. The composer loads controls for the workspace target and
+holds the prompt, attachments, model and reasoning choice in memory. The first send prepares
+the launch, starts the terminal and waits for the bridge to accept input before claiming files.
+Restoring a pending tab keeps it pending. The app persists launch settings for started tabs.
+Manual Codex launches include `--dangerously-bypass-approvals-and-sandbox`. Automated workers
+use the workspace policy independently.
+
+The context ring reads `usage-updated` events. Codex reports current usage from
+`last.totalTokens`, capacity from `modelContextWindow` and cumulative input/output from `total`.
+The hub replays the latest figures after the snapshot. Other integrations can supply transcript
+or turn totals. The UI leaves unknown figures blank and never derives context from cumulative input.
+
+The "Terminal | Chat" selector is in the panel header (`PaneHeader`) and appears only if the tab's
+agent declares the `chat-bridge` contract (`capabilities` of `agent_profiles`); the chosen view is
+remembered per tab (`stores/paneView.ts`). Once started, the terminal stays mounted under the chat.
 
 ```text
-adattatore dell'agente ──ChatSink::emit──▶ ChatHub / ChatState ──Channel<ChatEvent> per tab──▶ chatKeeper ──▶ ChatView
-                                               ▲                                                                │
-ChatSession::send  ◀──── ChatHub ◀──── chat_send / chat_interrupt / chat_reply_permission ◀──────────────────────┘
+agent adapter ──ChatSink::emit──▶ ChatHub / ChatState ──Channel<ChatEvent> per tab──▶ chatKeeper ──▶ ChatView
+                                            ▲                                                                │
+ChatSession::send  ◀──── ChatHub ◀──── chat_send / chat_interrupt / chat_reply_permission ◀──────────────────┘
 ```
 
-1. `ChatView` chiede a `chatKeeper` (`app/chatKeeper.ts`) la chat del tab, che chiama `chat_open(tab_id, agent_id,
-   channel)`. Il comando richiede un terminale vivo, trova il `Target` dal workspace e chiama `ChatBridge::open`
-   fuori dal main thread, senza lock dell'hub. Il primo evento sul canale è sempre uno `Snapshot`.
-2. L'adattatore emette `ChatEvent` dal proprio thread nel `ChatSink`; `ChatState::apply` li normalizza (limiti di
-   `chat/limits.rs`, id univoci, `Upsert` idempotenti) e l'hub inoltra solo ciò che cambia al `Channel` del tab.
-   L'inoltro avviene con il lock dello stato del tab in mano, per non invertire l'ordine fra thread diversi.
-3. I comandi del frontend tornano all'hub, che li valida (messaggio non vuoto e al più 16 KiB, funzione dichiarata
-   da `ChatFeatures`, permesso ancora aperto e decisione fra le sue opzioni) e li passa alla `ChatSession`.
-4. La chat si chiude con `chat_close` (il frontend chiude il tab), alla fine del flusso della shell del tab
-   (`pty/mod.rs`) e all'uscita dell'app.
-5. Se la sorgente della chat è un processo che l'agente deve avere prima del terminale (il server locale di un
-   agente a cui si collega anche il suo TUI), il lancio ha tre passi in più, neutri per il core
-   (`chat/launch.rs`): il frontend annuncia il lancio (`chat_stage_launch`, i Bot lo annunciano dal backend);
-   `pty_spawn` chiede all'agente di prepararsi (`ChatBridge::prepare_launch`, con l'ambiente che avrà la shell: il
-   processo di supporto lo eredita) e mette nella shell le variabili che restituisce (se una non è ammessa, nome
-   riservato o valore non valido, il core la registra con `log::warn!`, ferma il processo e fa partire il tab senza
-   chat con la riga originale; `chat_open` riporta il motivo); `TerminalView` fa riscrivere
-   la riga di avvio all'agente (`chat_launch_command`) prima di scriverla nella shell. A fine terminale, o
-   all'uscita, `release_launch` ferma il processo. Per OpenCode: server privato per tab e TUI con `--server`
-   (wiki, sezione 16 di OpenCode). Per Codex: `app-server` privato per tab (WebSocket su `127.0.0.1`, token nell'ambiente
-   della shell) e TUI con `--remote`; il server MCP e gli hook del profilo si danno al server con `-c`
-   (wiki, sezione 16 di Codex).
-6. Se la sorgente è un processo che l'agente tiene vivo dentro il terminale (l'estensione di Pi, che lancia
-   `cli-companion --chat-bridge`), il lancio non cambia: il ponte apre una porta su `127.0.0.1` e si annuncia alla
-   chat del tab con un frame `chat` (`ChatSession::on_frame`); la chat vi si collega e gli eventi e i comandi
-   viaggiano su quella connessione. Nessun socket parte dall'agente, quindi funziona anche con l'agente in WSL (wiki,
-   sezione 15 di Pi).
+1. `ChatView` asks `chatKeeper` (`app/chatKeeper.ts`) for the tab's chat, which calls
+   `chat_open(tab_id, agent_id, channel)`. The command requires a live terminal, finds the `Target`
+   from the workspace, and calls `ChatBridge::open` off the main thread, without the hub's lock. The
+   first event on the channel is always a `Snapshot`.
+2. The adapter emits `ChatEvent` from its own thread into the `ChatSink`; `ChatState::apply`
+   normalises them (the limits of `chat/limits.rs`, unique ids, idempotent `Upsert`s) and the hub
+   forwards only what changes to the tab's `Channel`. Forwarding happens with the tab state's lock
+   held, so the order isn't inverted between threads.
+3. The frontend's commands return to the hub, which validates them (non-empty message of at most
+   16 KiB, a capability declared by `ChatFeatures`, a still-open permission and a decision among its
+   options) and passes them to the `ChatSession`.
+4. The chat closes with `chat_close` (the frontend closes the tab), at the end of the tab's shell
+   flow (`pty/mod.rs`), and on app exit.
+5. If the chat's source is a process the agent must have before the terminal (the local server of an
+   agent its TUI also connects to), the launch has three extra steps, neutral for the core
+   (`chat/launch.rs`): the frontend announces the launch (`chat_stage_launch`, the Bots announce it
+   from the backend); `pty_spawn` asks the agent to prepare (`ChatBridge::prepare_launch`, with the
+   environment the shell will have: the support process inherits it) and puts the returned variables
+   into the shell (if one isn't allowed — reserved name or invalid value — the core logs it with
+   `log::warn!`, stops the process, and starts the tab without the chat with the original line;
+   `chat_open` reports the reason); `TerminalView` has the agent rewrite the launch line
+   (`chat_launch_command`) before writing it into the shell. At terminal end, or on exit,
+   `release_launch` stops the process. For OpenCode: a private per-tab server and the TUI with
+   `--server` (wiki, OpenCode section 16). For Codex: a private per-tab `app-server` (WebSocket on
+   `127.0.0.1`, token in the shell's environment) and the TUI with `--remote`; the profile's MCP
+   server and hooks are given to the server with `-c` (wiki, Codex section 16).
+6. If the source is a process the agent keeps alive inside the terminal (Pi's extension, which
+   launches `cli-companion --chat-bridge`), the launch doesn't change: the bridge opens a port on
+   `127.0.0.1` and announces itself to the tab's chat with a `chat` frame
+   (`ChatSession::on_frame`); the chat connects to it and events and commands travel on that
+   connection. No socket starts from the agent, so it also works with the agent in WSL (wiki, Pi
+   section 15).
 
-### Hook → evento
+### Hook → event
 
-1. Un coding agent esegue il suo hook, che lancia `cli-companion --notify <evento> <agente>` (nel plugin generato
-   da `agents/<integrazione>/package`). Il processo eredita da quella shell `CLI_COMPANION_SESSION`,
-   `CLI_COMPANION_TOKEN` e `CLI_COMPANION_PORT`.
-2. `ipc::run_notify` (`ipc/client.rs`): se l'evento non è noto, o manca il `tab_id`, esce con 0 senza fare nulla;
-   altrimenti legge lo stdin dell'hook (tetto 1 MB), lo fa normalizzare dal contratto `HookEvents` dell'agente e
-   spedisce una riga JSON a `127.0.0.1:<porta>` con il segreto del tab.
-3. Il listener (`ipc/server.rs`, al massimo 32 connessioni) passa la riga al **cancello** (`ipc/gate.rs`, puro):
-   senza `tab_id` valido e senza il segreto di quel tab (`IpcHandler::authenticate`) l'evento è scartato; un
-   `permission-request` diventa `needs-input` e i duplicati vengono eliminati.
-4. L'evento ammesso va al core (`IpcHandler::hook_event` → `automation::on_hook_event` → `Registry::on_hook`), che
-   aggiorna il worker del tab (attività, Stop bloccato, fine sessione) e può rispondere con un motivo di blocco.
-   La risposta è una riga `{}` o `{"block":"…"}`: solo `--notify finished` la legge e, se c'è `block`, stampa su
-   stdout la riga che l'agente si aspetta (`HookEvents::stop_block_output`) così che il turno prosegua.
-5. Dopo che il core ha elaborato l'hook, il server emette l'evento Tauri `agent-event` verso il frontend, se può
-   arrivarci (`forwards_to_frontend`: non uno `finished` bloccato o con lavoro in background); il segreto è già stato
-   tolto dal cancello. Lì `app/events.ts` (`onAgentEvent`) aggiorna lo stato del tab in
-   `tabRuntime`, suona e, a finestra senza focus, mostra la notifica di sistema.
+1. A coding agent runs its hook, which launches `cli-companion --notify <event> <agent>` (in the
+   plugin generated by `agents/<integration>/package`). The process inherits from that shell
+   `CLI_COMPANION_SESSION`, `CLI_COMPANION_TOKEN`, and `CLI_COMPANION_PORT`.
+2. `ipc::run_notify` (`ipc/client.rs`): if the event is unknown, or the `tab_id` is missing, it
+   exits with 0 doing nothing; otherwise it reads the hook's stdin (1 MB cap), has it normalised by
+   the agent's `HookEvents` contract, and sends a JSON line to `127.0.0.1:<port>` with the tab's
+   secret.
+3. The listener (`ipc/server.rs`, at most 32 connections) passes the line to the **gate**
+   (`ipc/gate.rs`, pure): without a valid `tab_id` and without that tab's secret
+   (`IpcHandler::authenticate`) the event is dropped; a `permission-request` becomes `needs-input`
+   and duplicates are removed.
+4. The admitted event goes to the core (`IpcHandler::hook_event` → `automation::on_hook_event` →
+   `Registry::on_hook`), which updates the tab's worker (activity, blocked Stop, session end) and can
+   answer with a block reason. The answer is a line `{}` or `{"block":"…"}`: only
+   `--notify finished` reads it and, if there's a `block`, prints on stdout the line the agent
+   expects (`HookEvents::stop_block_output`) so the turn continues.
+5. After the core has processed the hook, the server emits the Tauri `agent-event` to the frontend,
+   if it can reach it (`forwards_to_frontend`: not a blocked `finished` or one with background work);
+   the secret has already been removed by the gate. There `app/events.ts` (`onAgentEvent`) updates
+   the tab's state in `tabRuntime`, sounds, and, when the window lacks focus, shows the system
+   notification.
 
-### Task: dalla proposta alla consegna
+### Task: from proposal to delivery
 
-1. **Proposta.** In un tab normale l'Intake (un preset del plugin) chiama il tool MCP `propose_tasks`. Il server MCP
-   (`--mcp`) inoltra la chiamata come RPC (`ipc::rpc_call`) col segreto del tab; `ipc/server.rs` la autentica,
-   `automation::rpc::dispatch` risolve il ruolo del chiamante (`automation/roles.rs`) e verifica che il metodo gli
-   sia consentito; `automation/boards/session.rs` valida le specifiche con `board::parse_proposal` e aggiunge una `Proposal`
-   alla board. Ogni modifica della board produce `Effect::Publish`: evento `board-update` e salvataggio coalescente.
-2. **Accettazione.** L'utente sceglie dalla UI (`proposal_decide`): le specifiche vengono rivalidate ed entrano in
-   coda come `queued`. Ogni specifica proposta nomina un Bot (`bot`, obbligatorio in `propose_tasks`): all'accettazione
-   `Board::check_specs` lo risolve e copia agente, modello, effort e skill nel task (snapshot; cambiare il Bot dopo non
-   tocca i task in coda). I task senza `bot` si comportano come prima.
-3. **Scheduler.** Dopo ogni modifica (e a ogni giro del timer) il registro dà il rango in fondo alla coda globale ai
-   task in attesa che non l'hanno (`Registry::rank_dirty`), poi sceglie i task avviabili. Con la coda **per progetto**
-   (predefinita) `board::schedule` (pura) su ogni board cambiata: coda non in pausa, fascia aperta, dipendenze `done`,
-   agente del task pronto (`AgentGate`), slot libero. Con la coda **globale** (`Schedule::queue_mode`) una passata unica
-   su tutte le board appena una cambia (`Registry::flush_global`): `board::schedule_global` (pura) prende i candidati di
-   tutte le board per rango, con le stesse regole per board (`scheduler::Lane`) e un limite globale di task in corso
-   (BOARD.MD, "Coda globale"). Ogni scelto passa a `running` e il registro emette `Effect::StartTask`.
-4. **Avvio.** Fuori dal lock (`automation/worktrees/start.rs`, thread dell'host): base del branch, `git fetch`, worktree
-   `task/<id>` in `<repo>/.worktrees/<id>` (solo con consegna a worktree), file da copiare e comandi `setup` del
-   repository, poi `emit_spawn` (`automation-spawn`) con il comando di avvio costruito dal contratto
-   `WorkerAutomation` dell'agente **del task** (modello e regole di permesso per agente: vedi “Integrazioni: stato,
-   risolutore e prontezza”). Un guardiano (`watchdog`) fallisce gli avvii bloccati dopo 5 minuti.
-5. **Lavoro.** Il frontend apre il tab del worker in secondo piano (`app/events.ts`, `onAutomationSpawn`) e quel tab
-   fa `pty_spawn` come ogni altro. Il worker chiama `get_task` (istruzioni, ambiente e passi di consegna
-   generati da `board/texts.rs`), lavora, consegna secondo la modalità del workspace e chiama `complete_task`. Gli
-   hook ne tengono aggiornato lo stato (`running`, `needs_input`, `idle`, ...). Con il Progetto acceso, a un task
-   con `goal` `get_task` aggiunge il blocco `goal` (obiettivo, milestone, decisioni in vigore), composto in
-   `automation/project.rs` fuori dal lock del registro: `board` non conosce il progetto.
-6. **Esito.** `complete_task` costruisce il `TaskReport` (con il diffstat calcolato dall'app e, per i task marcati E2E,
-   il blocco sull'ultima esecuzione) e porta il task a `done` o `failed`. Dopo 1,5 s il registro emette
-   `automation-close`; chiuso il tab, dopo 2 s parte la pulizia (`cleanup` del repository, `git worktree remove`,
-   cancellazione del branch). Un `failed` conserva worktree e branch per il "Riprova". Con il Progetto acceso
-   l'esito arriva anche al progetto, senza che l'agente debba ricordarsene: ogni conclusione (`complete_task`,
-   ogni altro `failed`, come "Ferma" o un avvio fallito, e "Segna come fatto" su un task fallito) accoda
-   `Effect::ProjectOutcome`, applicato su un thread dell'host. Un `done` con `goal` registra un completamento nell'obiettivo, un `failed` o una revisione con
-   verdetto `issues` solo un evento, i `follow_ups` del report diventano idee nell'inbox. Un errore del progetto va
-   nel log: non tocca il task, la consegna né la pulizia (vedi [PROJECT.MD](PROJECT.MD), "Il flusso dei task").
-7. **Dopo.** I task conclusi oltre i 200 più recenti escono dalla board nell'archivio `.jsonl`; a ogni avvio e ogni 5
-   minuti il riallineamento delle worktree ripulisce ciò che la pulizia normale ha perso. Gli stati e le transizioni sono
-   in [BOARD.MD](BOARD.MD), "Ciclo di vita".
+1. **Proposal.** In a normal tab, Intake (a plugin preset) calls the MCP tool `propose_tasks`. The
+   MCP server (`--mcp`) forwards the call as RPC (`ipc::rpc_call`) with the tab's secret;
+   `ipc/server.rs` authenticates it, `automation::rpc::dispatch` resolves the caller's role
+   (`automation/roles.rs`) and checks that the method is allowed; `automation/boards/session.rs`
+   validates the specs with `board::parse_proposal` and adds a `Proposal` to the board. Every board
+   change produces `Effect::Publish`: the `board-update` event and a coalesced save.
+2. **Acceptance.** The user chooses in the UI (`proposal_decide`): the specs are revalidated and
+   enter the queue as `queued`. Every proposed spec names a Bot (`bot`, required in
+   `propose_tasks`): at acceptance `Board::check_specs` resolves it and copies agent, model, effort,
+   and skill into the task (snapshot; changing the Bot afterwards doesn't touch the queued tasks).
+   Tasks without `bot` behave as before.
+3. **Scheduler.** The registry assigns global ranks in both queue modes. After every change and
+   timer tick, `board::schedule` (per project) or `board::schedule_global` (all projects) chooses the
+   startable tasks: queue not paused, window open, dependencies `done`, the task's agent ready
+   (`AgentGate`), a free slot. Each chosen one moves to `running` and the registry emits
+   `Effect::StartTask`.
+4. **Start.** Outside the lock (`automation/worktrees/start.rs`, a host thread): the branch base,
+   `git fetch`, the `task/<id>` worktree in `<repo>/.worktrees/<id>` (only with worktree delivery),
+   the files to copy and the repository's `setup` commands, then `emit_spawn` (`automation-spawn`)
+   with the launch command built by the **task's** agent's `WorkerAutomation` contract (model and
+   permission rules per agent: see "Integrations: state, resolver, and readiness"). A watchdog fails
+   blocked starts after 5 minutes.
+5. **Work.** The frontend opens the worker's tab in the background (`app/events.ts`,
+   `onAutomationSpawn`) and that tab does `pty_spawn` like any other. The worker calls `get_task`
+   (instructions, environment, and delivery steps generated by `board/texts.rs`), works, delivers
+   according to the workspace's mode, and calls `complete_task`. The hooks keep its state updated
+   (`running`, `needs_input`, `idle`, …). With the Project on, to a task with `goal` `get_task` adds
+   the `goal` block (goal, milestone, decisions in force), composed in `automation/project.rs`
+   outside the registry lock: `board` doesn't know the project.
+6. **Outcome.** `complete_task` builds the `TaskReport` (with the diffstat computed by the app and,
+   for E2E-flagged tasks, the block on the last run) and takes the task to `done` or `failed`. After
+   1.5 s the registry emits `automation-close`; once the tab is closed, after 2 s the cleanup starts
+   (the repository's `cleanup`, `git worktree remove`, branch deletion). A `failed` keeps worktree
+   and branch for "Retry". With the Project on, the outcome also reaches the project, without the
+   agent having to remember it: every conclusion (`complete_task`, any other `failed`, like "Stop" or
+   a failed start, and "Mark as done" on a failed task) enqueues `Effect::ProjectOutcome`, applied on
+   a host thread. A `done` with `goal` records a completion in the goal, a `failed` or a review with
+   verdict `issues` only an event, the report's `follow_ups` become ideas in the inbox. A project
+   error goes to the log: it doesn't touch the task, the delivery, or the cleanup (see
+   [PROJECT.MD](PROJECT.MD), "The task flow").
+7. **After.** The concluded tasks beyond the 200 most recent leave the board into the `.jsonl`
+   archive; at every startup and every 5 minutes the worktree realignment cleans up what the normal
+   cleanup lost. The states and transitions are in [BOARD.MD](BOARD.MD), "Lifecycle".
 
-### Favicon dei progetti
+### Persistence and migrations
 
-1. **Quando.** `hooks/useFaviconSync.ts` (montato da `App.tsx`) chiama `app/favicons.ts`: all'avvio e quando un
-   progetto entra fra i visibili (anche appena aggiunto: `add_workspace` non cerca nulla e non rallenta), alla
-   selezione di un progetto (`viewWorkspaceId`), dopo il cambio di cartella (`changeWorkspaceLocation`) e, solo per i
-   progetti ancora senza favicon, ogni 5 minuti (`faviconChecksDue` in `lib/favicons.ts`). Gli archiviati non si
-   cercano. Le chiamate per lo stesso workspace non si sovrappongono (`createCoalescedRunner`).
-2. **Copia salvata, poi ricerca.** La prima volta si legge la copia salvata (`workspace_favicon`, risponde subito),
-   poi `refresh_workspace_favicon` cerca nel progetto, dentro `crate::blocking`. Un workspace cercato da meno di 15 s
-   (`FaviconState`, `TtlCache`) o archiviato risponde con la copia salvata.
-3. **Dove si cerca.** Solo dentro il progetto, mai in rete: per la radice e poi per ogni repository configurato, le
-   icone dichiarate da `index.html` e `public/index.html` (`href` relativo, senza schema, `//`, `/` iniziale, `..` o
-   `%`, risolto rispetto alla cartella della pagina), poi `favicon.svg|png|ico` in `public/`, `static/`, `app/`,
-   `src/app/`, `src/`, `assets/` e nella base, poi `src-tauri/icons/32x32.png` e `icon.png`. Vince il primo file che
-   è un'immagine PNG, ICO, JPEG, GIF, WebP o SVG riconosciuta dai primi byte e di al massimo 256 KB.
-4. **Come si legge.** Su Windows (e su Linux, per i workspace locali) ogni candidato passa da `rel_path` e
-   `Root::locate` con il `FileSystem` locale (un symlink che esce dalla radice o entra in `.git` non si legge). Su WSL
-   un solo `wsl.exe` per ricerca: uno script `sh` costante riceve radice e candidati come argomenti, restituisce i
-   file esistenti dentro la radice e si ferma alla prima icona; gli `href` delle pagine li estrae per anticipare la
-   lettura, ma scelta e verifiche (percorso reale dentro la radice, `href` accettato, formato) le rifà il Rust.
-5. **Cache.** La favicon trovata va in `favicons/<workspace_id>.json` (origine, tipo, impronta SHA-256 che fa da
-   marcatore di cambiamento, byte in base64), mai in `workspaces.json`; si riscrive solo se cambia impronta o origine,
-   si cancella se il file non c'è più. Se il progetto non si raggiunge (disco scollegato, distro che non parte) resta
-   quella salvata. `remove_workspace` e `set_workspace_location` chiamano `favicon::invalidate`: cancella la copia e
-   alza la generazione, così una ricerca partita prima non la riscrive.
-6. **Visualizzazione.** `stores/favicons.ts` tiene l'URL `data:` (solo tipi immagine noti, `faviconSrc`) per
-   workspace visibile; `components/WorkspaceFavicon.tsx` lo mostra 16px soltanto con un `<img>` (un SVG non entra mai
-   nel DOM come markup). Sta prima del nome nella riga del workspace della sidebar (`sidebar/WorkspaceRow.tsx`; senza
-   favicon l'icona `Folder` attenuata nello stesso riquadro, così le righe restano allineate) e nell'intestazione del
-   workspace (`shell/WorkspaceHeader.tsx`; senza favicon resta solo il nome). Un'immagine che il browser non decodifica
-   vale come nessuna favicon.
+1. Every structured file is described by a static `JsonFile<T>` (name, migration chain, optional
+   `validated` semantic check, optional `decoded_with` per-entry reading); `JsonFile::named` creates
+   one whose name is known only at runtime (a workspace's board or project). The in-memory state
+   lives in a `JsonStore<T>` managed by Tauri (`workspaces/store.rs`, `launch_settings.rs`,
+   `bots.rs`) or, for the boards, in `automation`'s `Registry` and, for the projects, in
+   `ProjectState` (`project/state.rs`), which loads a file the first time it's needed and creates it
+   only on the first save.
+2. On load: missing file → default; file without envelope → version 0; the steps
+   `steps[version..]` are applied (pure `Value -> Value` functions), then deserialization,
+   `decoded_with` (unreadable entries are excluded and the original file goes to a backup), and
+   `validated`. After reading, the boards also apply `Board::sanitize` and `recover_after_restart`
+   (which is not a migration: it runs on every load).
+3. A corrupt, non-migratable, or newer-version file is never deleted nor overwritten: it goes to
+   `<name>.bak-<YYYYMMDD-HHMMSSmmm>` (last 5 kept) and produces a `StoreWarning` (log, the
+   `store_warnings` command, the `store-warning` event, a frontend notice). An unreadable file stays
+   where it is and its saves are refused.
+4. On save: `write_atomic` (temp file, `sync_all`, rename with retries on Windows). The boards save
+   at most once per second per workspace; the archive of exited tasks is written **before** the board
+   that no longer contains them.
+5. Adding a migration = appending a step to the file's chain (the version is the number of steps) and
+   a test on the step. No step is modified after release. Format details in "`store/`".
 
-### Persistenza e migrazioni
+## Backend: the modules
 
-1. Ogni file strutturato è descritto da un `JsonFile<T>` statico (nome, catena di migrazioni, controllo semantico
-   opzionale `validated`, lettura voce per voce opzionale `decoded_with`); `JsonFile::named` ne crea uno il cui nome è
-   noto solo a runtime (la board o il progetto di un workspace). Lo stato in memoria sta in un
-   `JsonStore<T>` gestito da Tauri (`workspaces/store.rs`, `launch_settings.rs`, `bots.rs`) oppure, per le board, nel
-   `Registry` di `automation` e, per i progetti, in `ProjectState` (`project/state.rs`), che carica un file la prima
-   volta che serve e lo crea solo al primo salvataggio.
-2. Al caricamento: file assente → default; file senza busta → versione 0; si applicano i passi `steps[versione..]`
-   (funzioni pure `Value -> Value`), poi la deserializzazione, `decoded_with` (le voci illeggibili si escludono e il file
-   originale va in backup) e `validated`. Dopo la lettura le board applicano anche `Board::sanitize` e
-   `recover_after_restart` (che non è una migrazione: si esegue a ogni caricamento).
-3. Un file corrotto, non migrabile o scritto da una versione più recente non viene mai cancellato né sovrascritto:
-   va in `<nome>.bak-<AAAAMMGG-OOMMSSmmm>` (ultimi 5) e produce uno `StoreWarning` (log, comando `store_warnings`,
-   evento `store-warning`, avviso nel frontend). Un file illeggibile resta dov'è e i suoi salvataggi sono rifiutati.
-4. Al salvataggio: `write_atomic` (file temporaneo, `sync_all`, rename con ripetizioni su Windows). Le board salvano al
-   massimo una volta al secondo per workspace; l'archivio dei task usciti si scrive **prima** della board che non li
-   contiene più.
-5. Aggiungere una migrazione = aggiungere un passo in coda alla catena del file (la versione è il numero dei passi) e
-   un test sul passo. Nessun passo si modifica dopo il rilascio. Dettagli del formato in "`store/`".
+The following sections describe each module. The contracts with the frontend (commands, events, DTOs)
+are detailed here or, for the task queue, in [BOARD.MD](BOARD.MD).
 
-## Backend: i moduli
+### `platform/`, `wsl.rs`, `validate/` — foundations
 
-Le sezioni seguenti descrivono ciascun modulo. I contratti con il frontend (comandi, eventi, DTO) sono
-dettagliati qui o, per la coda dei task, in [BOARD.MD](BOARD.MD).
+- `platform/` is the only place that knows `cmd /c`, `wsl.exe`, and the hidden-window flag
+  (`CREATE_NO_WINDOW`). `Target { Windows, Wsl { distro } }` builds the commands (`command`,
+  `git_command`) and runs them (`run`, `run_timeout`, with `output_with_timeout`: the streams are
+  read by dedicated threads and limited to 8 MiB each). `TargetKind` (`"windows"` / `"wsl"`) is the
+  family, persisted in the workspaces and seen by the frontend. The path conversions
+  (`windows_to_wsl_path`: `C:\a\b` → `/mnt/c/a/b`, `\\wsl$\Distro\home\u` → `/home/u`;
+  `wsl_to_windows_path`) are in `paths.rs`.
+- `wsl.rs`: `installed_distros()` runs `wsl.exe -l -q` (the output is **UTF-16LE with BOM**: the
+  decode handles UTF-16BE and UTF-8 too, with a defensive filter on spurious lines),
+  `wsl_dir_exists` / `ensure_wsl_dir` check a folder in the distro, `wsl/home.rs` resolves `$HOME`
+  (once per process). Tauri commands: `list_wsl_distros`, `check_wsl_path` (live check of the add
+  form).
+- `validate/`: pure predicates and `ValidationError` (see map rule 5). An `ErrorCode` carries on the
+  same table row the Italian and English models: a code without the two messages doesn't compile.
+- `net.rs` (HTTP via a `curl` subprocess, without an extra network crate) and `ttl_cache.rs`
+  (expiring cache for slow process results, like agent detection) are shared helpers.
 
-### `platform/`, `wsl.rs`, `validate/` — fondamenta
+### Project icons
 
-- `platform/` è l'unico posto che conosce `cmd /c`, `wsl.exe` e il flag di finestra nascosta
-  (`CREATE_NO_WINDOW`). `Target { Windows, Wsl { distro } }` costruisce i comandi (`command`, `git_command`) e li
-  esegue (`run`, `run_timeout`, con `output_with_timeout`: i flussi sono letti da thread dedicati e limitati a
-  8 MiB ciascuno). `TargetKind` (`"windows"` / `"wsl"`) è la famiglia, persistita nei workspace e vista dal
-  frontend. Le conversioni di path (`windows_to_wsl_path`: `C:\a\b` → `/mnt/c/a/b`, `\\wsl$\Distro\home\u` →
-  `/home/u`; `wsl_to_windows_path`) stanno in `paths.rs`.
-- `wsl.rs`: `installed_distros()` esegue `wsl.exe -l -q` (l'output è **UTF-16LE con BOM**: la decodifica gestisce
-  anche UTF-16BE e UTF-8, con filtro difensivo sulle righe spurie), `wsl_dir_exists` / `ensure_wsl_dir` verificano
-  una cartella nella distro, `wsl/home.rs` risolve `$HOME` (una volta per processo). Comandi Tauri:
-  `list_wsl_distros`, `check_wsl_path` (verifica live del form di aggiunta).
-- `validate/`: predicati puri e `ValidationError` (vedi regola 5 della mappa). Un `ErrorCode` porta nella stessa riga
-  della tabella il modello italiano e quello inglese: un codice senza i due messaggi non compila.
-- `net.rs` (HTTP via un sottoprocesso `curl`, senza un crate di rete in più) e `ttl_cache.rs` (cache con scadenza per
-  risultati di processi lenti, come il rilevamento degli agenti) sono helper condivisi.
+`useFaviconSync` and `app/favicons.ts` load the cached icon with `workspace_favicon` and call
+`refresh_workspace_favicon` in the background. Archived projects are skipped. Missing icons
+are checked every five minutes and recent searches are reused for 15 seconds.
+`favicon/` searches the project root and configured repositories using fixed candidates and
+relative icon links from `index.html` and `public/index.html`. It never requests remote resources.
+Local reads use the Files tab's path checks and `Root::locate`. WSL uses a single process.
+The backend validates PNG, ICO, JPEG, GIF, WebP or SVG signatures and limits images to 256 KB.
 
-### `workspaces/` — i workspace
+`favicons/<workspace_id>.json` stores the origin, type, SHA-256 fingerprint and base64 data.
+Removing or relocating the workspace invalidates this cache. `stores/favicons.ts` provides a
+data URL to `WorkspaceFavicon.tsx`, which renders a 16 px image in the sidebar and workspace
+header. SVG markup never enters the DOM. Missing icons fall back to the sidebar folder icon.
 
-Un workspace è una cartella di lavoro (Windows o distro WSL) con le sue impostazioni. File: `<app_data>/workspaces.json`
-(su `store/`, schema versione 1; l'elenco è letto voce per voce, quindi un workspace illeggibile viene escluso e
-riportato senza far perdere gli altri).
+### `workspaces/` — the workspaces
 
-- `model.rs`: `Workspace { id, name, kind, path, distro?, shell?, created_at, launches, default_launch?, agent?, delivery,
-  use_schedule, repos, archived, project_enabled, + WorkerSettings }`. Il JSON è piatto: `WorkerSettings` ci entra con
-  `#[serde(flatten)]` e conserva i nomi `worker_permission`, `worker_rules`, `worker_agents`
-  (`worker_settings.rs`).
-  - `agent`: l'agente di worker e revisori del workspace; assente = il predefinito globale
+`defaults.rs` stores delivery and worker permission defaults in `workspace_defaults.json`.
+`settings/NewWorkspaceDefaults.tsx` uses the same controls as the workspace settings pages.
+Adding a workspace copies these values once. Existing workspaces and the default launch are independent.
+
+A workspace is a work folder (Windows or WSL distro) with its settings. File:
+`<app_data>/workspaces.json` (on `store/`, schema version 1; the list is read entry by entry, so an
+unreadable workspace is excluded and reported without losing the others).
+
+- `model.rs`: `Workspace { id, name, kind, path, distro?, shell?, created_at, launches,
+  default_launch?, agent?, delivery, use_schedule, repos, archived, project_enabled, +
+  WorkerSettings }`. The JSON is flat: `WorkerSettings` enters with `#[serde(flatten)]` and keeps the
+  names `worker_permission`, `worker_rules`, `worker_agents` (`worker_settings.rs`).
+  - `agent`: the workspace's worker and reviewer agent; absent = the global default
     (`registry::resolve_agent`).
-  - `kind`: `"windows"` o `"wsl"`; `path`: percorso Windows (`C:\...`) o Linux assoluto; `distro` solo per WSL;
-    `shell`: override opzionale. `target()` (in `target.rs`) lo traduce in un `platform::Target`.
-  - `launches`: `Launch { id, name, command }` (id `ln-<millis>-<n>`), rimossi insieme al workspace.
-  - `default_launch`: assente = eredita il predefinito globale (`launch_settings.json`, stessi valori); `"shell"` =
-    shell vuota; altrimenti l'id di un avvio del workspace, di un integrato (`builtin:<agent_id>` per ogni
-    integrazione abilitata, da `agents::builtin_launch_list()`) o di un Bot abilitato (`bot:<id>`, da
-    `bots::enabled_launch_ids`). La validazione è `check_default_launch(launches, id, shared)`, con `shared =
-    workspaces::shared_launch_ids(bots::enabled_launch_ids(app))` (id integrati + id degli avvii dei Bot abilitati);
-    `get_workspace_settings.allowed.default_launch` elenca shell, avvii del workspace, integrati e Bot abilitati.
-    Un id salvato che punta a un'integrazione disabilitata non si cancella: l'avvio ripiega sulla shell con un avviso.
-  - `worker_permission`: tetto dei permessi dei worker, `"plan" | "default" | "accept-edits" | "bypass"`
-    (vocabolario di `agents::PermissionMode`); assente o sconosciuto → `"accept-edits"`, così i vecchi file non
-    diventano più permissivi.
-  - `worker_agents[<agente>].allow` / `.deny`: regole di permesso pre-approvate / vietate, nella sintassi dell'agente
-    (`Bash(git:*)`, `Edit`, ...), validate dal contratto `WorkerPermissions` (`agents/worker_rules.rs`). All'avvio
-    di un worker la risorsa `<app_data>/worker-settings/<workspace_id>.json` viene scritta (solo se cambiata) e il
-    comando la riceve con `--settings` (contiene anche la sola lettura della cartella degli allegati del workspace,
-    vedi il punto 4 dell'avvio dei worker più sotto). Il rifiuto dell'agente prevale anche in `bypass`; le regole `deny` non sono
-    un confine di sicurezza (altre forme di invocazione possono aggirarle): la UI lo avvisa.
-  - `worker_agents[<agente>].model`: modello di default dei worker di quell'agente, usato quando il task non indica
-    `model` (poi vale quello del catalogo dell'agente).
-  - `worker_rules`: testo accodato da `get_task` alle istruzioni di ogni worker.
-  - `delivery`: `Delivery { mode: pr|local_merge|push|commit (default commit), parallel (default false, solo
-    pr/local_merge), merge_method: squash|merge|rebase (default squash) }`.
-  - `use_schedule`: i task partono solo nelle fasce orarie.
-  - `repos`: `RepoConfig` per repository (branch base, file da copiare, setup e pulizia dei worktree, `e2e`
-    opzionale: `E2eConfig { command, junit, timeout_min }` in `workspaces/e2e.rs`; vedi BOARD.MD, "Test E2E").
-  - `archived`: workspace congelato; la board non avvia task e quelli in corso tornano in coda.
-  - `project_enabled`: strato Progetto acceso (default spento, scritto solo se vero); spegnerlo non cancella
-    `projects/<workspace_id>.json` (vedi [PROJECT.MD](PROJECT.MD)).
-- `migrations.rs`: passo 0 → 1 (`migrate_v0`) sul JSON: porta alla busta il formato storico e converte
-  `auto_orchestrate.enabled` → `use_schedule`, `worktree_setup` → `repos["."].setup` (se vuoto), il vecchio
-  `is_default` degli avvii → `default_launch` e `builtin:orchestrator` → `bot:intake`; i campi vecchi spariscono.
-  Il passo 2 → 3 (`migrate_v2`) riscrive i `default_launch` rimasti sugli id dei preset: `builtin:preset:task-intake`
-  → `bot:intake`, `builtin:preset:project-setup` → `bot:setup`, `builtin:preset:skill-wizard` → `bot:skill-wizard`,
-  `builtin:preset:<preset>@<agente>` → `bot:<bot>-<agente>`. Una versione precedente dell'app vede un
-  `workspaces.json` v3 come più recente e lo mette da parte (vedi "File su disco").
-- `store.rs`: `WorkspaceStore` (un `JsonStore<Vec<Workspace>>`). Ogni modifica passa da `update` / `modify`: si
-  applica a una copia, si salva e solo poi si pubblica.
-- `defaults.rs`: predefiniti dei nuovi workspace, preferenza dell'app in `workspace_defaults.json` (su `store/`, schema
-  versione 1): `WorkspaceDefaults { worker_permission, delivery }`, di fabbrica `"accept-edits"` e la consegna di
-  default; un file assente o illeggibile vale la fabbrica. Comandi `get_workspace_defaults`,
-  `set_default_worker_permission`, `set_default_delivery` (validano e normalizzano come i setter del workspace).
-  Regole allow/deny, istruzioni, modello e agente dei worker restano solo per workspace. Da non confondere con
-  l'avvio predefinito (`default_launch`, che `bots/launch_refs.rs` azzera quando un Bot sparisce): quello è un
-  riferimento che eredita, questi una copia. Interfaccia: Impostazioni › App › Workspace, gruppo “Nuovi workspace”
-  (`settings/NewWorkspaceDefaults.tsx`, `stores/workspaceDefaults.ts`, `app/actions/workspaceDefaults.ts`).
-- `validate.rs`, `delivery.rs`, `repo_config.rs`, `e2e.rs`: validazione e normalizzazione dei valori (errori
-  tipizzati). `settings_patch.rs` (+ `settings_patch/`) applica in modo tutto-o-niente le modifiche proposte dagli
-  agenti (`propose_settings`), con le stesse funzioni di validazione dei comandi dell'interfaccia
-  (`SettingsPatch::normalized(ws, shared)` / `apply(ws, shared, new_id)`; il trait `Host` dell'automazione espone
-  `shared_launch_ids()`). Una proposta in attesa salvata prima dell'aggiornamento con un `default_launch`
-  `builtin:preset:*` viene rimappata al volo (`launch_migration::current_launch_id`: sul Bot derivato se esiste, altrimenti
-  sul Bot del preset).
-- Comandi (`commands.rs`, `launches.rs`, `explorer.rs`, `location.rs`): `list_workspaces`, `add_workspace`,
-  `rename_workspace`, `set_workspace_location`, `reorder_workspaces`, `set_workspace_archived`, `remove_workspace`, `set_worker_permission`,
-  `set_workspace_agent`, `set_worker_permission_rules`, `set_worker_model`, `set_worker_rules`, `set_delivery`, `set_use_schedule`,
-  `set_project_enabled`, `set_repo_config`, `add_launch`, `update_launch`, `remove_launch`, `set_default_launch`,
-  `open_workspace_folder` (`explorer.exe`; per WSL il percorso UNC `\\wsl.localhost\<distro>\...`). I comandi
-  tornano il `Workspace` aggiornato; quelli che toccano consegna, fasce, posizione, archiviazione o rimozione avvisano poi
-  `AutomationState`, fuori dal lock dei workspace (lo scheduler li rilegge).
-- `set_workspace_shell(id, shell)` cambia la shell dopo la creazione, con le regole di `add_workspace` (`validate::normalize_shell`; vuota = predefinita): vale per i terminali aperti da ora. `open_in_editor(workspace_id, path?)` e `open_in_terminal(workspace_id)` (`open_with.rs`) aprono la cartella in VS Code (`code`, in WSL `code --remote wsl+<distro>`) e nel terminale (Windows Terminal o la shell in una nuova console; in WSL `wsl.exe -d <distro> --cd`; su Linux `$TERMINAL`, `x-terminal-emulator` o un terminale noto); la scelta del comando e' pura e testata per le tre piattaforme.
-- `add_workspace` valida tutto prima di salvare: Windows, il path deve esistere ed essere una cartella; WSL, distro
-  non vuota, path assoluto (accetta anche `C:\...` o `\\wsl$\...` convertendoli) e cartella esistente nella distro;
-  niente duplicati a parità di `kind + path + distro`; nome vuoto → ultimo segmento del percorso. La verifica e il
-  controllo dei duplicati sono in `location.rs` (`Location::resolve`, `ensure_free`). Il nuovo workspace riceve una
-  **copia** dei predefiniti (`WorkspaceDefaults::new_workspace`): cambiarli dopo non tocca i workspace già aggiunti.
-- `set_workspace_location(id, kind, path, distro)` ("Cambia cartella…" nel menu ⋯) cambia solo `kind`, `path` e
-  `distro` del workspace, con la stessa verifica di `add_workspace`; la posizione di un altro workspace si rifiuta,
-  la propria si accetta senza cambi. Cambiando `kind` la `shell` torna `None`. Si rifiuta se un task è `running` o ha
-  ancora un worktree (`board::relocation_blockers`, il cui percorso assoluto punta alla vecchia cartella): il controllo
-  e il salvataggio avvengono sotto il lock del registro (`AutomationState::with_board_tasks`), così lo scheduler non
-  avvia un task nel frattempo; poi lo scheduler si riallinea. Nessun file si sposta; i tab già aperti restano dove
-  sono.
+  - `kind`: `"windows"` or `"wsl"`; `path`: a Windows path (`C:\...`) or an absolute Linux path;
+    `distro` only for WSL; `shell`: optional override. `target()` (in `target.rs`) translates it into
+    a `platform::Target`.
+  - `launches`: `Launch { id, name, command }` (id `ln-<millis>-<n>`), removed together with the
+    workspace.
+  - `default_launch`: absent = inherits the global default (`launch_settings.json`, same values);
+    `"shell"` = empty shell; otherwise the id of a workspace launch, of a built-in
+    (`builtin:<agent_id>` for each enabled integration, from `agents::builtin_launch_list()`) or of
+    an enabled Bot (`bot:<id>`, from `bots::enabled_launch_ids`). Validation is
+    `check_default_launch(launches, id, shared)`, with `shared =
+    workspaces::shared_launch_ids(bots::enabled_launch_ids(app))` (built-in ids + enabled Bot launch
+    ids); `get_workspace_settings.allowed.default_launch` lists shell, workspace launches, built-ins,
+    and enabled Bots. A saved id pointing at a disabled integration isn't deleted: the launch falls
+    back to the shell with a warning.
+  - `worker_permission`: the workers' permission ceiling, `"plan" | "default" | "accept-edits" |
+    "bypass"` (the vocabulary of `agents::PermissionMode`); absent or unknown → `"accept-edits"`, so
+    old files don't become more permissive.
+  - `worker_agents[<agent>].allow` / `.deny`: pre-approved / denied permission rules, in the agent's
+    syntax (`Bash(git:*)`, `Edit`, ...), validated by the `WorkerPermissions` contract
+    (`agents/worker_rules.rs`). At worker start the resource
+    `<app_data>/worker-settings/<workspace_id>.json` is written (only if changed) and the command
+    receives it with `--settings` (it also contains the read-only access to the workspace's
+    attachments folder, see point 4 of the worker start below). The agent's deny prevails even in
+    `bypass`; the `deny` rules aren't a security boundary (other invocation forms can bypass them):
+    the UI warns about it.
+  - `worker_agents[<agent>].model`: that agent's workers' default model, used when the task doesn't
+    indicate `model` (then the agent's catalogue default applies).
+  - `worker_rules`: text appended by `get_task` to every worker's instructions.
+  - `delivery`: `Delivery { mode: pr|local_merge|push|commit (default commit), parallel (default
+    false, only pr/local_merge), merge_method: squash|merge|rebase (default squash) }`.
+  - `use_schedule`: tasks only start within the time windows.
+  - `repos`: `RepoConfig` per repository (base branch, files to copy, worktree setup and cleanup,
+    optional `e2e`: `E2eConfig { command, junit, timeout_min }` in `workspaces/e2e.rs`; see BOARD.MD,
+    "E2E tests").
+  - `archived`: frozen workspace; the board starts no tasks and the running ones return to the queue.
+  - `project_enabled`: Project layer on (default off, written only if true); turning it off doesn't
+    delete `projects/<workspace_id>.json` (see [PROJECT.MD](PROJECT.MD)).
+- `migrations.rs`: step 0 → 1 (`migrate_v0`) on the JSON: brings the historical format into the
+  envelope and converts `auto_orchestrate.enabled` → `use_schedule`, `worktree_setup` →
+  `repos["."].setup` (if empty), the old `is_default` of the launches → `default_launch`, and
+  `builtin:orchestrator` → `bot:intake`; the old fields disappear. Step 2 → 3 (`migrate_v2`) rewrites
+  the remaining `default_launch` on the preset ids: `builtin:preset:task-intake` → `bot:intake`,
+  `builtin:preset:project-setup` → `bot:setup`, `builtin:preset:skill-wizard` → `bot:skill-wizard`,
+  `builtin:preset:<preset>@<agent>` → `bot:<bot>-<agent>`. An earlier app version sees a
+  `workspaces.json` v3 as newer and sets it aside (see "Files on disk").
+- `store.rs`: `WorkspaceStore` (a `JsonStore<Vec<Workspace>>`). Every change goes through
+  `update` / `modify`: applied to a copy, saved, and only then published.
+- `validate.rs`, `delivery.rs`, `repo_config.rs`, `e2e.rs`: validation and normalisation of the
+  values (typed errors). `settings_patch.rs` (+ `settings_patch/`) applies all-or-nothing the changes
+  proposed by the agents (`propose_settings`), with the same validation functions as the UI commands
+  (`SettingsPatch::normalized(ws, shared)` / `apply(ws, shared, new_id)`; the automation `Host` trait
+  exposes `shared_launch_ids()`). A pending proposal saved before the update with a `default_launch`
+  `builtin:preset:*` is remapped on the fly (`launch_migration::current_launch_id`: onto the derived
+  Bot if it exists, otherwise the preset's Bot).
+- Commands (`commands.rs`, `launches.rs`, `explorer.rs`, `location.rs`): `list_workspaces`,
+  `add_workspace`, `rename_workspace`, `set_workspace_location`, `reorder_workspaces`,
+  `set_workspace_archived`, `remove_workspace`, `set_worker_permission`, `set_workspace_agent`,
+  `set_worker_permission_rules`, `set_worker_model`, `set_worker_rules`, `set_delivery`,
+  `set_use_schedule`, `set_project_enabled`, `set_repo_config`, `add_launch`, `update_launch`,
+  `remove_launch`, `set_default_launch`, `open_workspace_folder` (`explorer.exe`; for WSL the UNC
+  path `\\wsl.localhost\<distro>\...`). The commands return the updated `Workspace`; those touching
+  delivery, schedule, location, archiving, or removal then alert `AutomationState`, outside the
+  workspace lock (the scheduler re-reads them).
+- `set_workspace_shell(id, shell)` changes the shell after creation, with the `add_workspace` rules
+  (`validate::normalize_shell`; empty = default): it applies to terminals opened from now on.
+  `open_in_editor(workspace_id, path?)` and `open_in_terminal(workspace_id)` (`open_with.rs`) open
+  the folder in VS Code (`code`, in WSL `code --remote wsl+<distro>`) and in the terminal (Windows
+  Terminal or the shell in a new console; in WSL `wsl.exe -d <distro> --cd`; on Linux `$TERMINAL`,
+  `x-terminal-emulator`, or a known terminal); the command choice is pure and tested for the three
+  platforms.
+- `add_workspace` validates everything before saving: Windows, the path must exist and be a folder;
+  WSL, non-empty distro, absolute path (it also accepts `C:\...` or `\\wsl$\...` converting them),
+  and existing folder in the distro; no duplicates for the same `kind + path + distro`; empty name →
+  last path segment. The check and the duplicate check are in `location.rs` (`Location::resolve`,
+  `ensure_free`).
+- `set_workspace_location(id, kind, path, distro)` ("Change folder…" in the ⋯ menu) changes only the
+  workspace's `kind`, `path`, and `distro`, with the same verification as `add_workspace`; another
+  workspace's location is refused, one's own is accepted without change. Changing `kind` resets the
+  `shell` to `None`. It's refused if a task is `running` or still has a worktree
+  (`board::relocation_blockers`, whose absolute path points at the old folder): the check and the
+  save happen under the registry lock (`AutomationState::with_board_tasks`), so the scheduler doesn't
+  start a task meanwhile; then the scheduler realigns. No file is moved; already-open tabs stay where
+  they are.
 
-### `pty/` — sessioni terminale
+### `pty/` — terminal sessions
 
-- Moduli: `mod.rs` (comandi Tauri), `registry.rs` (tabella delle sessioni e prenotazione degli slot), `spawn.rs`
-  (cartella, comando per target, apertura del PTY), `env.rs` (variabili di sessione e `WSLENV`, puro), `io.rs`
-  (thread di lettura e scrittura), `exit.rs` (chiusura all'uscita), `tests.rs`.
-- Ogni tab del frontend corrisponde a una sessione PTY numerata (`u32`) tenuta in `Registry` (limite: 32 sessioni,
-  un solo PTY per `tab_id`). Limite, unicità del tab e inserimento avvengono sotto lo stesso lock: `Reservation`
-  prenota lo slot prima dello spawn e lo libera da sola (drop) se lo spawn fallisce; l'indice tab → sessione rende
-  deterministica `workspace_of_tab`.
-- All'uscita (`RunEvent::Exit`) `close_all_on_exit` impedisce nuove sessioni e termina quelle vive in parallelo,
-  attendendo al massimo 3 s.
-- `pty_spawn(workspace_id, tab_id, cols, rows, cwd?, on_event)` (`tab_id` = chiave UUID del tab, validata: ASCII
-  alfanumerico/`-`/`_`, max 64):
-  - Windows: `powershell.exe` (o la shell custom del workspace; per PowerShell/pwsh con `-NoLogo -NoExit -Command`
-    e un piccolo hook che aggiorna il titolo del terminale) con cwd = cartella; WSL: `wsl.exe -d <distro> --cd <path>
-    [-e <shell>]`;
-  - `env_vars` (pura) imposta per entrambi `TERM=xterm-256color` + `COLORTERM=truecolor` (senza questi hint molti CLI
-    disabilitano i colori; niente `FORCE_COLOR`, per rispettare `NO_COLOR`), `CLI_COMPANION_SESSION=<tab_id>` (gli
-    hook degli agenti ereditano la variabile e così l'evento si lega al tab), `CLI_COMPANION_TOKEN` (il segreto
-    della sessione, emesso da `AutomationState::issue_credential` e revocato quando la shell finisce) e
-    `CLI_COMPANION_PORT` (porta del listener, se in ascolto; senza listener la variabile ereditata viene rimossa);
-  - su WSL le stesse variabili si aggiungono a `WSLENV` con il suffisso `/u` (`merge_wslenv`: il valore del processo
-    padre è preservato, senza duplicati) perché attraversino il confine verso la distro e, via interop, tornino
-    all'exe Windows dell'hook. `env_vars` riceve il `WSLENV` ereditato come argomento: i test non dipendono dalla
-    shell da cui girano;
-  - `cwd` opzionale (usato dalle sessioni automatiche) al posto della cartella del workspace, validato come questa
-    (Windows `is_dir`, WSL `wsl_dir_exists`); la cartella si ricontrolla allo spawn.
-- `pty_write` è async (non gira sul main thread): accoda i byte e, quando l'input contiene Invio, avvisa
-  `automation::user_input` su un thread bloccante (il worker che aspettava l'utente torna `running`).
-- Un thread di lettura per sessione inoltra i chunk al `Channel<PtyEvent>` passato a `pty_spawn` (`{kind:"output",
-  data}`; alla chiusura `{kind:"exit"}`): ogni tab riceve solo il proprio output, anche quello prima del ritorno
-  dello spawn. La decodifica UTF-8 è **incrementale**: i byte incompleti di un carattere multibyte restano in coda
-  fino al chunk dopo (niente `�` su accenti/box-drawing).
-- Comandi: `pty_spawn`, `pty_write`, `pty_resize`, `pty_close`. `pty_close` uccide il processo figlio; il thread di
-  lettura invia comunque `exit`, così frontend e backend non divergono.
+- Modules: `mod.rs` (Tauri commands), `registry.rs` (session table and slot reservation), `spawn.rs`
+  (folder, per-target command, PTY open), `env.rs` (session variables and `WSLENV`, pure), `io.rs`
+  (read and write threads), `exit.rs` (close on exit), `tests.rs`.
+- Each frontend tab corresponds to a numbered PTY session (`u32`) held in the `Registry` (limit: 32
+  sessions, one PTY per `tab_id`). Limit, tab uniqueness, and insertion happen under the same lock:
+  `Reservation` reserves the slot before the spawn and frees itself (drop) if the spawn fails; the
+  tab → session index makes `workspace_of_tab` deterministic.
+- On exit (`RunEvent::Exit`) `close_all_on_exit` blocks new sessions and terminates the live ones in
+  parallel, waiting at most 3 s.
+- `pty_spawn(workspace_id, tab_id, cols, rows, cwd?, on_event)` (`tab_id` = the tab's UUID key,
+  validated: ASCII alphanumeric/`-`/`_`, max 64):
+  - Windows: `powershell.exe` (or the workspace's custom shell; for PowerShell/pwsh with
+    `-NoLogo -NoExit -Command` and a small hook that updates the terminal title) with cwd = folder;
+    WSL: `wsl.exe -d <distro> --cd <path> [-e <shell>]`;
+  - `env_vars` (pure) sets for both `TERM=xterm-256color` + `COLORTERM=truecolor` (without these
+    hints many CLIs disable colours; no `FORCE_COLOR`, to respect `NO_COLOR`),
+    `CLI_COMPANION_SESSION=<tab_id>` (the agent hooks inherit the variable and so the event binds to
+    the tab), `CLI_COMPANION_TOKEN` (the session secret, issued by `AutomationState::issue_credential`
+    and revoked when the shell ends), and `CLI_COMPANION_PORT` (the listener's port, if listening;
+    without a listener the inherited variable is removed);
+  - on WSL the same variables are added to `WSLENV` with the `/u` suffix (`merge_wslenv`: the parent
+    process's value is preserved, without duplicates) so they cross the boundary into the distro and,
+    via interop, return to the hook's Windows exe. `env_vars` receives the inherited `WSLENV` as an
+    argument: the tests don't depend on the shell they run from;
+  - optional `cwd` (used by automatic sessions) instead of the workspace folder, validated like it
+    (Windows `is_dir`, WSL `wsl_dir_exists`); the folder is rechecked at spawn.
+- `pty_write` is async (doesn't run on the main thread): it queues the bytes and, when the input
+  contains Enter, alerts `automation::user_input` on a blocking thread (the worker that was waiting
+  for the user returns to `running`).
+- One read thread per session forwards the chunks to the `Channel<PtyEvent>` passed to `pty_spawn`
+  (`{kind:"output", data}`; at close `{kind:"exit"}`): each tab receives only its own output, even
+  that before the spawn returns. The UTF-8 decoding is **incremental**: the incomplete bytes of a
+  multibyte character stay queued until the next chunk (no `�` on accents/box-drawing).
+- Commands: `pty_spawn`, `pty_write`, `pty_resize`, `pty_close`. `pty_close` kills the child process;
+  the read thread still sends `exit`, so frontend and backend don't diverge.
 
-### `chat/` — chat unificata
+### `chat/` — unified chat
 
-- Moduli: `model.rs` (DTO esportati con ts-rs: `ChatItem`, `ChatEvent`, `ChatFeatures`, `PermissionDecision`...;
-  `ChatCommand` è solo Rust), `limits.rs` (i limiti), `normalize.rs` (taglio su confine di carattere), `state.rs`
-  (`ChatState`: la lista ordinata per tab, `apply(evento) -> eventi da inoltrare`, pura), `hub.rs` (`ChatHub`: una
-  chat per tab, senza `AppHandle`, provata con la `FakeIntegration`), `commands.rs` (`chat_open`, `chat_send`,
-  `chat_interrupt`, `chat_reply_permission`, `chat_close`), `launch.rs` e `launch_book.rs` (il lancio con un processo
-  di supporto: `chat_stage_launch`, `chat_launch_command`, `prepare_launch`, `release_launch`; `LaunchBook` ricorda
-  quali tab l'hanno annunciato e quale agente li ha preparati), `tests/`.
-- Il core non sa quale agente c'è dietro: parla con `Capabilities::chat_bridge` (`agents/contracts/chat_bridge.rs`).
-  Lo dichiarano Claude Code (hook e transcript), OpenCode (server privato per tab), Codex (`app-server` privato per tab) e Pi
-  (specchio dall'estensione, tramite il processo ponte `--chat-bridge`); vedi
-  [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md), contratto 16 e sezione 16 di OpenCode.
-  Una richiesta di permesso di un hook si trattiene come card solo se l'hook dell'agente sa ricevere la decisione
-  (`HookEvents::permission_output`): altrimenti la card viene dalla sorgente della chat.
-- L'hub non tiene mai il lock della mappa dei tab mentre chiama l'adattatore (`open`, `snapshot`, `send`, `close`
-  possono bloccare). Riaprire lo stesso tab con lo stesso agente riaggancia il canale (nuovo `Snapshot`); con un altro
-  agente, o se la sorgente ha già mandato `Closed`, chiude la sessione precedente e ne apre una nuova. Chiudendo
-  una chat l'hub manda `Closed` al frontend (se la sorgente non l'aveva già fatto), così la vista sa che è finita.
+- Modules: `model.rs` (DTOs exported with ts-rs: `ChatItem`, `ChatEvent`, `ChatFeatures`,
+  `PermissionDecision`…; `ChatCommand` is Rust-only), `limits.rs` (the limits), `normalize.rs`
+  (trimming on a character boundary), `state.rs` (`ChatState`: the ordered per-tab list,
+  `apply(event) -> events to forward`, pure), `hub.rs` (`ChatHub`: one chat per tab, no `AppHandle`,
+  tested with the `FakeIntegration`), `commands.rs` (`chat_open`, `chat_send`, `chat_interrupt`,
+  `chat_reply_permission`, `chat_close`), `launch.rs` and `launch_book.rs` (the launch with a support
+  process: `chat_stage_launch`, `chat_launch_command`, `prepare_launch`, `release_launch`;
+  `LaunchBook` remembers which tabs announced it and which agent prepared them), `tests/`.
+- The core doesn't know which agent is behind: it talks to `Capabilities::chat_bridge`
+  (`agents/contracts/chat_bridge.rs`). It's declared by Claude Code (hooks and transcript), OpenCode
+  (private per-tab server), Codex (private per-tab `app-server`), and Pi (mirror from the extension,
+  through the `--chat-bridge` bridge process); see
+  [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md), contract 16 and OpenCode
+  section 16. A hook's permission request is held as a card only if the agent's hook can receive the
+  decision (`HookEvents::permission_output`): otherwise the card comes from the chat's source.
+- The hub never holds the tab-map lock while calling the adapter (`open`, `snapshot`, `send`, `close`
+  can block). Reopening the same tab with the same agent reattaches the channel (new `Snapshot`);
+  with another agent, or if the source already sent `Closed`, it closes the previous session and
+  opens a new one. Closing a chat, the hub sends `Closed` to the frontend (if the source hadn't
+  already), so the view knows it's over.
 
-### `ipc/` — canale di notifica degli agenti
+### `ipc/` — the agent notification channel
 
-Modulo generico: non sa nulla di Claude Code. Il formato dello stdin degli hook e della
-decisione di blocco e' il contratto `HookEvents` dell'integrazione (`agents/contracts/hook_events.rs`,
-implementato in `agents/claude_code/hook_events.rs`); cosa farne lo decide il core tramite il trait
-`IpcHandler` (implementato da `automation::IpcBridge`), quindi `ipc` non importa `automation`.
+Generic module: it knows nothing about Claude Code. The hooks' stdin format and the block decision
+are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, implemented in
+`agents/claude_code/hook_events.rs`); what to do with them is decided by the core through the
+`IpcHandler` trait (implemented by `automation::IpcBridge`), so `ipc` doesn't import `automation`.
 
-- File: `wire.rs` (tipi del protocollo, costanti, parsing di una riga), `client.rs` (`--notify` e
-  `rpc_call`), `gate.rs` (cancello puro: quali eventi ammettere), `server.rs` (listener, limite di
-  connessioni, stato, comandi Tauri). I test lunghi stanno in `client/tests.rs` e `server/tests.rs`.
-- Gli hook dei coding agent chiamano questo stesso exe:
-  `cli-companion --notify <evento> [<agente>]` (ramo con early-return in
-  `main.rs`, come `--check-update`).
-- `cli-companion --chat-bridge <agente>` (`run_chat_relay`) è il processo ponte della chat per gli agenti la cui
-  sessione esce da un loro processo che resta vivo (l'estensione di un agente lo lancia come figlio con
-  stdin/stdout in pipe). Si autentica come `--notify` (`CLI_COMPANION_SESSION`, `CLI_COMPANION_TOKEN`,
-  `CLI_COMPANION_PORT`; fuori da un tab esce subito con 0) e dà al contratto `ChatBridge::relay` un `ChatUplink`:
-  ogni frame è una notifica `chat` del tab, su una connessione sua, con la risposta attesa (4 s). Cosa si dice sul
-  canale lo decide l'agente (wiki, sezione 15 di Pi).
-- Eventi (`KNOWN_EVENTS`): `test` (self-test), `session-start`, `session-end`, `finished`,
-  `needs-input`, `permission-request`. Gli sconosciuti (es. i vecchi `stop` dei plugin
-  Muse) sono ignorati in silenzio con exit 0. Gli eventi diversi da `test` corrispondono a un
-  `HookEventKind` (`hook_kind`).
-- Il tab di appartenenza arriva dalla variabile `CLI_COMPANION_SESSION`: un
-  evento diverso da `test` senza (o con valore non valido) e' ignorato con exit 0,
-  perche' la sessione dell'agente gira fuori da cli-companion
-  (`should_send(event, tab_id)`, pura). Solo l'invio fallito di un evento da
-  inviare da' exit 1.
-- `run_notify` e' solo il wrapper che legge l'ambiente reale (`CLI_COMPANION_SESSION`,
-  `CLI_COMPANION_TOKEN`, `CLI_COMPANION_PORT`) e cerca il contratto dell'agente nel registro
-  (`agents::registry::find(agente)` -> `capabilities().hook_events`); la logica sta in
-  `notify_target`, che riceve tab, token, porta, lettura di stdin, contratto e stdout espliciti.
-  Agente sconosciuto o senza contratto: l'evento parte senza dettagli e non c'e' mai un output di
-  blocco. I test usano solo `notify_target` con porte effimere e un contratto finto: la suite gira
-  anche dal terminale di un worker, dove quelle variabili sono vere, e un evento partito da un test
-  arriverebbe all'app a nome del worker (un `session-end` gli faceva fallire il task). Protezione:
-  notifiche e RPC si connettono solo da `connect_local`, che nei build di test (`cfg(test)`) va in
-  panic se la porta e' `DEFAULT_PORT` o quella dichiarata in `CLI_COMPANION_PORT`, prima di
-  connettersi; due test `should_panic` lo verificano.
-- Se stdin non e' un terminale (`IsTerminal`) viene letta (tetto 1 MB, solo dopo
-  la decisione di inviare) e passata a `HookEvents::normalize(kind, raw)`, che la parsa con
-  tolleranza ai fallimenti e restituisce un `HookEvent` neutro (id sessione dell'agente,
-  `wait` (tipo di attesa neutro `WaitKind`: `Permission`, `Idle`, `Question`, `Other`), `message`
-  troncato, `start_source`, `end_reason`, `already_continuing`,
-  `background_work`, `transcript_path`, `tool_name`, `tool_summary`). Per Claude Code i nomi dei
-  campi dello stdin (`session_id`, `background_tasks`, `session_crons`, `tool_input`...) stanno solo
-  in `agents/claude_code/hook_events.rs`, come la traduzione dei suoi `notification_type`
-  (`permission_prompt`, `idle_prompt`, `elicitation_dialog`, altro) in `WaitKind`. Il self-test
-  lancia l'exe con stdin nulla.
-- Payload (una riga JSON su TCP `127.0.0.1:<porta>`, poi uguale nell'evento Tauri
-  `agent-event`):
+- Files: `wire.rs` (protocol types, constants, parsing a line), `client.rs` (`--notify` and
+  `rpc_call`), `gate.rs` (pure gate: which events to admit), `server.rs` (listener, connection limit,
+  state, Tauri commands). The long tests are in `client/tests.rs` and `server/tests.rs`.
+- The coding agents' hooks call this same exe: `cli-companion --notify <event> [<agent>]` (an
+  early-return branch in `main.rs`, like `--check-update`).
+- `cli-companion --chat-bridge <agent>` (`run_chat_relay`) is the chat bridge process for agents whose
+  session comes out of one of their processes that stays alive (an agent's extension launches it as a
+  child with stdin/stdout piped). It authenticates like `--notify` (`CLI_COMPANION_SESSION`,
+  `CLI_COMPANION_TOKEN`, `CLI_COMPANION_PORT`; outside a tab it exits immediately with 0) and gives
+  the `ChatBridge::relay` contract a `ChatUplink`: every frame is a `chat` notification of the tab,
+  on its own connection, with the expected answer (4 s). What's said on the channel is decided by the
+  agent (wiki, Pi section 15).
+- Events (`KNOWN_EVENTS`): `test` (self-test), `session-start`, `session-end`, `finished`,
+  `needs-input`, `permission-request`. Unknown ones (e.g. the old Muse plugins' `stop`) are silently
+  ignored with exit 0. The events other than `test` correspond to a `HookEventKind` (`hook_kind`).
+- The owning tab comes from the `CLI_COMPANION_SESSION` variable: an event other than `test` without
+  it (or with an invalid value) is ignored with exit 0, because the agent's session runs outside
+  cli-companion (`should_send(event, tab_id)`, pure). Only a failed send of an event that had to be
+  sent gives exit 1.
+- `run_notify` is only the wrapper that reads the real environment (`CLI_COMPANION_SESSION`,
+  `CLI_COMPANION_TOKEN`, `CLI_COMPANION_PORT`) and looks up the agent's contract in the registry
+  (`agents::registry::find(agent)` -> `capabilities().hook_events`); the logic is in `notify_target`,
+  which receives tab, token, port, stdin reading, contract, and stdout explicitly. Unknown agent or
+  no contract: the event leaves without details and there's never a block output. The tests use only
+  `notify_target` with ephemeral ports and a fake contract: the suite also runs from a worker's
+  terminal, where those variables are real, and an event started from a test would reach the app on
+  the worker's behalf (a `session-end` made its task fail). Protection: notifications and RPC connect
+  only from `connect_local`, which in test builds (`cfg(test)`) panics if the port is `DEFAULT_PORT`
+  or the one declared in `CLI_COMPANION_PORT`, before connecting; two `should_panic` tests verify it.
+- If stdin isn't a terminal (`IsTerminal`) it's read (1 MB cap, only after the decision to send) and
+  passed to `HookEvents::normalize(kind, raw)`, which parses it tolerantly to failures and returns a
+  neutral `HookEvent` (the agent's session id, `wait` (a neutral wait type `WaitKind`: `Permission`,
+  `Idle`, `Question`, `Other`), truncated `message`, `start_source`, `end_reason`,
+  `already_continuing`, `background_work`, `transcript_path`, `tool_name`, `tool_summary`). For
+  Claude Code the stdin field names (`session_id`, `background_tasks`, `session_crons`,
+  `tool_input`…) live only in `agents/claude_code/hook_events.rs`, as does the translation of its
+  `notification_type` (`permission_prompt`, `idle_prompt`, `elicitation_dialog`, other) into
+  `WaitKind`. The self-test runs the exe with null stdin.
+- Payload (one JSON line on TCP `127.0.0.1:<port>`, then the same in the Tauri `agent-event`):
   `{event, agent, tab_id?, agent_session_id?, notification_type?, message?, token?,
-  stop_hook_active?, background_work?, source?, reason?, transcript_path?, tool_name?, tool_summary?}` (campi
-  opzionali: i client vecchi restano validi; i nomi sono quelli del protocollo e non si rinominano).
-  `token` viene da `CLI_COMPANION_TOKEN` ed e' il segreto del tab `tab_id`. Per `permission-request` il messaggio e'
-  "Permesso richiesto: <tool> - <riassunto>", costruito dal client, e `tool_summary` porta il solo
-  riassunto (per la card della chat). `notification_type` porta il
-  `WaitKind` con un nome scelto dal protocollo (`permission`, `idle`, `question`, `other`;
-  `NotifyPayload::wait_kind` lo rilegge, un nome sconosciuto non e' nessun tipo): il core non vede
-  mai i valori grezzi di un agente.
-- Porta: il listener (aperto in modo sincrono nel `setup`, prima di ogni pty) prova `DEFAULT_PORT`
-  (17421); se e' occupata (altra istanza) ripiega su una porta libera e lo logga. La porta in ascolto
-  arriva ai terminali in `CLI_COMPANION_PORT` (anche in `WSLENV`, solo se impostata); `--notify` e
-  `--mcp` la leggono con `app_port()` (assente o non valida = `DEFAULT_PORT`). Il comando `ipc_status`
-  ritorna `{port, preferred_port, error}`.
-- Cancello (`gate.rs`, puro, tempo iniettato): un evento senza `tab_id` valido e senza il segreto di QUEL tab (`IpcHandler::authenticate`) e' scartato (non va ne'
-  all'handler ne' al frontend); gli altri perdono il token; `permission-request` diventa `needs-input`
-  con l'attesa `Permission`; un `needs-input` di attesa `Permission` per un tab con un
-  `permission-request` negli ultimi 60 s e' un duplicato e si scarta (memoria limitata a 256 tab).
-  La finestra riparte quando il core rilascia la richiesta (`permission_released`): una card della
-  chat puo' trattenerla per minuti e il dialogo dell'agente compare solo dopo.
-  Uno `finished` bloccato o con lavoro in background non va al frontend (`forwards_to_frontend`).
-- Connessioni: un thread per connessione, al massimo `MAX_CONNECTIONS` (32) insieme; oltre, la
-  connessione si scarta con un warning.
-- Sullo stesso socket passano due tipi di riga, distinti dalla chiave `rpc`:
-  - **notify**: il payload sopra, limite 64 KB. Il listener risponde con una riga JSON,
-    `{}`, `{"block":"<motivo>"}` oppure `{"permission":{"behavior":"allow"}}` /
-    `{"permission":{"behavior":"deny","message":".."}}` (`PermissionVerdict`, neutro), scritta dopo
-    che il core (`IpcHandler::hook_event` e, per `permission-request`,
-    `IpcHandler::permission_request`) ha elaborato l'hook (scrittura best-effort: un client che ha
-    gia' chiuso non e' un errore). Leggono la riga solo, con token (timeout, chiusura o risposta
-    illeggibile = exit 0 senza output):
-    - `--notify finished` (timeout 4 s): se contiene `block` stampa su stdout esattamente
-      `HookEvents::stop_block_output(motivo)` (per Claude Code `{"decision":"block","reason":"<motivo>"}`,
-      che fa proseguire il turno);
-    - `--notify permission-request` (timeout 290 s, `PERMISSION_REPLY_TIMEOUT`): se contiene
-      `permission` stampa `HookEvents::permission_output(decisione)` (per Claude Code
-      `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}`, mai
-      `updatedPermissions`). Il core decide solo dalla card della chat (vedi la Chat): in vista
-      Terminale, con la chat chiusa, alla scadenza (280 s) o se il client chiude la connessione
-      risponde senza decisione e l'agente mostra il suo dialogo.
-    Nient'altro viene mai scritto su stdout da `--notify`;
-  - **RPC**: `{"rpc":1,"token","session","method","params"}`, limite 1 MB,
-    risposta di una riga `{"ok":true,"result":..}` o `{"ok":false,"error":".."}`.
-    Segreto errato, sessione sconosciuta o non valida (`is_valid_tab_id`) -> `ok:false` con un unico messaggio (`invalid session credentials`).
-    `IpcHandler::rpc` (-> `automation::handle_rpc` -> `automation::rpc::dispatch`) la esegue. Il
-    client `rpc_call(port, line, timeout)` e' usato da `mcp.rs`; il timeout di lettura della
-    richiesta e' 2 s. Nessuna RPC resta in attesa: rispondono tutte subito.
-- Da WSL l'exe gira sull'host via interop: il TCP resta locale, nessun
-  networking cross-VM.
-- Comandi: `test_agent_notify` (self-test via --notify, con una credenziale di prova usa e getta e la porta dell'app) e `ipc_status`.
+  stop_hook_active?, background_work?, source?, reason?, transcript_path?, tool_name?, tool_summary?}`
+  (optional fields: old clients stay valid; the names are the protocol's and aren't renamed). `token`
+  comes from `CLI_COMPANION_TOKEN` and is the secret of the tab `tab_id`. For `permission-request`
+  the message is "Permission requested: <tool> - <summary>", built by the client, and `tool_summary`
+  carries only the summary (for the chat card). `notification_type` carries the `WaitKind` with a
+  protocol-chosen name (`permission`, `idle`, `question`, `other`; `NotifyPayload::wait_kind` rereads
+  it, an unknown name is no kind): the core never sees an agent's raw values.
+- Port: the listener (opened synchronously in `setup`, before any pty) tries `DEFAULT_PORT` (17421);
+  if it's taken (another instance) it falls back to a free port and logs it. The listening port
+  reaches the terminals in `CLI_COMPANION_PORT` (also in `WSLENV`, only if set); `--notify` and
+  `--mcp` read it with `app_port()` (absent or invalid = `DEFAULT_PORT`). The `ipc_status` command
+  returns `{port, preferred_port, error}`.
+- Gate (`gate.rs`, pure, time injected): an event without a valid `tab_id` and without that tab's
+  secret (`IpcHandler::authenticate`) is dropped (it reaches neither the handler nor the frontend);
+  the others lose the token; `permission-request` becomes `needs-input` with wait `Permission`; a
+  `needs-input` of wait `Permission` for a tab with a `permission-request` in the last 60 s is a
+  duplicate and is dropped (memory limited to 256 tabs). The window restarts when the core releases
+  the request (`permission_released`): a chat card can hold it for minutes and the agent's dialog
+  appears only after. A blocked or background-work `finished` doesn't reach the frontend
+  (`forwards_to_frontend`).
+- Connections: one thread per connection, at most `MAX_CONNECTIONS` (32) together; beyond that, the
+  connection is dropped with a warning.
+- On the same socket two kinds of line travel, distinguished by the `rpc` key:
+  - **notify**: the payload above, limit 64 KB. The listener answers with a JSON line, `{}`,
+    `{"block":"<reason>"}` or `{"permission":{"behavior":"allow"}}` /
+    `{"permission":{"behavior":"deny","message":".."}}` (`PermissionVerdict`, neutral), written after
+    the core (`IpcHandler::hook_event` and, for `permission-request`, `IpcHandler::permission_request`)
+    has processed the hook (best-effort write: a client that already closed isn't an error). Only
+    these read the line, with a token (timeout, close, or unreadable answer = exit 0 without output):
+    - `--notify finished` (timeout 4 s): if it contains `block` it prints on stdout exactly
+      `HookEvents::stop_block_output(reason)` (for Claude Code
+      `{"decision":"block","reason":"<reason>"}`, which makes the turn continue);
+    - `--notify permission-request` (timeout 290 s, `PERMISSION_REPLY_TIMEOUT`): if it contains
+      `permission` it prints `HookEvents::permission_output(decision)` (for Claude Code
+      `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}`, never
+      `updatedPermissions`). The core decides only from the chat card (see the Chat): in Terminal
+      view, with the chat closed, at expiry (280 s) or if the client closes the connection it answers
+      without a decision and the agent shows its dialog.
+    Nothing else is ever written on stdout by `--notify`;
+  - **RPC**: `{"rpc":1,"token","session","method","params"}`, limit 1 MB, a one-line answer
+    `{"ok":true,"result":..}` or `{"ok":false,"error":".."}`. Wrong secret, unknown or invalid
+    session (`is_valid_tab_id`) -> `ok:false` with a single message (`invalid session credentials`).
+    `IpcHandler::rpc` (-> `automation::handle_rpc` -> `automation::rpc::dispatch`) runs it. The
+    `rpc_call(port, line, timeout)` client is used by `mcp.rs`; the request read timeout is 2 s. No
+    RPC stays pending: they all answer immediately.
+- From WSL the exe runs on the host via interop: the TCP stays local, no cross-VM networking.
+- Commands: `test_agent_notify` (self-test via --notify, with a throwaway probe credential and the
+  app's port) and `ipc_status`.
 
-### `toast.rs` — notifica cliccabile (Windows)
+### `toast.rs` — clickable notification (Windows)
 
-- `show_agent_notification(tab_id, title, body)`: toast con
-  `tauri-winrt-notification` (il plugin notification non espone il click su
-  desktop). `tab_id` validato con `is_valid_tab_id`; audio della toast
-  disattivato (suona gia' l'app).
-- AUMID: l'`identifier` quando installata; da `target\debug|release` ripiega
-  su `Toast::POWERSHELL_APP_ID` (come tauri-plugin-notification), quindi in dev
-  la toast risulta di PowerShell ma il click funziona.
-- `on_activated`: `unminimize` + `show` + `set_focus` sulla finestra `main`,
-  poi evento `notification-activated` `{tab_id}`. Il frontend applica
-  `focusTab` (layout.ts): workspace, pannello attivo, de-massimizzazione.
-  Fuori da Windows il comando da' errore e `systemNotify.ts` usa il plugin.
+- `show_agent_notification(tab_id, title, body)`: a toast with `tauri-winrt-notification` (the
+  notification plugin doesn't expose the click on desktop). `tab_id` validated with
+  `is_valid_tab_id`; the toast's audio is off (the app already sounds).
+- AUMID: the `identifier` when installed; from `target\debug|release` it falls back to
+  `Toast::POWERSHELL_APP_ID` (like tauri-plugin-notification), so in dev the toast looks like
+  PowerShell's but the click works.
+- `on_activated`: `unminimize` + `show` + `set_focus` on the `main` window, then the
+  `notification-activated` `{tab_id}` event. The frontend applies `focusTab` (layout.ts): workspace,
+  active pane, de-maximise. Outside Windows the command errors and `systemNotify.ts` uses the plugin.
 
-### `agents/` — plugin dei coding agent
+### `agents/` — coding-agent plugins
 
-Il core non sa come funziona un agente: offre dei **contratti** (uno per capacità) e ogni integrazione implementa quelli che
-le servono.
+The core doesn't know how an agent works: it offers **contracts** (one per capability) and each
+integration implements the ones it needs.
 
-- `mod.rs`: dichiarazioni e riesportazioni (e la documentazione su come aggiungere un agente). `contracts/` ha un file per
-  contratto: `integration` (`AgentIntegration`: id, nome, rilevamento, comando interattivo, `capabilities()`), `capabilities`
-  (`Capabilities`: un campo `Option<&dyn …>` per ogni contratto, senza `Default`, quindi un nuovo contratto obbliga ogni
-  integrazione a decidere), `package` (`IntegrationPackage`), `hook_events` (`HookEvents`), `session_resume`
-  (`SessionResume`), `automation` (`WorkerAutomation`), `worker_permissions` (`WorkerPermissions`), `plugin_skills`
+- `mod.rs`: declarations and re-exports (and the documentation on how to add an agent).
+  `contracts/` has one file per contract: `integration` (`AgentIntegration`: id, name, detection,
+  interactive command, `capabilities()`), `capabilities` (`Capabilities`: one `Option<&dyn …>` field
+  per contract, no `Default`, so a new contract forces every integration to decide), `package`
+  (`IntegrationPackage`), `hook_events` (`HookEvents`), `session_resume` (`SessionResume`),
+  `automation` (`WorkerAutomation`), `worker_permissions` (`WorkerPermissions`), `plugin_skills`
   (`PluginSkills`), `user_skills` (`UserSkills`), `usage_limits` (`UsageLimits`), `session_usage`
-  (`SessionUsageReader`), `input_profile` (`InputProfileSource`), `models` (`ModelCatalog`: modelli consigliati per
-  fascia e regola di validita' del nome; il core sceglie per fascia, non nomina modelli).
-- `registry.rs`: il registro `INTEGRATIONS`, l'unico punto in cui il core nomina i singoli agenti; il registro dice solo quali agenti esistono:
-  quali sono abilitate e quale è il predefinito (worker e preset) lo sceglie l'utente (`integrations.json`:
-  `enablement.rs` regole pure, `integrations_store.rs` persistenza, `resolve.rs` + `registry::resolve_agent` l'unico punto
-  in cui si sceglie l'agente di un uso, `readiness.rs` quanto è pronta una coppia agente × target); finché non sceglie
-  vale solo la prima voce. `detection.rs` rileva i target (Windows + ogni distro,
-  escluse `docker-desktop*`); `package.rs` è il ciclo di vita dei pacchetti (lock per agente × target); `launches.rs`
-  produce gli avvii integrati delle sole integrazioni abilitate (`builtin:<agent_id>`); `presets.rs` +
-  `presets/*.md` le skill del plugin usate dai Bot;
-  `worker_rules.rs` la validazione delle regole di permesso dei worker tramite il contratto.
-- `commands.rs`: comandi Tauri generici, che non nominano nessun agente: `agent_env_status` (sonda in parallelo ogni
-  coppia agente × target), `agent_profiles`, `agent_usage_limits`, `agent_session_usage`, `install_agent_plugin(agent_id,
-  env_key)`, `remove_agent_plugin(agent_id, env_key)`, `agent_plugins_outdated`, `agent_plugins_update`, `builtin_launches`.
-- Test: `architecture.rs` (il core non nomina un agente: vedi la mappa dei moduli), `conformance.rs` (verifica da solo
-  ogni integrazione registrata e ogni contratto dichiarato), `testing.rs` (supporti).
-- Guida completa, con OpenCode come seconda integrazione di riferimento: [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md).
-- Aggiungere un agente: una cartella `agents/<nome>/` che implementa `AgentIntegration` + i contratti dichiarati in
-  `capabilities()` + una riga in `registry.rs` (e una nei due test architetturali). La UI (Impostazioni → Generale → Integrazioni)
-  raggruppa per agente da sola.
-- Skill del plugin (preset): `Preset { id, name, skill }` in `presets.rs`, con lo SKILL.md in inglese incluso con
-  `include_str!`. Le interattive sono `task-intake`, `skill-wizard`, `project-setup` e `project-manager` (descritte
-  sotto, in [BOARD.MD](BOARD.MD) e, per l'ultima, in [PROJECT.MD](PROJECT.MD)), le altre sono le skill da worker dei Bot;
-  aggiungere una skill = una voce in `PRESETS` + un file md. Il pacchetto di ogni integrazione che dichiara
-  `plugin-skills` (contratto `PluginSkills`, solo `skill_path`) ne spedisce le skill. Non esistono più voci rapide
-  dei preset: una sessione guidata da una skill del plugin parte solo come Bot (`bot:<id>`, vedi `bots/`).
-- Automazione (facoltativa): `WorkerAutomation::command(env_kind, &AutomationRequest)
-  -> Option<AutomationLaunch>` (`{ command, env }`) costruisce il comando da digitare nel tab, e le variabili d'ambiente da impostare sul tab, per
-  avviare una sessione automatica; ritorna `None` se la richiesta non è rappresentabile in modo sicuro (tutto ciò che
-  finisce in una riga di comando è non fidato). `AutomationRequest { bootstrap_prompt,
-  permission_mode: PermissionMode (Default | AcceptEdits | Plan | Bypass), model, permissions_file }`.
-  Helper pubblico `automation_command(agent_id, env_kind, req)`.
-  Claude Code: `claude "<bootstrap>" --permission-mode <m> [--settings "<file>"] --allowedTools
-  mcp__plugin_cli-companion-notify_cli-companion [--model <m>]` (prompt prima dei flag:
-  `--allowedTools` e' variadico, quindi `--settings` lo precede; il file è quello delle regole allow/deny del workspace,
-  accettato solo se il percorso è sicuro per la shell; la regola senza nome tool abilita tutti i tool del server,
-  necessario perche' `acceptEdits` non approva i tool MCP). `bypassPermissions` al primo
-  avvio interattivo mostra un dialogo di conferma (salta con
-  `skipDangerousModePermissionPrompt: true` in `~/.claude/settings.json`).
-- Profili di input: `InputProfileSource::input_profile() -> InputProfile` (vuoto se non dichiarato)
-  con regole dichiarative `InputRule { event: InputEvent, env_kind: Option<"windows"|"wsl">,
-  send }`. `InputEvent` (kebab-case) e' il punto di estensione; oggi solo
-  `ImagePaste`. Claude Code: `ESC v` (Alt+V) per wsl e per il target locale solo se l'host
-  e' Windows (su Linux vale Ctrl+V, il default). Il comando `agent_profiles` li espone
-  (nessun processo); l'App li carica all'avvio e
-  `resolveInputOverride(profiles, agentId, envKind, event)` (`lib/agents.ts`) sceglie
-  la sequenza. L'agente del tab e' `tabAgentId`: stato del plugin (`session-start`..
-  `session-end`), altrimenti il primo token del comando di avvio/ripristino
-  (`claude`/`claude.exe`). `TerminalView` riceve la sequenza gia' risolta
-  (`imagePasteSeq`, via ref) e la invia al posto di `Ctrl+V` quando gli appunti non
-  hanno testo; senza regola il comportamento resta invariato.
-- `claude_code/` (un file per contratto):
-  - rilevamento: Windows `cmd /c claude --version`; WSL: path assoluto via
-    `bash -lc 'command -v claude'` (ripiego `bash -ic`, ultima riga che inizia con
-    `/`), poi `<abs> --version`; il path assoluto serve per tutti i comandi
-    successivi nella distro. Parsing in funzioni pure testate.
-  - installazione: marketplace locale generato in
-    `<app_data>/agent-plugins/claude-code/<env>/` (`cli-companion-local`, plugin
-    `cli-companion-notify`), hook in forma exec (`command` = exe corrente con slash
-    dritti, o `/mnt/c/...` su WSL; `args` = `["--notify", evento, "claude-code"]`,
-    `timeout` 10): `SessionStart` -> `session-start`, `Stop` -> `finished`,
-    `SessionEnd` -> `session-end`, `Notification` (matcher `permission_prompt|idle_prompt|elicitation_dialog`) ->
-    `needs-input`. `PermissionRequest` (no matcher, `timeout` 300: with the tab's Chat in view the
-    app may hold it as an Allow / Deny card and the hook prints the decision; otherwise no output,
-    exit 0 and the normal dialog shows) -> `permission-request`: stdin `tool_name` + `tool_input` are
-    summarised (Bash command / file path / URL, max 200 chars) into
-    `Permesso richiesto: Bash — <command>`; the backend turns it into a `needs-input`
-    (wait kind `Permission`) carrying that text, and drops the generic permission
-    Notification that follows for the same tab within 60 s (no duplicate event/sound).
-    The hook fires only when a prompt is actually shown (not in bypass, not when a rule
-    already allows). Il plugin contiene anche `.mcp.json` con il server `cli-companion`
-    (`command` = exe come sopra, `args` = `["--mcp"]`) e una skill per ogni preset di
-    `agents/presets.rs` (`Preset { id, name, skill }`): `skills/<id>/SKILL.md`, sorgente
-    `agents/presets/<id>.md` inclusa con `include_str!` e normalizzata a LF, in inglese,
-    invocabile come `/cli-companion-notify:<id>`. Fra i preset: `task-intake` (il
-    metodo dell'agente Intake: vedi [BOARD.MD](BOARD.MD)), `skill-wizard` (intervista l'utente
-    e crea una skill globale con i tool MCP `save_skill`, `list_skills`, `delete_skill`; le skill
-    utente sono archiviate in `<app data>/user-skills` e sincronizzate come destinazione in
-    `~/.claude/skills`, dove le cartelle gestite portano il marcatore `.cli-companion-managed`) e
-    `project-setup` (esplora il repository, legge la configurazione con `get_workspace_settings` e
-    la propone con `propose_settings`: vedi [BOARD.MD](BOARD.MD)) e `project-manager` (gestisce il
-    Progetto con `get_project` e `propose_project_changes` e ne trasforma gli obiettivi in task: vedi
-    [PROJECT.MD](PROJECT.MD), "Bot Project Manager");
-    Il plugin porta anche il sotto-agente `agents/explorer.md` (sorgente `agents/claude_code/explorer.md`, LF):
-    esploratore di sola lettura su Haiku (`tools: Read, Grep, Glob`, niente Bash apposta), che i worker
-    avviano con il tool Agent tramite il contratto `ExplorationDelegation` (vedi [BOARD.MD](BOARD.MD));
-    aggiungere un preset = una voce in `PRESETS` + un file md. Le skill `orchestrate` e `workflow` non esistono piu': a ogni
-    installazione `remove_obsolete_skills` toglie da `skills/` le cartelle che non sono
-    preset. Passi: `plugin validate`,
-    pulizia best-effort, `plugin marketplace add`, `plugin install --scope user`. La
-    versione del plugin (`<release>-h<hash>`) deriva da hook + `.mcp.json` + le skill dei preset + il testo dell'esploratore
-    (Claude cache per versione: exe spostato o skill cambiata = versione nuova; i plugin con
-    una versione diversa da quella attesa sono segnalati da `agent_plugins_outdated` e
-    reinstallati da `agent_plugins_update`). La cartella e' caricata sul posto e deve restare su disco.
-  - stato installato: `claude plugin list --json` contiene `id` ==
-    `cli-companion-notify@cli-companion-local` (array o oggetto con `plugins`).
-  - rimozione: `plugin uninstall` + `marketplace remove` + cartella generata.
-- `opencode/` (OpenCode 2.x, un file per contratto più `plugin.ts`, `plugin.rs`, `config_dir.rs`, `mode_rules.rs`,
-  `version.rs`): seconda integrazione reale, scritta senza `if` nel core. Dettagli e prove in
+  (`SessionUsageReader`), `input_profile` (`InputProfileSource`), `models` (`ModelCatalog`:
+  recommended models per tier and a name-validity rule; the core chooses by tier, it names no
+  model).
+- `registry.rs`: the `INTEGRATIONS` registry, the only point where the core names individual agents;
+  the registry only says which agents exist: which are enabled and which is the default (worker and
+  preset) is chosen by the user (`integrations.json`: `enablement.rs` pure rules,
+  `integrations_store.rs` persistence, `resolve.rs` + `registry::resolve_agent` the only point where
+  an agent is chosen for a use, `readiness.rs` how ready an agent × target pair is); until the user
+  chooses, only the first entry applies. `detection.rs` detects the targets (Windows + every distro,
+  excluding `docker-desktop*`); `package.rs` is the packages' lifecycle (a lock per agent × target);
+  `launches.rs` produces the built-in launches of only the enabled integrations
+  (`builtin:<agent_id>`); `presets.rs` + `presets/*.md` are the plugin skills used by the Bots;
+  `worker_rules.rs` is the validation of the workers' permission rules through the contract.
+- `commands.rs`: generic Tauri commands that name no agent: `agent_env_status` (probes every
+  agent × target pair in parallel), `agent_profiles`, `agent_usage_limits`, `agent_session_usage`,
+  `install_agent_plugin(agent_id, env_key)`, `remove_agent_plugin(agent_id, env_key)`,
+  `agent_plugins_outdated`, `agent_plugins_update`, `builtin_launches`.
+- Tests: `architecture.rs` (the core names no agent: see the module map), `conformance.rs` (verifies
+  on its own every registered integration and every declared contract), `testing.rs` (supports).
+- Full guide, with OpenCode as the second reference integration:
   [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md).
-  - rilevamento: `opencode --version` (`opencode v2.0.30`); su WSL path assoluto con `resolve_wsl_command_cached`
-    (lo shim Windows nel `PATH` di WSL è scartato). Solo la 2.x: `detect` mostra qualsiasi versione, `install` rifiuta
-    le altre (la v2 ha un'altra API dei plugin e un altro formato di configurazione).
-  - `--standalone` ovunque: di norma il TUI parla con un servizio condiviso per utente, il cui ambiente è quello di chi
-    lo ha avviato, quindi plugin e server MCP non vedono le `CLI_COMPANION_*` del tab. Con `--standalone` il server è
-    privato, figlio del TUI, e le eredita. Interattivo `opencode --standalone`; ripresa
-    `{command} --standalone --session {id}` (toglie anche `--standalone`, `--session/-s`, `--continue/-c`, `--fork`).
-    Il plugin è inerte senza `CLI_COMPANION_SESSION` o con `--service` in argv. Un `opencode` digitato a mano funziona
-    senza notifiche né MCP.
-  - pacchetto: una cartella nostra, `<config>/plugins/cli-companion-notify/` (`<config>` da `opencode debug paths`,
-    `XDG_CONFIG_HOME` rispettata), con `index.ts` e `skills/<preset>/SKILL.md`; nessun file dell'utente toccato e nessun
-    merge in `opencode.json`. Il plugin registra a runtime il server MCP `cli-companion` (`ctx.mcp.transform`) e le skill
-    (`ctx.skill.transform`). Riga di intestazione fissa in `index.ts` come marcatore; una cartella omonima senza
-    marcatore è rifiutata; `uninstall` toglie solo la nostra. Copia in `plugin_root` con `destination.txt`. `version` =
-    `<release>-h<fnv32>` (helper condiviso con Claude Code).
-  - eventi: il plugin ascolta `ctx.event.subscribe` (filtra da sé: il filtro `types` non vale nella 2.0.30) ed esegue
-    `<exe> --notify <evento> opencode` con uno stdin JSON nostro (`session_id`, `source`, `continuing`, `wait`,
-    `message`, `tool`, `summary`, `reason`). `session.created` (o il primo evento di una sessione mai vista, `resume`) →
-    `session-start`; `session.execution.succeeded` → `finished`; `permission.asked` → `permission-request` +
-    `needs-input` (permission); `form.created` → `needs-input` (question); `session.execution.failed` → `needs-input`
-    (other); `session.deleted` → `session-end`. Subagenti (con `parentID`) ignorati. Blocco del fine turno:
-    `{"continue":"<motivo>"}` su stdout, letto dal plugin che chiama `ctx.session.prompt`.
-  - automazione: `opencode run` esce al primo fine turno, quindi i worker usano il TUI:
-    `opencode --standalone --prompt "<bootstrap>" [--auto]` (`--auto` solo per `Bypass`). Il TUI non ha `--model` né
-    `--agent`: modello, `default_agent` (`plan`/`build`) e regole della modalità (`mode_rules.rs`) vanno in
-    `OPENCODE_CONFIG_CONTENT`, le regole del workspace nel file di `OPENCODE_CONFIG`
-    (`agents.build/plan.permissions`, dopo le regole di primo livello: l'ultima che corrisponde vince, quindi battono
-    quelle di modalità; con `--auto` i `deny` valgono ancora). Il server MCP è usabile senza conferme con
-    `cli-companion_*` e `execute` in `allow` (il modello lo chiama dal "Code Mode").
-  - permessi: sintassi `azione(risorsa)` o `azione`; `prepare` scrive `<dati app>/worker-permissions/opencode/<ws>.json`.
-  - preset: skill registrate dal plugin, avviate con `--prompt "Use the skill tool to load the skill <id>, ..."`.
-  - skill utente in `<config>/skills`; modelli `provider/modello` (`is_valid` = `valid_model_shape` + provider valido),
-    consigliati `opencode/gpt-5.4-mini`, `opencode/gpt-5.5`, `opencode/big-pickle`, nessun predefinito.
-  - non dichiarati: `usage_limits`, `session_usage` (sessioni in SQLite, nessun transcript), `input_profile`.
-  - limiti noti: chiudere il TUI non emette `session-end` (resta `running` fino alla chiusura del tab); solo la 2.x;
-    WSL coperto solo da test unitari.
-- `pi_agent/` (Pi, pi coding agent 1.x, id `pi-agent`: un id `pi` comparirebbe dentro `api`, `pipe`… e farebbe
-  fallire il test architetturale del core). Un file per contratto più `extension.ts`, `extension.rs`, `agent_dir.rs`,
-  `version.rs`. Dettagli in [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md).
-  - rilevamento: `pi --version` (`1.6.0`); `install` accetta solo la 1.x.
-  - cartella dell'agente: `PI_CODING_AGENT_DIR` (con `~` espansa) o `~/.pi/agent`; su WSL letta da `bash -lc` e
-    tradotta con `wsl_to_windows_path`.
-  - pacchetto: `<agente>/extensions/cli-companion-notify/` con `index.ts` e `skills/<preset>/SKILL.md`, scoperta da
-    Pi senza toccare `settings.json`. Riga di intestazione come marcatore, cartella altrui rifiutata, copia in
-    `plugin_root` con `destination.txt`, `version` = fnv32 dei file. L'estensione è inerte senza
-    `CLI_COMPANION_SESSION`; altrimenti registra il server MCP (`pi.registerMcpServer`, `exposure: "direct"`) e le
-    skill (`resources_discover`).
-  - Headroom (`proxy_routing.rs`): Pi non legge variabili per l'endpoint; il contratto passa all'estensione
-    `COMPANION_PROXY_URL` e `COMPANION_PROXY_OPENAI_UPSTREAM`, e a `session_start` l'estensione ridireziona con
-    `pi.registerProvider(nome, { baseUrl })` i provider Anthropic (`https://api.anthropic.com`) e quelli OpenAI il cui
-    `baseUrl` coincide con l'upstream (anche da `models.json`; il `baseUrl` diventa proxy `+ /v1`).
-  - eventi: `session_start` → `session-start`; `agent_before_settle` con `outcome: "completed"` → `finished`, altro
-    esito → `needs-input` (other); `ui_prompt_start` → `needs-input` (question); `session_shutdown` → `session-end`.
-    `source`/`reason` di Pi normalizzati per il core: `new` → `clear`; `resume`, `fork`, `reload` → `resume`.
-    Blocco del fine turno: `{"continue":"<motivo>"}`, l'estensione lo manda con `pi.sendUserMessage(..., {deliverAs:
-    "followUp"})` e ritorna `{continue: true}`.
-  - automazione e avvio: `pi [--model m] [--thinking x] [--tools read,grep,find,ls] "<bootstrap>"` (`--tools` solo in
-    Plan: è una allowlist che lascia gli strumenti MCP); Bot `pi [...] [--append-system-prompt "<istruzioni>"]
-    ["/skill:<nome>"]`. Ripresa `{command} --session {id}` (toglie `-c`, `-r`, `--session`, `--session-id`, `--fork`,
-    `--no-session`).
-  - consumi: transcript JSONL v3, somma `usage` dei messaggi `assistant` (lettura incrementale con cache degli offset).
-  - modelli `provider/modello` senza `:` (il livello di thinking è l'effort), nessun suggerito; effort Low…Max →
-    `--thinking low…max`; skill utente in `<agente>/skills`.
-  - non dichiarati: `worker_permissions` (Pi non ha permessi: fuori da Plan i worker non hanno limiti),
-    `usage_limits`, `input_profile`. Unico cambio del core: la conformità controlla il file dei permessi solo per chi
-    dichiara `worker_permissions`.
-- `codex/` (Codex CLI 0.x, id `codex`): un file per contratto più `package.rs` (profilo `cli-companion.config.toml` con il
-  server MCP e quattro hook, skill). Chat (`chat/`, Codex 0.178 o successivo, wiki: integrazione n. 4): un `codex app-server`
-  per tab (`--listen ws://127.0.0.1:<porta> --ws-auth capability-token --ws-token-sha256 <digest>`, avviato da un thread a
-  parte), il TUI con `--remote ... --remote-auth-token-env`, la chat come secondo client JSON-RPC su un client WebSocket
-  scritto a mano (`ws.rs`, `rpc.rs`). Il token è solo in memoria e nell'ambiente della shell del tab; il server riceve
-  MCP e hook con `-c` e gli hook partono grazie a `hooks.state` (impronta letta da una sonda, `trust.rs`). Modello,
-  ragionamento e modalità si cambiano a sessione aperta con `thread/settings/update`; i modelli vengono da `model/list`.
-- Estensioni del core nate da OpenCode: (1) **`AutomationLaunch { command, env }`**: `WorkerAutomation::command` ritorna
-  anche variabili d'ambiente, validate da `is_valid_env_name` / `is_valid_env_value` / `first_invalid_env_name` (nome
-  `[A-Z_][A-Z0-9_]{0,63}`, riservati `CLI_COMPANION_*`, `WSLENV`, `PATH`, `TERM`, `COLORTERM`; valore ≤ 32 KiB senza
-  caratteri di controllo; niente doppioni; `automation_command` rifiuta le non valide). Il backend le prepara per il
-  tab del worker (`pty/staged_env.rs`, dentro `PtyState`, consumate una volta da `pty_spawn`, scartate alla chiusura
-  del worker) e `pty/env.rs` le aggiunge a `WSLENV` con `/u`: sul tab la shell parte già con l'ambiente giusto, in
-  PowerShell, cmd e bash, senza sintassi di shell. (2) **`validate::valid_model_shape`** (e `MODEL_SHAPE_PATTERN`):
-  la forma generica di un modello ammette `/` e `:`; la regola vera la dà `ModelCatalog::is_valid` dell'agente.
+- Adding an agent: a folder `agents/<name>/` implementing `AgentIntegration` + the contracts declared
+  in `capabilities()` + a line in `registry.rs` (and one in the two architectural tests). The UI
+  (Settings → General → Integrations) groups by agent on its own.
+- Plugin skills (presets): `Preset { id, name, skill }` in `presets.rs`, with the SKILL.md in English
+  included with `include_str!`. The interactive ones are `task-intake`, `skill-wizard`,
+  `project-setup`, and `project-manager` (described below, in [BOARD.MD](BOARD.MD) and, for the
+  last, in [PROJECT.MD](PROJECT.MD)); the others are the Bots' worker skills; adding a skill = an
+  entry in `PRESETS` + an md file. The package of every integration that declares `plugin-skills`
+  (the `PluginSkills` contract, only `skill_path`) ships the skills. There are no more preset quick
+  launches: a session guided by a plugin skill only starts as a Bot (`bot:<id>`, see `bots/`).
+- Automation (optional): `WorkerAutomation::command(env_kind, &AutomationRequest) ->
+  Option<AutomationLaunch>` (`{ command, env }`) builds the command to type into the tab, and the
+  environment variables to set on the tab, to start an automatic session; it returns `None` if the
+  request isn't safely representable (everything that ends up in a command line is untrusted).
+  `AutomationRequest { bootstrap_prompt, permission_mode: PermissionMode (Default | AcceptEdits |
+  Plan | Bypass), model, permissions_file }`. Public helper `automation_command(agent_id, env_kind,
+  req)`. Claude Code: `claude "<bootstrap>" --permission-mode <m> [--settings "<file>"] --allowedTools
+  mcp__plugin_cli-companion-notify_cli-companion [--model <m>]` (the prompt before the flags:
+  `--allowedTools` is variadic, so `--settings` precedes it; the file is the workspace's allow/deny
+  rules, accepted only if the path is shell-safe; the rule without a tool name enables all the
+  server's tools, needed because `acceptEdits` doesn't approve MCP tools). `bypassPermissions` on the
+  first interactive start shows a confirmation dialog (skipped with
+  `skipDangerousModePermissionPrompt: true` in `~/.claude/settings.json`).
+- Input profiles: `InputProfileSource::input_profile() -> InputProfile` (empty if not declared) with
+  declarative rules `InputRule { event: InputEvent, env_kind: Option<"windows"|"wsl">, send }`.
+  `InputEvent` (kebab-case) is the extension point; today only `ImagePaste`. Claude Code: `ESC v`
+  (Alt+V) for wsl and for the local target only if the host is Windows (on Linux Ctrl+V, the default,
+  applies). The `agent_profiles` command exposes them (no process); the app loads them at startup and
+  `resolveInputOverride(profiles, agentId, envKind, event)` (`lib/agents.ts`) chooses the sequence.
+  The tab's agent is `tabAgentId`: the plugin state (`session-start`..`session-end`), otherwise the
+  first token of the launch/restore command (`claude`/`claude.exe`). `TerminalView` receives the
+  already-resolved sequence (`imagePasteSeq`, via ref) and sends it instead of `Ctrl+V` when the
+  clipboard has no text; without a rule the behaviour stays unchanged.
+- `claude_code/` (one file per contract):
+  - detection: Windows `cmd /c claude --version`; WSL: absolute path via `bash -lc 'command -v claude'`
+    (fallback `bash -ic`, last line starting with `/`), then `<abs> --version`; the absolute path
+    serves all subsequent commands in the distro. Parsing in tested pure functions.
+  - installation: a local marketplace generated in `<app_data>/agent-plugins/claude-code/<env>/`
+    (`cli-companion-local`, the `cli-companion-notify` plugin), hooks in exec form (`command` = the
+    current exe with straight slashes, or `/mnt/c/...` on WSL; `args` = `["--notify", event,
+    "claude-code"]`, `timeout` 10): `SessionStart` -> `session-start`, `Stop` -> `finished`,
+    `SessionEnd` -> `session-end`, `Notification` (matcher
+    `permission_prompt|idle_prompt|elicitation_dialog`) -> `needs-input`. `PermissionRequest` (no
+    matcher, `timeout` 300: with the tab's Chat in view the app may hold it as an Allow / Deny card
+    and the hook prints the decision; otherwise no output, exit 0, and the normal dialog shows) ->
+    `permission-request`: stdin `tool_name` + `tool_input` are summarised (Bash command / file path /
+    URL, max 200 chars) into `Permission requested: Bash — <command>`; the backend turns it into a
+    `needs-input` (wait kind `Permission`) carrying that text, and drops the generic permission
+    Notification that follows for the same tab within 60 s (no duplicate event/sound). The hook fires
+    only when a prompt is actually shown (not in bypass, not when a rule already allows). The plugin
+    also contains a `.mcp.json` with the `cli-companion` server (`command` = exe as above, `args` =
+    `["--mcp"]`) and one skill per preset of `agents/presets.rs` (`Preset { id, name, skill }`):
+    `skills/<id>/SKILL.md`, source `agents/presets/<id>.md` included with `include_str!` and
+    normalised to LF, in English, invocable as `/cli-companion-notify:<id>`. Among the presets:
+    `task-intake` (the Intake agent's method: see [BOARD.MD](BOARD.MD)), `skill-wizard` (interviews
+    the user and creates a global skill with the MCP tools `save_skill`, `list_skills`,
+    `delete_skill`; user skills are stored in `<app data>/user-skills` and synchronised as a
+    destination in `~/.claude/skills`, where managed folders carry the `.cli-companion-managed`
+    marker) and `project-setup` (explores the repository, reads the configuration with
+    `get_workspace_settings` and proposes it with `propose_settings`: see [BOARD.MD](BOARD.MD)) and
+    `project-manager` (manages the Project with `get_project` and `propose_project_changes` and turns
+    its goals into tasks: see [PROJECT.MD](PROJECT.MD), "Project Manager Bot");
+    the plugin also ships the sub-agent `agents/explorer.md` (source `agents/claude_code/explorer.md`,
+    LF): a read-only explorer on Haiku (`tools: Read, Grep, Glob`, no Bash on purpose), which the
+    workers start with the Agent tool through the `ExplorationDelegation` contract (see
+    [BOARD.MD](BOARD.MD)); adding a preset = an entry in `PRESETS` + an md file. The `orchestrate`
+    and `workflow` skills no longer exist: at every installation `remove_obsolete_skills` removes
+    from `skills/` the folders that aren't presets. Steps: `plugin validate`, best-effort cleanup,
+    `plugin marketplace add`, `plugin install --scope user`. The plugin version
+    (`<release>-h<hash>`) derives from the hooks + `.mcp.json` + the preset skills + the explorer
+    text (Claude cache per version: moved exe or changed skill = new version; plugins with a version
+    different from the expected one are reported by `agent_plugins_outdated` and reinstalled by
+    `agent_plugins_update`). The folder is loaded in place and must stay on disk.
+  - installed state: `claude plugin list --json` contains `id` ==
+    `cli-companion-notify@cli-companion-local` (array or object with `plugins`).
+  - removal: `plugin uninstall` + `marketplace remove` + the generated folder.
+- `opencode/` (OpenCode 2.x, one file per contract plus `plugin.ts`, `plugin.rs`, `config_dir.rs`,
+  `mode_rules.rs`, `version.rs`): the second real integration, written without `if` in the core.
+  Details and proofs in [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md).
+  - detection: `opencode --version` (`opencode v2.0.30`); on WSL the absolute path with
+    `resolve_wsl_command_cached` (the Windows shim in WSL's `PATH` is discarded). Only 2.x: `detect`
+    shows any version, `install` refuses the others (v2 has another plugin API and config format).
+  - `--standalone` everywhere: normally the TUI talks to a shared per-user service, whose environment
+    is that of whoever started it, so the plugins and the MCP server don't see the tab's
+    `CLI_COMPANION_*`. With `--standalone` the server is private, a child of the TUI, and inherits
+    them. Interactive `opencode --standalone`; resume `{command} --standalone --session {id}` (it also
+    removes `--standalone`, `--session/-s`, `--continue/-c`, `--fork`). The plugin is inert without
+    `CLI_COMPANION_SESSION` or with `--service` in argv. A hand-typed `opencode` works without
+    notifications or MCP.
+  - package: our folder, `<config>/plugins/cli-companion-notify/` (`<config>` from
+    `opencode debug paths`, `XDG_CONFIG_HOME` respected), with `index.ts` and
+    `skills/<preset>/SKILL.md`; no user file touched and no merge into `opencode.json`. The plugin
+    registers at runtime the MCP server `cli-companion` (`ctx.mcp.transform`) and the skills
+    (`ctx.skill.transform`). A fixed header line in `index.ts` as a marker; a same-named folder
+    without the marker is refused; `uninstall` removes only ours. Copy in `plugin_root` with
+    `destination.txt`. `version` = `<release>-h<fnv32>` (helper shared with Claude Code).
+  - events: the plugin listens to `ctx.event.subscribe` (it filters on its own: the `types` filter
+    doesn't work in 2.0.30) and runs `<exe> --notify <event> opencode` with our own JSON stdin
+    (`session_id`, `source`, `continuing`, `wait`, `message`, `tool`, `summary`, `reason`).
+    `session.created` (or the first event of a never-seen session, `resume`) → `session-start`;
+    `session.execution.succeeded` → `finished`; `permission.asked` → `permission-request` +
+    `needs-input` (permission); `form.created` → `needs-input` (question); `session.execution.failed`
+    → `needs-input` (other); `session.deleted` → `session-end`. Subagents (with `parentID`) ignored.
+    End-of-turn block: `{"continue":"<reason>"}` on stdout, read by the plugin which calls
+    `ctx.session.prompt`.
+  - automation: `opencode run` exits at the first end of turn, so the workers use the TUI:
+    `opencode --standalone --prompt "<bootstrap>" [--auto]` (`--auto` only for `Bypass`). The TUI has
+    no `--model` nor `--agent`: model, `default_agent` (`plan`/`build`), and the mode rules
+    (`mode_rules.rs`) go into `OPENCODE_CONFIG_CONTENT`, the workspace rules in the `OPENCODE_CONFIG`
+    file (`agents.build/plan.permissions`, after the top-level rules: the last matching one wins, so
+    they beat the mode ones; with `--auto` the `deny` still apply). The MCP server is usable without
+    prompts with `cli-companion_*` and `execute` in `allow` (the model calls it from "Code Mode").
+  - permissions: syntax `action(resource)` or `action`; `prepare` writes
+    `<app data>/worker-permissions/opencode/<ws>.json`.
+  - presets: skills registered by the plugin, started with `--prompt "Use the skill tool to load the
+    skill <id>, ..."`.
+  - user skills in `<config>/skills`; models `provider/model` (`is_valid` = `valid_model_shape` +
+    valid provider), recommended `opencode/gpt-5.4-mini`, `opencode/gpt-5.5`, `opencode/big-pickle`,
+    no default.
+  - not declared: `usage_limits`, `session_usage` (sessions in SQLite, no transcript),
+    `input_profile`.
+  - known limits: closing the TUI doesn't emit `session-end` (it stays `running` until the tab is
+    closed); only 2.x; WSL covered only by unit tests.
+- `pi_agent/` (Pi, pi coding agent 1.x, id `pi-agent`: an id `pi` would appear inside `api`, `pipe`…
+  and would fail the core's architectural test). One file per contract plus `extension.ts`,
+  `extension.rs`, `agent_dir.rs`, `version.rs`. Details in
+  [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md).
+  - detection: `pi --version` (`1.6.0`); `install` accepts only 1.x.
+  - agent folder: `PI_CODING_AGENT_DIR` (with `~` expanded) or `~/.pi/agent`; on WSL read from
+    `bash -lc` and translated with `wsl_to_windows_path`.
+  - package: `<agent>/extensions/cli-companion-notify/` with `index.ts` and
+    `skills/<preset>/SKILL.md`, discovered by Pi without touching `settings.json`. A header line as a
+    marker, someone else's folder refused, copy in `plugin_root` with `destination.txt`, `version` =
+    fnv32 of the files. The extension is inert without `CLI_COMPANION_SESSION`; otherwise it
+    registers the MCP server (`pi.registerMcpServer`, `exposure: "direct"`) and the skills
+    (`resources_discover`).
+  - Headroom (`proxy_routing.rs`): Pi reads no variable for the endpoint; the contract passes the
+    extension `COMPANION_PROXY_URL` and `COMPANION_PROXY_OPENAI_UPSTREAM`, and at `session_start` the
+    extension redirects with `pi.registerProvider(name, { baseUrl })` the Anthropic providers
+    (`https://api.anthropic.com`) and the OpenAI ones whose `baseUrl` matches the upstream (also from
+    `models.json`; the `baseUrl` becomes proxy `+ /v1`).
+  - events: `session_start` → `session-start`; `agent_before_settle` with `outcome: "completed"` →
+    `finished`, another outcome → `needs-input` (other); `ui_prompt_start` → `needs-input` (question);
+    `session_shutdown` → `session-end`. Pi's `source`/`reason` normalised for the core: `new` →
+    `clear`; `resume`, `fork`, `reload` → `resume`. End-of-turn block: `{"continue":"<reason>"}`, the
+    extension sends it with `pi.sendUserMessage(..., {deliverAs: "followUp"})` and returns
+    `{continue: true}`.
+  - automation and launch: `pi [--model m] [--thinking x] [--tools read,grep,find,ls] "<bootstrap>"`
+    (`--tools` only in Plan: it's an allowlist that keeps the MCP tools); Bot
+    `pi [...] [--append-system-prompt "<instructions>"] ["/skill:<name>"]`. Resume `{command}
+    --session {id}` (removes `-c`, `-r`, `--session`, `--session-id`, `--fork`, `--no-session`).
+  - usage: JSONL v3 transcript, sum of the `usage` of `assistant` messages (incremental reading with
+    an offset cache).
+  - models `provider/model` without `:` (the thinking level is the effort), none suggested; effort
+    Low…Max → `--thinking low…max`; user skills in `<agent>/skills`.
+  - not declared: `worker_permissions` (Pi has no permissions: outside Plan the workers have no
+    limits), `usage_limits`, `input_profile`. The core's only change: conformance checks the
+    permissions file only for those declaring `worker_permissions`.
+- `codex/` (Codex CLI 0.x, id `codex`): one file per contract plus `package.rs` (the
+  `cli-companion.config.toml` profile with the MCP server and four hooks, skills). Chat (`chat/`,
+  Codex 0.178 or later, wiki: integration n. 4): one `codex app-server` per tab
+  (`--listen ws://127.0.0.1:<port> --ws-auth capability-token --ws-token-sha256 <digest>`, started by
+  a separate thread), the TUI with `--remote ... --remote-auth-token-env`, the chat as a second
+  JSON-RPC client over a hand-written WebSocket client (`ws.rs`, `rpc.rs`). The token is only in
+  memory and in the tab shell's environment; the server receives MCP and hooks with `-c` and the
+  hooks start thanks to `hooks.state` (fingerprint read by a probe, `trust.rs`). Model, reasoning,
+  and mode are changed with an open session via `thread/settings/update`; the models come from
+  `model/list`.
+- Core extensions born from OpenCode: (1) **`AutomationLaunch { command, env }`**:
+  `WorkerAutomation::command` also returns environment variables, validated by `is_valid_env_name` /
+  `is_valid_env_value` / `first_invalid_env_name` (name `[A-Z_][A-Z0-9_]{0,63}`, reserved
+  `CLI_COMPANION_*`, `WSLENV`, `PATH`, `TERM`, `COLORTERM`; value ≤ 32 KiB without control
+  characters; no duplicates; `automation_command` refuses invalid ones). The backend prepares them
+  for the worker's tab (`pty/staged_env.rs`, inside `PtyState`, consumed once by `pty_spawn`,
+  discarded on worker close) and `pty/env.rs` adds them to `WSLENV` with `/u`: on the tab the shell
+  starts with the right environment, in PowerShell, cmd, and bash, without shell syntax. (2)
+  **`validate::valid_model_shape`** (and `MODEL_SHAPE_PATTERN`): the generic shape of a model admits
+  `/` and `:`; the real rule is the agent's `ModelCatalog::is_valid`.
 
-### Integrazioni: stato, risolutore e prontezza
+### Integrations: state, resolver, and readiness
 
-Il registro dice quali agenti **esistono**; quali sono **in uso** e quale agente serve a un uso lo decidono tre pezzi
-separati, tutti in `agents/`. Il vocabolario per l'utente è nel [README](../README.md), “Integrazioni dei coding agent”.
+The registry says which agents **exist**; which are **in use** and which agent serves a use are
+decided by three separate pieces, all in `agents/`. The user vocabulary is in the
+[README](../README.md), "Coding-agent integrations".
 
-- **Stato** (`enablement.rs` puro, `integrations_store.rs` persistenza). `IntegrationsState { enabled, default_agent }`
-  sta in `integrations.json` (`JsonFile` con `adopt_envelope`, vedi `store/`) ed è uno stato di processo, non un `State`
-  di Tauri: lo leggono anche punti senza `AppHandle` (sanificazione delle board, regole dei worker, avvii).
-  `view` lo riporta sempre alle invarianti: solo id registrati, nell'ordine del registro e senza doppioni, almeno
-  un'integrazione abilitata (altrimenti la prima del registro), predefinito fra le abilitate (altrimenti la prima abilitata).
-  `normalize_loaded` gira una volta all'avvio (`load_integrations`, prima di workspace e board): scarta gli id
-  sconosciuti con un avviso nel log e, se non resta nulla (file assente o corrotto), abilita le integrazioni con un
-  pacchetto già installato in qualche ambiente (`package::installed_somewhere`), altrimenti la prima; poi salva.
-  `set_enabled` rifiuta di spegnere l'ultima abilitata e quella predefinita; `set_default` richiede un'integrazione
-  abilitata. I comandi Tauri sono `integrations_list` (ogni integrazione con contratti dichiarati, modelli, modello
-  predefinito e, per ogni ambiente, stato rilevato e `Readiness`), `set_integration_enabled`,
-  `set_default_integration`; ogni cambio emette `integrations-changed` col nuovo stato.
-- **Risolutore** (`resolve.rs` puro + `registry::resolve_agent`). L'unico punto in cui si sceglie l'agente di un uso:
-  `resolve_agent(explicit, workspace_agent, AgentUse)` prende il primo `Some` fra `explicit` (l'agente del task o
-  del Bot), `workspace_agent` (`Workspace.agent`) e il predefinito globale. `AgentUse::Worker` (l'unico uso) pretende il
-  contratto `automation`; il predefinito globale deve dichiararlo come gli altri. Una scelta presente ma non utilizzabile è un `AgentUnavailable` (`Unknown`, `Disabled`, `MissingContract`), mai
-  un ripiego su un altro agente; il testo è in inglese perché arriva al modello via RPC (“<nome> is disabled: enable it
-  in the integrations settings”, “<nome> does not support automated sessions”, “unknown agent: <id>”).
-  `registry::find` invece cerca fra **tutte** le integrazioni, anche disabilitate: serve a hook, regole e comandi di un
-  agente il cui pacchetto è ancora installato, e non sostituisce `resolve_agent` per scegliere. Chi risolve: la board
-  (`board/agent.rs`, `resolve_spec_agent`, a proposta, accettazione, creazione e aggiornamento di un task),
-  `workspaces/validate.rs` (`normalize_workspace_agent`, per `Workspace.agent`), `registry::automation_command`
-  (comando di avvio del worker, `AgentUse::Worker`).
-- **Modelli** (`models.rs`). Il core ragiona per fascia: `model_is_valid(integration, nome)` usa
-  `ModelCatalog::is_valid` se l'integrazione dichiara `models`, altrimenti la forma sicura di `validate::valid_model`;
-  `tier_models` dà il primo consigliato di `Standard` e `Strong` ed è ciò che finisce nelle descrizioni del campo `model`
-  dei tool MCP. Nessun nome di modello fuori dalla cartella dell'integrazione.
-- **Prontezza** (`readiness.rs`). `Readiness` = `Ready | NotFound | NotInstalled | Outdated | Disabled`, decisa da
-  `classify` con questa precedenza: non abilitata, agente non trovato nel target, pacchetto mancante, pacchetto di una
-  versione diversa da quella attesa (solo se l'integrazione dichiara `package`), pronta. Un'integrazione disabilitata
-  risponde `Disabled` senza rilevare nulla. Il sondaggio (`probe`: rilevamento + versione del pacchetto) lancia processi,
-  quindi sta fuori dal main thread e passa da una cache di 30 s per coppia agente × target, azzerata prima e dopo
-  ogni operazione sui pacchetti (installazione, aggiornamento, rimozione). `agent_readiness(app, id, target)` è la versione per chi ha solo l'id (l'automazione).
+- **State** (`enablement.rs` pure, `integrations_store.rs` persistence). `IntegrationsState {
+  enabled, default_agent }` lives in `integrations.json` (`JsonFile` with `adopt_envelope`, see
+  `store/`) and is a process state, not a Tauri `State`: points without `AppHandle` also read it
+  (board sanitisation, worker rules, launches). `view` always brings it back to the invariants: only
+  registered ids, in registry order and without duplicates, at least one enabled integration
+  (otherwise the registry's first), the default among the enabled (otherwise the first enabled).
+  `normalize_loaded` runs once at startup (`load_integrations`, before workspaces and boards):
+  discards unknown ids with a log warning and, if nothing remains (missing or corrupt file), enables
+  the integrations with a package already installed somewhere (`package::installed_somewhere`),
+  otherwise the first; then saves. `set_enabled` refuses to turn off the last enabled and the
+  default; `set_default` requires an enabled integration. The Tauri commands are `integrations_list`
+  (each integration with declared contracts, models, default model, and, per environment, the
+  detected state and `Readiness`), `set_integration_enabled`, `set_default_integration`; each change
+  emits `integrations-changed` with the new state.
+- **Resolver** (`resolve.rs` pure + `registry::resolve_agent`). The only point where an agent is
+  chosen for a use: `resolve_agent(explicit, workspace_agent, AgentUse)` takes the first `Some`
+  among `explicit` (the task's or the Bot's agent), `workspace_agent` (`Workspace.agent`), and the
+  global default. `AgentUse::Worker` (the only use) requires the `automation` contract; the global
+  default must declare it like the others. A present but unusable choice is an `AgentUnavailable`
+  (`Unknown`, `Disabled`, `MissingContract`), never a fallback to another agent; the text is in
+  English because it reaches the model via RPC ("<name> is disabled: enable it in the integrations
+  settings", "<name> does not support automated sessions", "unknown agent: <id>"). `registry::find`
+  instead searches **all** integrations, even disabled: it serves the hooks, rules, and commands of
+  an agent whose package is still installed, and doesn't replace `resolve_agent` for choosing. Who
+  resolves: the board (`board/agent.rs`, `resolve_spec_agent`, at proposal, acceptance, creation, and
+  update of a task), `workspaces/validate.rs` (`normalize_workspace_agent`, for `Workspace.agent`),
+  `registry::automation_command` (the worker launch command, `AgentUse::Worker`).
+- **Models** (`models.rs`). The core reasons by tier: `model_is_valid(integration, name)` uses
+  `ModelCatalog::is_valid` if the integration declares `models`, otherwise the safe shape of
+  `validate::valid_model`; `tier_models` gives the first recommended of `Standard` and `Strong` and
+  is what ends up in the MCP tools' `model` field descriptions. No model name outside the
+  integration's folder.
+- **Readiness** (`readiness.rs`). `Readiness` = `Ready | NotFound | NotInstalled | Outdated |
+  Disabled`, decided by `classify` with this precedence: not enabled, agent not found in the target,
+  package missing, package of a version different from the expected one (only if the integration
+  declares `package`), ready. A disabled integration answers `Disabled` without detecting anything.
+  The probe (`probe`: detection + package version) launches processes, so it stays off the main
+  thread and goes through a 30 s cache per agent × target pair, cleared before and after every
+  package operation (install, update, remove). `agent_readiness(app, id, target)` is the version for
+  those who only have the id (automation).
 
-**Avvii integrati** (`agents/launches.rs`). `builtin_launch_list()` (comando Tauri `builtin_launches`, senza argomenti)
-produce una sola voce interattiva `builtin:<agent_id>` per ogni integrazione abilitata (`BuiltinLaunch` non ha più i campi
-`preset` e `follows_workspace_agent`). Le sessioni guidate da una skill del plugin (Task Intake, Skill Wizard, Project Setup,
-Project Manager)
-partono solo come Bot (`bot:<id>`, `bots/launches.rs`), che porta agente, modello, effort e skill nella configurazione
-(`bots.json`); un Bot con una skill del plugin richiede un agente che dichiara `plugin-skills`
-(`bots/resolve.rs` avvisa “does not ship the plugin skills”). Tutte le voci integrate portano `restore_command`
-(il tab riprende la conversazione, non rilancia la skill). Un id salvato
-(avvio predefinito, tab) che punta a un'integrazione disabilitata non si cancella: l'avvio parte come shell con un avviso.
+**Built-in launches** (`agents/launches.rs`). `builtin_launch_list()` (the `builtin_launches` Tauri
+command, no arguments) produces a single interactive `builtin:<agent_id>` entry per enabled
+integration (`BuiltinLaunch` no longer has the `preset` and `follows_workspace_agent` fields). The
+sessions guided by a plugin skill (Task Intake, Skill Wizard, Project Setup, Project Manager) only
+start as a Bot (`bot:<id>`, `bots/launches.rs`), which carries agent, model, effort, and skill in the
+configuration (`bots.json`); a Bot with a plugin skill requires an agent that declares
+`plugin-skills` (`bots/resolve.rs` warns "does not ship the plugin skills"). All the built-in entries
+carry `restore_command` (the tab resumes the conversation, it doesn't relaunch the skill). A saved id
+(default launch, tab) pointing at a disabled integration isn't deleted: the launch starts as a shell
+with a warning.
 
-**Avvio di un task con l'agente.**
+**Starting a task with the agent.**
 
-1. L'agente del task è sempre valorizzato: `resolve_spec_agent` lo risolve alla creazione (task → workspace → globale) e
-   controlla anche il modello con `model_is_valid`; non cambia se poi cambiano i predefiniti.
-2. Lo scheduler (puro) non considera candidato un task in coda il cui agente è nel *gate* del workspace
-   (`board/agent_gate.rs`, `AgentGate`): agenti non `Ready` oppure ancora in controllo. Il task non fallisce e non occupa
-   uno slot; la vista espone `agent_unavailable { agent, reason }`.
-3. La prontezza del gate non blocca mai sotto il lock del registro: `automation/agent_probe.rs` ricorda l'ultimo valore
-   noto per target × agente, lo rinnova su un thread bloccante dopo 15 s e, se cambia, fa rivalutare le board
-   (`recheck_agents`), come a ogni giro del timer.
-4. All'avvio (`automation/worktrees/start.rs`) `AutomationRequest.effort` è `task.effort` (un livello non supportato
-   è scartato con una nota sul task) e, se il task ha una skill, `get_task` la fa caricare per prima al worker (una skill
-   utente mancante blocca l'avvio con una nota). Il modello è `task.model`, poi `Workspace.worker_agents[<agente>].model`,
-   poi il predefinito del catalogo dell'agente (`None` = non si passa il modello); le regole allow/deny sono quelle di
-   `worker_agents[<agente>]`, preparate dal contratto `WorkerPermissions` *dello stesso agente*
-   (`worker_permissions_file`), e il comando viene da `automation_command(agente del task, …)`. Lo stesso contratto
-   riceve anche le cartelle che il worker legge senza conferme (`readable`). Oggi è vuoto (`TauriHost` passa `&[]`):
-   fino alla 0.31 c'era la cartella degli allegati dell'Agents HUB; la lettura degli allegati della sessione arriva con
-   la chat (fase 4 di [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)). Per ogni cartella il
-   contratto concede la sola lettura: Claude Code `Read(//<cartella>/**)` tra i consentiti e `Edit(//<cartella>/**)` tra i vietati del file
-   `--settings` (forma POSIX `/c/...` su Windows, `/mnt/c/...` in WSL; non `--add-dir`, che consentirebbe anche di
-   modificare e carica la configurazione della cartella); OpenCode `external_directory(<cartella>/*)` consentita
-   prima e `edit(<cartella>/*)` vietata dopo tutte le regole. Una cartella non esprimibile in modo sicuro (caratteri
-   jolly, percorso non su un drive) si salta con un avviso nel log.
-5. Il worker nasce con `agent_id` del task; il resto (hook, `get_task`, `complete_task`) non dipende dall'agente.
+1. The task's agent is always set: `resolve_spec_agent` resolves it at creation (task → workspace →
+   global) and also checks the model with `model_is_valid`; it doesn't change if the defaults change
+   later.
+2. The scheduler (pure) doesn't consider a queued task whose agent is in the workspace's *gate*
+   (`board/agent_gate.rs`, `AgentGate`) a candidate: agents not `Ready` or still being checked. The
+   task doesn't fail and doesn't take a slot; the view exposes `agent_unavailable { agent, reason }`.
+3. The gate's readiness never blocks under the registry lock: `automation/agent_probe.rs` remembers
+   the last known value per target × agent, renews it on a blocking thread after 15 s and, if it
+   changes, re-evaluates the boards (`recheck_agents`), as at every timer round.
+4. At start (`automation/worktrees/start.rs`) `AutomationRequest.effort` is `task.effort` (an
+   unsupported level is discarded with a note on the task) and, if the task has a skill, `get_task`
+   has the worker load it first (a missing user skill blocks the start with a note). The model is
+   `task.model`, then `Workspace.worker_agents[<agent>].model`, then the agent's catalogue default
+   (`None` = no model passed); the allow/deny rules are those of `worker_agents[<agent>]`, prepared by
+   the *same agent's* `WorkerPermissions` contract (`worker_permissions_file`), and the command comes
+   from `automation_command(the task's agent, …)`. The same contract also receives the folders the
+   worker reads without prompts (`readable`). Today it's empty (`TauriHost` passes `&[]`): until 0.31
+   there was the Agents HUB attachments folder; reading the session's attachments arrives with the
+   chat (phase 4 of [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)). For each
+   folder the contract grants read-only: Claude Code `Read(//<folder>/**)` among the allowed and
+   `Edit(//<folder>/**)` among the denied of the `--settings` file (POSIX form `/c/...` on Windows,
+   `/mnt/c/...` in WSL; not `--add-dir`, which would also allow modifying and loads the folder's
+   config); OpenCode `external_directory(<folder>/*)` allowed before and `edit(<folder>/*)` denied
+   after all the rules. A folder not safely expressible (wildcards, path not on a drive) is skipped
+   with a log warning.
+5. The worker is born with the task's `agent_id`; the rest (hooks, `get_task`, `complete_task`)
+   doesn't depend on the agent.
 
-### `board/` — modello, ciclo di vita e scheduler della coda
+### `board/` — the queue's model, lifecycle, and scheduler
 
-Parte **pura**: nessun I/O, nessun `AppHandle`, tempo iniettato. Ogni workspace ha una `Board` (coda di `Task` con
-dipendenze, proposte di task e di impostazioni pendenti); l'integrazione con worker, git e disco sta in `automation/`.
-Il contratto con il frontend e con i tool MCP è [BOARD.MD](BOARD.MD). File:
+Schema 6 stores standby and global rank. See [Global queue](BOARD.MD#global-queue) for ordering,
+migration and scheduling details. Settings → App → Hours selects per-project or global scheduling.
+Home exposes the global queue. Standby tasks wait for explicit release in either mode.
 
-| File | Contenuto |
+**Pure** part: no I/O, no `AppHandle`, time injected. Every workspace has a `Board` (a queue of
+`Task`s with dependencies, pending task and settings proposals); the integration with workers, git,
+and disk is in `automation/`. The contract with the frontend and the MCP tools is
+[BOARD.MD](BOARD.MD). Files:
+
+| File | Contents |
 |---|---|
-| `model.rs` | `Board`, `Task`, `Proposal`, `TaskStatus` (`queued|standby|running|done|failed`), `WorktreeInfo`, costanti (limiti, note standard) |
-| `state.rs` | `TaskState`: `Queued`, `Running(Run)` con fase `Preparing` (l'app prepara worktree e setup, nessun worker) o `Live` (il tab del worker e la sua attività), `Done(Finished)`, `Failed { finished, cause }` |
-| `lifecycle.rs`, `lifecycle/` | **l'unico posto che scrive lo stato del task**: `TaskEvent` applicato con `Task::apply`; `actions.rs` ha la tabella `permits(stato, operazione)` e `TaskAction`; `ops.rs` i metodi di `Board` (ferma, riprova, segna come fatto, archiviazione del workspace) |
-| `queue.rs`, `cascade.rs` | specifiche, proposte (accetta/scarta), modifica, riordino, eliminazione anche a cascata (indice delle dipendenze inverse) |
-| `spec.rs` | `TaskSpec`/`TaskPatch`, id (anche generati dal titolo), repository, grafo delle dipendenze, parsing di proposte e limiti |
-| `scheduler.rs`, `scheduler/tests.rs` | `schedule(board, ctx)`: quali task avviare adesso (funzione pura); `Lane`: le regole di una board (posti, repository occupati, agenti non pronti), usate anche dalla coda globale |
-| `rank.rs`, `global_queue.rs` | coda globale: ordine dei task in attesa di tutte le board per `rank`, piani dei ranghi (`rank_unranked`, `place`, rinumerazione) e `schedule_global` (funzioni pure; li applica `automation`) |
-| `agent.rs`, `agent_gate.rs` | `resolve_spec_agent` (l'agente e il modello di una specifica, via `registry::resolve_agent`) e `AgentGate`/`AgentUnavailableView` (i task in coda con l'agente non pronto, che lo scheduler salta e la vista spiega) |
-| `view.rs` | `BoardView` / `TaskView` per il frontend (`waiting_on`, `attention`, `allowed_actions`, `can_edit`, `can_reorder`, `cascade`, `limits`) e righe compatte di `list_tasks` |
-| `worker.rs` | `WorkerStatus`/`WorkerActivity`/`WorkerEnd` e la tabella di transizione pura applicata agli hook e ai segnali di consegna |
-| `phase.rs` | `TaskPhase` (Prepara, Lavora, Verifica, Consegna): la fase di un task `running` derivata per la vista (`TaskView.phase`) |
-| `report.rs`, `review.rs`, `e2e.rs` | `TaskReport`, task di review (verdetto, task rivisti), tipi E2E e `check_gate` (il blocco della consegna) |
-| `plan.rs` | regole dei task di pianificazione (`kind: "plan"`): tipo riservato all'app, niente `e2e`, report senza consegna, `TaskKind::isolated` |
-| `settings.rs` | proposte di impostazioni (`SettingsProposal`) |
-| `texts.rs`, `texts/`, `prompts/*.md` | istruzioni, ambiente e passi di consegna dati al worker; standard di ingegneria e istruzioni del reviewer e del pianificatore (inglese, `include_str!`). `texts/pr.rs`: passi PR comuni a worktree e in place |
-| `persist.rs`, `legacy.rs`, `legacy_settings.rs`, `legacy_goals.rs` (passi 2→3 e 3→4), `recovery.rs`, `archive.rs` | formato su disco (busta, migrazioni, righe degli archivi), migrazioni dei file (v0.11, impostazioni per agente), recupero dopo un riavvio, selezione dei task da archiviare |
+| `model.rs` | `Board`, `Task`, `Proposal`, `TaskStatus` (`queued|standby|running|done|failed`), `WorktreeInfo`, constants (limits, standard notes) |
+| `state.rs` | `TaskState`: `Queued`, `Running(Run)` with phase `Preparing` (the app prepares worktree and setup, no worker) or `Live` (the worker's tab and its activity), `Done(Finished)`, `Failed { finished, cause }` |
+| `lifecycle.rs`, `lifecycle/` | **the only place that writes the task state**: `TaskEvent` applied with `Task::apply`; `actions.rs` has the `permits(state, operation)` table and `TaskAction`; `ops.rs` the `Board` methods (stop, retry, mark as done, workspace archiving) |
+| `queue.rs`, `cascade.rs` | specs, proposals (accept/discard), edit, reorder, deletion also cascading (reverse-dependency index) |
+| `spec.rs` | `TaskSpec`/`TaskPatch`, ids (also generated from the title), repository, dependency graph, proposal parsing and limits |
+| `scheduler.rs`, `scheduler/tests.rs` | `schedule(board, ctx)`: which tasks to start now (pure function) |
+| `agent.rs`, `agent_gate.rs` | `resolve_spec_agent` (a spec's agent and model, via `registry::resolve_agent`) and `AgentGate`/`AgentUnavailableView` (the queued tasks with a not-ready agent, which the scheduler skips and the view explains) |
+| `view.rs` | `BoardView` / `TaskView` for the frontend (`waiting_on`, `attention`, `allowed_actions`, `can_edit`, `can_reorder`, `cascade`, `limits`) and the compact `list_tasks` rows |
+| `worker.rs` | `WorkerStatus`/`WorkerActivity`/`WorkerEnd` and the pure transition table applied to hooks and delivery signals |
+| `phase.rs` | `TaskPhase` (Prepare, Work, Verify, Deliver): the phase of a `running` task derived for the view (`TaskView.phase`) |
+| `report.rs`, `review.rs`, `e2e.rs` | `TaskReport`, review tasks (verdict, reviewed tasks), E2E types, and `check_gate` (the delivery block) |
+| `plan.rs` | planning-task rules (`kind: "plan"`): a kind reserved to the app, no `e2e`, a report without delivery, `TaskKind::isolated` |
+| `settings.rs` | settings proposals (`SettingsProposal`) |
+| `texts.rs`, `texts/`, `prompts/*.md` | instructions, environment, and delivery steps given to the worker; engineering standard and the reviewer's and planner's instructions (English, `include_str!`). `texts/pr.rs`: PR steps common to worktree and in place |
+| `persist.rs`, `legacy.rs`, `legacy_settings.rs`, `legacy_goals.rs` (steps 2→3 and 3→4), `recovery.rs`, `archive.rs` | on-disk format (envelope, migrations, archive lines), file migrations (v0.11, per-agent settings), recovery after a restart, selection of the tasks to archive |
 
-- **Scheduler.** `schedule` non fa nulla con la coda in pausa o con il gate chiuso (workspace archiviato, oppure con
-  fasce attive e fuori fascia); sceglie i `queued` con tutte le dipendenze `done`, nell'ordine dell'array (mai uno `standby`, che aspetta il rilascio dell'utente); con la coda globale l'ordine è il `rank` dei task di tutte le board (`schedule_global`). In modalità
-  parallela (`pr`/`local_merge` con `parallel`) fino a `max_parallel` running, altrimenti uno per repository, comunque
-  entro `max_parallel` (un task `plan`, nel suo worktree, non occupa il repository). Salta anche i task il cui agente è nel `AgentGate` del contesto (non pronto nel target del
-  workspace): restano `queued` e non occupano slot (vedi “Integrazioni: stato, risolutore e prontezza”).
-- **Azioni.** `permits` è la sola tabella di cosa si può fare a un task per stato; la usano le guardie delle operazioni,
-  i messaggi di errore e `allowed_actions` della vista (BOARD.MD, "Azioni consentite").
-- **Persistenza.** `<app_data>/boards/<workspace_id>.json` su `store/` (`board_store`, una `JsonFile` per workspace;
-  `BOARD_MIGRATIONS`, oggi sei passi: `v0_to_v1`, `v1_to_v2`, `v2_to_v3`, `v3_to_v4` che toglie goal, task `deliver` e relativi campi,
-  `v4_to_v5` (stato `standby`) e `v5_to_v6` (rango della coda globale, assegnato dopo il caricamento di tutte le board
-  nell'ordine della sidebar: `Registry::rank_unranked`). Al caricamento
-  `Board::from_json` migra, applica `sanitize` (limiti di `max_parallel`, un agente per ogni task)
-  e `recover_after_restart` (i `running` diventano `failed`). Archivio dei conclusi: `MAX_FINISHED_KEPT` = 200, i più
-  vecchi vanno in `boards/archive/<workspace_id>.jsonl`. Il tutto è descritto in BOARD.MD ("File su disco" e "Archivio dei task
-  conclusi").
+- **Scheduler.** `schedule` does nothing with the queue paused or the gate closed (workspace
+  archived, or with active windows and outside the window); it chooses the `queued` with all
+  dependencies `done`, in array order. In parallel mode (`pr`/`local_merge` with `parallel`) up to
+  `max_parallel` running, otherwise one per repository, in any case within `max_parallel` (a `plan`
+  task, in its worktree, doesn't occupy the repository). It also skips the tasks whose agent is in
+  the context's `AgentGate` (not ready in the workspace's target): they stay `queued` and take no
+  slot (see "Integrations: state, resolver, and readiness").
+- **Actions.** `permits` is the only table of what can be done to a task per state; the operation
+  guards, the error messages, and the view's `allowed_actions` use it (BOARD.MD, "Allowed actions").
+- **Persistence.** `<app_data>/boards/<workspace_id>.json` on `store/` (`board_store`, one `JsonFile`
+  per workspace; `BOARD_MIGRATIONS`, today four steps: `v0_to_v1`, `v1_to_v2`, `v2_to_v3`,
+  `v3_to_v4`, which removes goals, `deliver` tasks, and their fields). On load `Board::from_json`
+  migrates, applies `sanitize` (`max_parallel` limits, one agent per task) and `recover_after_restart`
+  (the `running` become `failed`). Archive of the concluded: `MAX_FINISHED_KEPT` = 200, the older go
+  to `boards/archive/<workspace_id>.jsonl`. All described in BOARD.MD ("Files on disk" and "Archive
+  of concluded tasks").
 
-### `automation/` — Task Manager: coda, scheduler e worker
+### `automation/` — Tasks Manager: queue, scheduler, and workers
 
-Ogni workspace ha una coda di task; l'app la esegue con uno scheduler deterministico e un
-worker (tab PTY marcato automatico) per task. Il worker consegna da solo e riferisce con
-`complete_task`; l'Intake (una sessione normale) propone task. Contratto completo (modello
-dati, consegna, scheduler, tool, UI): [BOARD.MD](BOARD.MD). Struttura a strati, in `automation/`:
+Every workspace has a task queue; the app runs it with a deterministic scheduler and one worker
+(an automatic-marked PTY tab) per task. The worker delivers on its own and reports with
+`complete_task`; Intake (a normal session) proposes tasks. Full contract (data model, delivery,
+scheduler, tools, UI): [BOARD.MD](BOARD.MD). Layered structure, in `automation/`:
 
-- `mod.rs`: API del modulo e re-export dei comandi Tauri (`commands.rs`); `bridge.rs`: punti
-  d'ingresso dall'app reale (RPC autenticate, eventi hook, avvio e chiusura).
-- `registry.rs`: `Registry`, nucleo **puro** (niente `AppHandle`, tempo iniettato): worker
-  (`get_task`, `complete_task`), board e `Effect` da eseguire. Tetto di 256 worker tracciati.
-- `worker.rs`: tipi dei worker e macchina a stati degli hook (attività, Stop bloccato, fine
-  sessione, chiusura del tab).
-- `auth.rs`: segreto per sessione (CSPRNG) emesso all'apertura di ogni terminale, legato all'id
-  del tab e revocato alla fine della shell; ogni RPC ed evento hook verifica la coppia.
-- `roles.rs`: tabella unica ruolo → metodi RPC, usata dal dispatch (`rpc.rs`) e dalla lista dei
-  tool MCP (un test verifica che coincidano).
-- `state.rs`: `AutomationState { Mutex<Registry> }` (managed state). `run` modifica sotto lock,
-  schedula le board toccate (`flush_boards`) e applica gli effetti **fuori** dal lock;
-  pubblicazione ordinata per `rev` (evento `board-update` + salvataggio coalescente, max 1/s).
-- `host.rs`: trait `Host` (eventi Tauri, git, file, timer, workspace) e `TauriHost`; i test usano
-  un host finto con i timer in linea.
-- `boards.rs`: parte del `Registry` che tiene le board (proposte, modifiche dei task, scheduler).
-  `boards/ranks.rs`: il rango nella coda globale (il registro è l'unico che vede tutte le board: applica i piani puri
-  di `board::rank` e segna da salvare le board cambiate). `boards/global.rs`: la passata dello scheduler con la coda
-  globale.
-  `boards/lifecycle.rs`: avvio dei task, guardiano degli avvii, archiviazione del workspace e pulizia
-  nel `Registry`. `boards/commands.rs`: logica dei comandi Tauri della UI. `boards/session.rs`: tool
-  MCP delle sessioni (Intake, revisore e pianificatore). `boards/task_actions.rs`: azioni dell'utente su un task
-  (riprova, stand-by, rilascio, segna come fatto, riordino, stop).
-- `worktrees.rs`: tipi e helper condivisi di git (percorsi, `git`, verifica dei repository) e file
-  della board.
-  `worktrees/start.rs`: avvio di un task (base, `git fetch`, worktree, setup, spawn); `start/setup.rs`: hook del worktree appena creato.
-  `worktrees/cleanup.rs`: pulizia a consegna avvenuta. `worktrees/real.rs`: lato reale di git (timeout 120 s, WSL via `wsl.exe -e`,
-  sempre tramite `process.rs`), rilevamento dei repository, file di esclusione.
-  `worktrees/reconcile.rs`: riallineamento delle worktree con le board (task `done` rimasti,
-  worktree `task/*` orfane) all'avvio e ogni 5 minuti, dal tick dello scheduler. `hooks.rs`: setup e pulizia per repository (`RepoConfig`), più lettura e
-  cancellazione di file di testo nell'ambiente del workspace (`Host::read_text_file`/`remove_file`).
-  `check_e2e_configured` (in `worktrees.rs`) rifiuta un task `e2e` senza configurazione E2E del
-  repository.
-- `process.rs`: runner dei processi dell'automazione (git, hook `setup`/`cleanup`, E2E): output limitato
-  (ultimi 64 KiB per stream, letti da thread), timeout e annullamento (`CancelFlag`) con
-  uccisione dell'**intero albero** di processi: `taskkill /T /F` su Windows, in WSL anche i
-  processi Linux marcati con `CLI_COMPANION_RUN` nell'ambiente (`wsl.exe` non li porta con sé).
-- `e2e.rs` + `e2e/`: test E2E eseguiti dall'app, contratto in BOARD.MD, "Test E2E". `job`
-  (esecuzione in background via `Host::defer`, mai sotto il lock del registro), `verdict` +
-  `junit` (esito e parser, puri), `runs` (`E2eRuns`: una esecuzione per cartella, porte
-  riservate, ultimi esiti manuali), `tools` (`run_e2e`, `get_e2e_result`), `manual` (comandi
-  Tauri). Il blocco di `complete_task` è puro (`board/e2e.rs`, `check_gate`); l'impronta del
-  codice (git) si calcola prima di prendere il lock e `Effect::CancelE2e` annulla le esecuzioni
-  fuori dal lock. **Ordine dei lock**: il mutex di `E2eRuns` è una **foglia**: non si prende con
-  `AutomationState::inner` in mano e sotto di esso non si prende nessun altro lock; l'attesa di
-  `get_e2e_result` avviene fuori dal mutex, su una `Condvar` per esecuzione.
-- `rpc.rs`: `dispatch` autentica la richiesta (id del tab + segreto), risolve il ruolo del chiamante e smista
-  i metodi che la tabella di `roles.rs` gli consente (`Method::roles`, un `match` esaustivo: aggiungere un metodo
-  obbliga a decidere chi lo può chiamare):
+- `mod.rs`: the module's API and the Tauri commands' re-export (`commands.rs`); `bridge.rs`: entry
+  points from the real app (authenticated RPC, hook events, start and close).
+- `registry.rs`: `Registry`, the **pure** core (no `AppHandle`, time injected): workers (`get_task`,
+  `complete_task`), boards, and the `Effect`s to run. Cap of 256 tracked workers.
+- `worker.rs`: worker types and the hook state machine (activity, blocked Stop, session end, tab
+  close).
+- `auth.rs`: a per-session secret (CSPRNG) issued at every terminal open, bound to the tab id and
+  revoked at shell end; every RPC and hook event verifies the pair.
+- `roles.rs`: the single role → RPC methods table, used by the dispatch (`rpc.rs`) and the MCP tool
+  list (a test verifies they match).
+- `state.rs`: `AutomationState { Mutex<Registry> }` (managed state). `run` mutates under lock,
+  schedules the touched boards (`flush_boards`), and applies the effects **outside** the lock;
+  publication ordered by `rev` (the `board-update` event + a coalesced save, max 1/s).
+- `host.rs`: the `Host` trait (Tauri events, git, files, timers, workspace) and `TauriHost`; tests use
+  a fake host with inline timers.
+- `boards.rs`: the part of `Registry` that holds the boards (proposals, task changes, scheduler).
+  `boards/lifecycle.rs`: task start, start watchdog, workspace archiving, and cleanup in the
+  `Registry`. `boards/commands.rs`: the UI's Tauri command logic. `boards/session.rs`: the sessions'
+  MCP tools (Intake, reviewer, and planner).
+- `worktrees.rs`: shared git types and helpers (paths, `git`, repository check) and board files.
+  `worktrees/start.rs`: starting a task (base, `git fetch`, worktree, setup, spawn);
+  `start/setup.rs`: the just-created worktree's hook. `worktrees/cleanup.rs`: cleanup on delivery.
+  `worktrees/real.rs`: git's real side (120 s timeout, WSL via `wsl.exe -e`, always through
+  `process.rs`), repository detection, exclusion files. `worktrees/reconcile.rs`: worktree
+  realignment with the boards (leftover `done` tasks, orphan `task/*` worktrees) at startup and every
+  5 minutes, from the scheduler tick. `hooks.rs`: setup and cleanup per repository (`RepoConfig`),
+  plus reading and deleting text files in the workspace's environment (`Host::read_text_file`/
+  `remove_file`). `check_e2e_configured` (in `worktrees.rs`) refuses an `e2e` task without the
+  repository's E2E configuration.
+- `process.rs`: the automation's process runner (git, the `setup`/`cleanup` hooks, E2E): limited
+  output (last 64 KiB per stream, read by threads), timeout, and cancellation (`CancelFlag`) killing
+  the **whole process tree**: `taskkill /T /F` on Windows, in WSL also the Linux processes marked with
+  `CLI_COMPANION_RUN` in the environment (`wsl.exe` doesn't carry them with it).
+- `e2e.rs` + `e2e/`: the E2E tests run by the app, contract in BOARD.MD, "E2E tests". `job`
+  (background execution via `Host::defer`, never under the registry lock), `verdict` + `junit`
+  (outcome and parser, pure), `runs` (`E2eRuns`: one run per folder, reserved ports, latest manual
+  outcomes), `tools` (`run_e2e`, `get_e2e_result`), `manual` (Tauri commands). `complete_task`'s
+  block is pure (`board/e2e.rs`, `check_gate`); the code fingerprint (git) is computed before taking
+  the lock and `Effect::CancelE2e` cancels the runs outside the lock. **Lock order**: the `E2eRuns`
+  mutex is a **leaf**: it's never taken with `AutomationState::inner` in hand and under it no other
+  lock is taken; the `get_e2e_result` wait happens outside the mutex, on a per-run `Condvar`.
+- `rpc.rs`: `dispatch` authenticates the request (tab id + secret), resolves the caller's role, and
+  dispatches the methods the `roles.rs` table allows (`Method::roles`, an exhaustive `match`: adding
+  a method forces you to decide who may call it):
 
-  | Metodo | Worker | Reviewer | Planner | Sessione |
+  | Method | Worker | Reviewer | Planner | Session |
   |---|:-:|:-:|:-:|:-:|
-  | `whoami` (handshake, non è un tool) | sì | sì | sì | sì |
-  | `get_task`, `complete_task` | sì | sì | sì | no |
-  | `ask_user` | sì | no | sì | no |
-  | `run_e2e`, `get_e2e_result` | sì | sì | no | no |
-  | `propose_tasks` | no | sì | sì | sì |
-  | `get_task_details` | no | sì | sì | sì |
-  | `list_tasks` | no | sì | sì | sì |
-  | `get_workspace_settings` | no | sì | sì | sì |
-  | `update_task`, `delete_task`, `get_proposal`, `update_proposal`, `discard_proposal`, `propose_settings` | no | no | no | sì |
-  | `save_skill`, `list_skills`, `delete_skill` | no | no | no | sì |
-  | `get_project`, `propose_project_changes` (solo con il Progetto acceso) | no | no | no | sì |
+  | `whoami` (handshake, not a tool) | yes | yes | yes | yes |
+  | `get_task`, `complete_task` | yes | yes | yes | no |
+  | `ask_user` | yes | no | yes | no |
+  | `run_e2e`, `get_e2e_result` | yes | yes | no | no |
+  | `propose_tasks` | no | yes | yes | yes |
+  | `get_task_details` | no | yes | yes | yes |
+  | `list_tasks` | no | yes | yes | yes |
+  | `get_workspace_settings` | no | yes | yes | yes |
+  | `update_task`, `delete_task`, `get_proposal`, `update_proposal`, `discard_proposal`, `propose_settings` | no | no | no | yes |
+  | `save_skill`, `list_skills`, `delete_skill` | no | no | no | yes |
+  | `get_project`, `propose_project_changes` (only with the Project on) | no | no | no | yes |
 
-  Il ruolo viene dal tab: il worker di un task `work` è `worker`, quello di un task `review` è `reviewer`, quello di
-  un task `plan` è `planner`, ogni altro tab di cli-companion (Intake compreso, workspace = quello del tab) è
-  `session`. Un tab di un workspace archiviato è
-  congelato. Un metodo può stare dietro un interruttore (`Method::gate`, `Gate::Project`): `get_project` e
-  `propose_project_changes` richiedono il Progetto acceso nel workspace del tab. `whoami` riporta `project` solo se
-  acceso; il server MCP ne fa i `Gates` e senza l'interruttore il tool non è
-  nemmeno elencato (contratti in BOARD.MD, "Domanda all'utente", e in PROJECT.MD, "Tool MCP"). `project.rs`: i tool
-  del Progetto, i task con un `goal` visti dal progetto (`task_links`), la verifica dell'obiettivo dei task
-  (`check_task_goals`, in proposta, accettazione, creazione e modifica), l'esito dei task conclusi o segnati come fatti verso il
-  progetto (`Registry::record_outcome`, `Registry::record_marked_done`, `record_outcome`) e il blocco `goal` di `get_task` (`add_goal_brief`). `settings.rs`: patch validata in `workspaces/settings_patch.rs`, proposte in `board/settings.rs`.
-  `review.rs` ha ciò che il revisore legge in `get_task`; `planner.rs` il task di pianificazione (creazione
-  dall'app con `create_plan_task`, `get_task` e tool del pianificatore, proposta unica); `skills.rs` i tool delle skill utente (la logica su file è in
-  `user_skills`).
-- `board_files.rs`: le board su disco (`<app data>/boards/<workspace>.json`) e il loro archivio `.jsonl`; un
-  `JsonFile` per workspace che vive per tutta l'esecuzione, così la protezione contro la riscrittura di un file
-  illeggibile vale anche per i salvataggi successivi.
-- `auto.rs`: fasce orarie e standby (sotto).
-- `agent_session.rs`: legame worker <-> sessione dell'agente e riapertura dopo un
-  `session-end` (sotto).
+  The role comes from the tab: the worker of a `work` task is `worker`, of a `review` task
+  `reviewer`, of a `plan` task `planner`, every other cli-companion tab (Intake included, workspace =
+  the tab's) is `session`. An archived workspace's tab is frozen. A method can sit behind a switch
+  (`Method::gate`, `Gate::Project`): `get_project` and `propose_project_changes` require the Project
+  enabled in the tab's workspace. `whoami` reports `project` only when on; the MCP server turns it
+  into the `Gates` and without the switch the tool isn't even listed (contracts in BOARD.MD, "Ask the
+  user", and in PROJECT.MD, "MCP tools"). `project.rs`: the Project's tools, the tasks with a `goal`
+  seen by the project (`task_links`), the check of the tasks' goal (`check_task_goals`, at proposal,
+  acceptance, creation, and edit), the outcome of concluded or marked-done tasks toward the project
+  (`Registry::record_outcome`, `Registry::record_marked_done`, `record_outcome`), and the `goal` block
+  of `get_task` (`add_goal_brief`). `settings.rs`: the patch validated in
+  `workspaces/settings_patch.rs`, proposals in `board/settings.rs`. `review.rs` has what the reviewer
+  reads in `get_task`; `planner.rs` the planning task (creation from the app with `create_plan_task`,
+  `get_task` and the planner's tools, single proposal); `skills.rs` the user-skill tools (the
+  file logic is in `user_skills`).
+- `board_files.rs`: the boards on disk (`<app data>/boards/<workspace>.json`) and their `.jsonl`
+  archive; one `JsonFile` per workspace that lives for the whole execution, so the protection against
+  rewriting an unreadable file also applies to later saves.
+- `auto.rs`: time windows and standby (below).
+- `agent_session.rs`: the worker ↔ agent-session binding and reopening after a `session-end` (below).
 
-Stati del worker: `starting` -> `running` (`get_task`) -> `completed` | `failed`
-(`complete_task`) -> `closed` (tab chiuso). In mezzo, dagli hook di `--notify` (solo con segreto
-valido): `needs_input` (hook needs-input, tranne l'attesa `Idle`), `background`, `idle` e
-`awaiting_answer`. `Registry::on_hook` su `finished`: con `background_work > 0` -> `background`;
-con una domanda pendente (`ask_user`) -> `awaiting_answer`, senza bloccare lo Stop; altrimenti, con
-`stop_hook_active != true`, risposta `block` con `STOP_BLOCK_REASON` (promemoria in inglese);
-con `stop_hook_active == true` -> `idle`. `needs_input` e `idle` = "richiede attenzione" e
-mandano la notifica. `awaiting_answer` (worker fermo dopo `ask_user`) **non** richiede attenzione come un
-permesso: la notifica è "<titolo> ha una domanda" (kind `question`) e l'utente risponde nella sessione del worker.
-Nessun hook segnala la risposta dell'utente: `pty_write` avvisa il backend
-quando nel terminale di un worker in attesa si preme Invio (`Registry::user_input`) e il worker
-torna `running`; in `awaiting_answer` Invio chiude anche la domanda, senza testo. Un permesso richiesto
-durante la domanda porta a `needs_input`: lì Invio approva il permesso e la domanda resta aperta.
+Worker states: `starting` -> `running` (`get_task`) -> `completed` | `failed` (`complete_task`) ->
+`closed` (tab closed). In between, from the `--notify` hooks (only with a valid secret):
+`needs_input` (the needs-input hook, except the `Idle` wait), `background`, `idle`, and
+`awaiting_answer`. `Registry::on_hook` on `finished`: with `background_work > 0` -> `background`;
+with a pending question (`ask_user`) -> `awaiting_answer`, without blocking the Stop; otherwise, with
+`stop_hook_active != true`, a `block` answer with `STOP_BLOCK_REASON` (the English reminder); with
+`stop_hook_active == true` -> `idle`. `needs_input` and `idle` = "needs attention" and send the
+notification. `awaiting_answer` (worker stopped after `ask_user`) does **not** require attention like
+a permission: the notification is "<title> has a question" (kind `question`) and the user answers in
+the worker's session. No hook signals the user's answer: `pty_write` alerts the backend when Enter is
+pressed in a waiting worker's terminal (`Registry::user_input`) and the worker returns to `running`;
+in `awaiting_answer` Enter also closes the question, without text. A permission requested during the
+question leads to `needs_input`: there Enter approves the permission and the question stays open.
 
-La domanda si chiude da sola quando l'utente risponde nel terminale del worker
-(`close_question_answered_in_terminal` in `automation/questions.rs`). Fino alla 0.31 c'era anche una risposta
-scritta dall'app (`automation::answer_question`), usata solo dall'Agents HUB: nella 0.32 è stata tolta con l'HUB,
-e `ask_user` non dipende più da nessun interruttore (vedi
+The question closes by itself when the user answers in the worker's terminal
+(`close_question_answered_in_terminal` in `automation/questions.rs`). Until 0.31 there was also an
+app-written answer (`automation::answer_question`), used only by the Agents HUB: in 0.32 it was
+removed with the HUB, and `ask_user` no longer depends on any switch (see
 [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)).
 
-Sessione dell'agente (`agent_session.rs`). Un processo secondario avviato dal worker (un
-`claude` figlio, un subagent) eredita `CLI_COMPANION_SESSION` e gli hook del plugin: i suoi
-eventi arrivano col tab del worker ma con un altro `session_id`. Il worker lega a se'
-(`AgentSession`) il primo `agent_session_id` che vede (di norma dal suo `session-start`). Gli
-eventi con un id diverso (`session-end`, `finished`, `needs-input`, ...) sono ignorati: niente
-fallimento, niente promemoria dello Stop, niente attenzione. Un `session-start` con un altro id
-rilega il worker solo se `source` e' `clear`, `resume` o `compact` (la stessa sessione utente che
-continua); `startup` o `fork` di un altro id sono processi secondari. Un `session-end` della
-sessione legata con `reason` `clear` o `resume` non chiude il worker: l'agente prosegue nello
-stesso processo con una nuova sessione (che poi rilega col suo `session-start`). Eventi senza
-id: ammessi finche' il worker non e' legato (plugin vecchi, comportamento invariato), estranei
-dopo il legame, per tutti gli eventi. Ogni hook di Claude Code (`SessionStart`, `Stop`,
-`SessionEnd`, `Notification`, `PermissionRequest`) porta `session_id` nello stdin, quindi un
-evento senza id accanto a un id legato non viene dal worker (es. `--notify` lanciato a mano o da
-un test nel suo terminale); estendere la regola anche a `finished` e `needs-input` evita
-promemoria dello Stop e stati di attenzione falsi. Un `session-end` ignorato lascia una traccia
-nella nota del task (`ignored a session-end: ...`, con l'id estraneo, `it carried no agent
-session id` o il `reason`).
+Agent session (`agent_session.rs`). A secondary process started by the worker (a child `claude`, a
+subagent) inherits `CLI_COMPANION_SESSION` and the plugin hooks: its events arrive with the worker's
+tab but with another `session_id`. The worker binds to itself (`AgentSession`) the first
+`agent_session_id` it sees (normally from its `session-start`). Events with a different id
+(`session-end`, `finished`, `needs-input`, …) are ignored: no failure, no Stop reminder, no
+attention. A `session-start` with another id rebinds the worker only if `source` is `clear`,
+`resume`, or `compact` (the same user session continuing); `startup` or `fork` of another id are
+secondary processes. A `session-end` of the bound session with `reason` `clear` or `resume` doesn't
+close the worker: the agent continues in the same process with a new session (which then rebinds with
+its `session-start`). Events without id: admitted until the worker is bound (old plugins, unchanged
+behaviour), foreign after the binding, for all events. Every Claude Code hook (`SessionStart`,
+`Stop`, `SessionEnd`, `Notification`, `PermissionRequest`) carries `session_id` in stdin, so an event
+without id next to a bound id doesn't come from the worker (e.g. a `--notify` run by hand or by a
+test in its terminal); extending the rule to `finished` and `needs-input` avoids Stop reminders and
+false attention states. An ignored `session-end` leaves a trace in the task's note (`ignored a
+session-end: ...`, with the foreign id, `it carried no agent session id`, or the `reason`).
 
-Riapertura. Se un `session-end` ha comunque chiuso il worker (stato `closed`, task `failed` con
-la nota `the session ended without a complete_task report`) ma il suo tab e' ancora aperto,
-il `complete_task` di quel worker riapre il task (`Board::reopen_failed`: solo se e' ancora
-`failed` con quella nota e lo stesso `attempts` del worker, cioe' nessun retry l'ha ripreso),
-poi lo conclude come sempre con il report (`done`/`failed`, pulizia, chiusura del tab). La
-nota diventa `reopened: ...`. Tab chiuso davvero (`tab_closed`) o task ripreso da un retry:
-`the session is closed`. La notifica `failed` gia' partita non si ritira; dopo la riapertura
-vale la regola normale (notifica solo se il report e' `failed`, nessuna per `done`).
+Reopening. If a `session-end` still closed the worker (state `closed`, task `failed` with the note
+`the session ended without a complete_task report`) but its tab is still open, that worker's
+`complete_task` reopens the task (`Board::reopen_failed`: only if it's still `failed` with that note
+and the worker's same `attempts`, i.e. no retry took it over), then concludes it as always with the
+report (`done`/`failed`, cleanup, tab close). The note becomes `reopened: ...`. Tab really closed
+(`tab_closed`) or task taken over by a retry: `the session is closed`. The already-fired `failed`
+notification isn't withdrawn; after reopening the normal rule applies (notification only if the
+report is `failed`, none for `done`).
 
-Notifiche di sistema: evento `task-notify` `{workspace_id, task_id, tab_id?, kind:
-"attention"|"failed"|"question", title, body}` (testo in italiano); il frontend mostra la notifica.
+System notifications: the `task-notify` event `{workspace_id, task_id, tab_id?, kind:
+"attention"|"failed"|"question", title, body}` (text in Italian); the frontend shows the
+notification.
 
-Tutto cio' che legge il modello e' in inglese (`BOOTSTRAP_PROMPT`, `STOP_BLOCK_REASON`,
-istruzioni, ambiente e passi di consegna in `board/texts.rs`, `board/prompts/worker_standard_preamble.md`,
-`board/prompts/engineering_standard.md`, descrizioni dei tool MCP, errori delle RPC). UI e commenti restano in italiano.
+Everything the model reads is in English (`BOOTSTRAP_PROMPT`, `STOP_BLOCK_REASON`, the instructions,
+environment, and delivery steps in `board/texts.rs`, `board/prompts/worker_standard_preamble.md`,
+`board/prompts/engineering_standard.md`, the MCP tool descriptions, the RPC errors). UI and comments
+remain in Italian.
 
 ```text
-Intake: propose_tasks --RPC--> board.proposals --board-update--> UI: Accetta --> coda (queued; Accetta in stand-by --> standby)
-scheduler (dopo ogni modifica; per progetto o coda globale) --> running --> thread: base, worktree, setup --> emit automation-spawn
-W: claude "<bootstrap>" --> get_task --> lavora, consegna (commit/push/PR/merge) --> complete_task
-                                                          dopo 1,5 s: automation-close; chiuso il tab: pulizia
+Intake: propose_tasks --RPC--> board.proposals --board-update--> UI: Accept --> queue (queued)
+scheduler (after every change) --> running --> thread: base, worktree, setup --> emit automation-spawn
+W: claude "<bootstrap>" --> get_task --> work, deliver (commit/push/PR/merge) --> complete_task
+                                                          after 1.5 s: automation-close; tab closed: cleanup
 ```
 
-Pulizia: a `complete_task completed` il tab si chiude dopo 1,5 s; quando `automation_tab_closed`
-lo conferma (e dopo 2 s, perche' Windows rilasci la cartella) l'app esegue i `cleanup` del
-repository, `git worktree remove` e `git branch -D` (`pr`) / `-d` (`local_merge`). Gli errori
-diventano una nota sul task. `failed` conserva worktree e branch per il retry. Se la pulizia
-si perde (crash, chiusura dell'app) la rifa il riallineamento delle worktree (BOARD.MD, "Pulizia").
+Cleanup: at `complete_task completed` the tab closes after 1.5 s; when `automation_tab_closed`
+confirms it (and after 2 s, so Windows releases the folder) the app runs the repository's `cleanup`,
+`git worktree remove`, and `git branch -D` (`pr`) / `-d` (`local_merge`). Errors become a note on the
+task. `failed` keeps worktree and branch for the retry. If the cleanup is lost (crash, app close) the
+worktree realignment redoes it (BOARD.MD, "Cleanup").
 
-Eventi Tauri verso il frontend: `automation-spawn`, `automation-close`, `automation-update`,
-`board-update`, `task-notify`, `schedule-state`. Comandi: `automation_tab_closed`,
+Tauri events to the frontend: `automation-spawn`, `automation-close`, `automation-update`,
+`board-update`, `task-notify`, `schedule-state`. Commands: `automation_tab_closed`,
 `automation_sessions`, `board_get`, `board_set`, `task_create`, `task_update`, `task_action`,
-`task_move`, `queue_move`, `proposal_decide`, `settings_proposal_decide`, `workspace_detect_repos`, `e2e_run_repo`,
-`e2e_last_result`, `e2e_open_report`, `schedule_get`, `schedule_set`, `frontend_ready`. Comando di avvio del worker:
-`agents::automation_command`; permessi = `Workspace.worker_permission`, modello = `task.model`
-poi `worker_agents[<agente del task>].model`, poi il predefinito dell'agente.
+`task_move`, `proposal_decide`, `settings_proposal_decide`, `workspace_detect_repos`, `e2e_run_repo`,
+`e2e_last_result`, `e2e_open_report`, `schedule_get`, `schedule_set`, `frontend_ready`. Worker launch
+command: `agents::automation_command`; permissions = `Workspace.worker_permission`, model =
+`task.model` then `worker_agents[<the task's agent>].model`, then the agent's default.
 
-### Fasce orarie e standby (`schedule.rs`, `automation/auto.rs`)
+### Time windows and standby (`schedule.rs`, `automation/auto.rs`)
 
-`<app_data>/schedule.json` (`{enabled, windows:[{start,end}], keep_awake, queue_mode, global_max_parallel}`, ora locale `HH:MM`,
-finestra `[start, end)` che puo' attraversare la mezzanotte, max 12). Logica pura testata
-(`window_open`, `next_change`). Sono solo un **gate dello scheduler**: con schedule abilitato,
-un workspace con `use_schedule` non avvia task fuori fascia (quelli in corso finiscono);
-`BoardView.schedule_blocked` lo espone. Un thread dell'app fa un giro ogni 30 s (guardiano degli
-avvii, `schedule-state` se cambia, le board il cui gate e' cambiato ripartono). `keep_awake`: con
-il flag attivo l'app impedisce lo standby (Windows `SetThreadExecutionState`, thread dedicato)
-finche' c'e' un task `running` in un workspace non archiviato. Nello stesso file la modalità della coda
-(`queue_mode`: `per_project` o `global`) e il limite globale dei task in corso (`global_max_parallel`, 1..=16, default 1):
-`schedule_set` li valida e rifà subito il giro di tutte le board, senza fermare i task in corso. Comandi: `schedule_get`,
-`schedule_set`.
+`<app_data>/schedule.json` (`{enabled, windows:[{start,end}], keep_awake}`, local time `HH:MM`,
+window `[start, end)` that can cross midnight, max 12). Tested pure logic (`window_open`,
+`next_change`). They're only a **scheduler gate**: with schedule enabled, a workspace with
+`use_schedule` doesn't start tasks outside the window (the running ones finish);
+`BoardView.schedule_blocked` exposes it. An app thread does a round every 30 s (start watchdog,
+`schedule-state` if it changes, the boards whose gate changed restart). `keep_awake`: with the flag
+active the app blocks standby (Windows `SetThreadExecutionState`, a dedicated thread) while there's a
+`running` task in a non-archived workspace. Commands: `schedule_get`, `schedule_set`.
 
-### `mcp.rs`, `mcp/` — server MCP stdio (`cli-companion --mcp`)
+### `mcp.rs`, `mcp/` — the stdio MCP server (`cli-companion --mcp`)
 
-- Ramo con early-return in `main.rs` come `--notify`. JSON-RPC 2.0 newline-delimited su stdin/stdout: `initialize`,
-  `notifications/initialized`, `ping`, `tools/list`, `tools/call`; metodo ignoto con id → errore -32601. Su stdout passano
-  solo messaggi MCP (una riga JSON ciascuno).
-- È uno **shim**: ogni `tools/call` apre una connessione TCP a `127.0.0.1:<porta>` (`CLI_COMPANION_PORT`, default 17421;
-  `ipc::rpc_call`), invia la riga RPC con `CLI_COMPANION_TOKEN` e `CLI_COMPANION_SESSION` dall'ambiente e restituisce il
-  risultato come testo JSON (errore RPC → `isError: true`). Read timeout 30 s (`RPC_TIMEOUT`).
-- Il ruolo si risolve con la RPC `whoami` e decide i tool esposti (`worker`, `reviewer`, `planner`, `session`: tabella unica in
-  `automation/roles.rs`, che un test confronta con le definizioni di `mcp/tools.rs` e `mcp/tools/planner.rs`). Senza le variabili d'ambiente la lista
-  è vuota, così il plugin non fa rumore fuori da cli-companion.
-- **Handshake non bloccante.** `initialize` e `tools/list` non aspettano `whoami` oltre `ROLE_TIMEOUT` (3 s): Claude Code dà
-  poco tempo all'avvio di un server. Se il ruolo non arriva, il server risponde con la lista vuota e un thread
-  (`mcp/retry.rs`) riprova `whoami` con intervallo crescente (da 1 s fino a 10 s, per 5 minuti al massimo); appena riesce
-  manda `notifications/tools/list_changed` e i tool compaiono. Lo stato condiviso fra ciclo di stdin e thread è in
-  `mcp/state.rs`, il ciclo di vita in `mcp/session.rs`.
-- Logica pura (`handle_line` con `trait Backend`), con orologio e attesa iniettabili (`Clock`): i test non dormono né
-  aprono socket.
+- An early-return branch in `main.rs` like `--notify`. JSON-RPC 2.0 newline-delimited on
+  stdin/stdout: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`;
+  unknown method with id → error -32601. Only MCP messages pass on stdout (one JSON line each).
+- It's a **shim**: every `tools/call` opens a TCP connection to `127.0.0.1:<port>`
+  (`CLI_COMPANION_PORT`, default 17421; `ipc::rpc_call`), sends the RPC line with
+  `CLI_COMPANION_TOKEN` and `CLI_COMPANION_SESSION` from the environment, and returns the result as
+  JSON text (RPC error → `isError: true`). Read timeout 30 s (`RPC_TIMEOUT`).
+- The role resolves with the `whoami` RPC and decides the exposed tools (`worker`, `reviewer`,
+  `planner`, `session`: the single table in `automation/roles.rs`, which a test compares with the
+  definitions of `mcp/tools.rs` and `mcp/tools/planner.rs`). Without the environment variables the
+  list is empty, so the plugin makes no noise outside cli-companion.
+- **Non-blocking handshake.** `initialize` and `tools/list` don't wait for `whoami` beyond
+  `ROLE_TIMEOUT` (3 s): Claude Code gives little time to a server's startup. If the role doesn't
+  arrive, the server answers with the empty list and a thread (`mcp/retry.rs`) retries `whoami` with
+  an increasing interval (from 1 s up to 10 s, for 5 minutes at most); as soon as it succeeds it sends
+  `notifications/tools/list_changed` and the tools appear. The state shared between the stdin loop and
+  the thread is in `mcp/state.rs`, the lifecycle in `mcp/session.rs`.
+- Pure logic (`handle_line` with the `Backend` trait), with injectable clock and wait (`Clock`): the
+  tests neither sleep nor open sockets.
 
-### `store/` — persistenza JSON comune
+### `store/` — common JSON persistence
 
-Componente unico per tutti i file strutturati dell'app: `workspaces.json`, `workspace_defaults.json`,
-`launch_settings.json`, `bots.json`, `notify_sounds.json`, `schedule.json`, una board per workspace
-(`boards/<workspace_id>.json`) e il Progetto di un workspace (`projects/<workspace_id>.json`, solo se il Progetto e'
-stato acceso e modificato). Un file e'
-descritto da un `JsonFile<T>` statico (nome + catena di migrazioni, e opzionalmente
-`.validated(check)` per il controllo semantico e `.decoded_with(f)` per leggere un elenco voce per
-voce); `JsonFile::named` ne crea uno il cui nome e' noto solo a runtime (una istanza per file, con
-il proprio blocco delle scritture) e `JsonFile::parse` applica busta, migrazioni e validazione a un
-testo in memoria, senza I/O. `JsonStore<T>` tiene il dato in memoria come stato Tauri (`get`,
-`load`, `update`). Un file e' una unita' di codice per responsabilita': `atomic`, `backup`,
-`envelope`, `file`, `json_store`, `legacy`, `migrate`, `warnings`.
+A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `notify_sounds.json`, `launch_settings.json`,
+`bots.json`, `schedule.json`, one board per workspace (`boards/<workspace_id>.json`), and a
+workspace's Project (`projects/<workspace_id>.json`, only if the Project was enabled and modified). A
+file is described by a static `JsonFile<T>` (name + migration chain, and optionally
+`.validated(check)` for the semantic check and `.decoded_with(f)` to read a list entry by entry);
+`JsonFile::named` creates one whose name is known only at runtime (one instance per file, with its own
+write lock) and `JsonFile::parse` applies envelope, migrations, and validation to an in-memory text,
+without I/O. `JsonStore<T>` holds the data in memory as Tauri state (`get`, `load`, `update`). A file
+is a code unit per responsibility: `atomic`, `backup`, `envelope`, `file`, `json_store`, `legacy`,
+`migrate`, `warnings`.
 
-- **Formato**: `{ "schema_version": N, "data": ... }`, JSON indentato. Un file senza busta
-  (cioe' qualunque JSON che non abbia ESATTAMENTE le chiavi `schema_version` intero non
-  negativo e `data`) e' il formato storico: versione 0, l'intero valore e' il dato.
-- **Migrazioni**: lista ordinata di passi puri `Value -> Value` (`Migration`); la versione
-  corrente di un file e' il numero dei passi, quindi aggiungere un passo = incrementare la
-  versione. Il passo 0 -> 1 introduce la busta (`adopt_envelope`, identita'; `launch_settings`
-  ne usa uno proprio che migra anche `builtin:orchestrator`; il passo 1 -> 2 di `launch_settings`, `migrate_v1`,
-  riscrive gli id `builtin:preset:*` in id `bot:*` come `workspaces::migrate_v2`; i due passi usano la tabella congelata
-  di `launch_migration/ids.rs`). Al caricamento si applicano
-  `steps[versione_del_file..]`; un passo che fallisce nomina il proprio indice nell'errore.
-- **File corrotto** (non UTF-8, non JSON, migrazione o deserializzazione fallita, controllo
-  semantico `validated` fallito): mai cancellato. Viene rinominato
-  `<nome>.bak-<AAAAMMGG-OOMMSSmmm>` (UTC, ordinabile) e si riparte dal default; di ogni file
-  si tengono gli ultimi 5 backup (i vecchi `*.json.bak` del comportamento precedente non
-  vengono toccati). Il file nuovo nasce solo dal primo salvataggio esplicito.
-- **Versione piu' recente** dell'app (`schema_version` > passi noti): trattata come corrotta
-  (backup, warning `newer_version`), cosi' un salvataggio successivo non puo' distruggerla.
-- **File illeggibile** (errore di I/O diverso da "non trovato": permessi, file bloccato,
-  percorso che e' una cartella): il file non viene toccato, si usa il default, i salvataggi di
-  quel file sono rifiutati con un errore esplicito finche' non si sistema e si riavvia l'app.
-  Lo stesso vale se nemmeno il rename in backup riesce.
-- **Avvisi**: ogni anomalia produce uno `StoreWarning { file, kind (corrupt | newer_version |
-  unreadable | partially_read), message, backup, at }` (`partially_read`: alcune voci di un elenco
-  erano inutilizzabili e sono state escluse, le altre caricate, il file originale copiato in un
-  backup), scritto nel log, conservato in memoria (ultimi 100) e
-  letto dal frontend con il comando `store_warnings`; l'evento Tauri `store-warning` lo
-  notifica appena viene prodotto.
-- **`write_atomic`**: file temporaneo unico, `write_all` + `sync_all`, poi rename; il
-  temporaneo e' rimosso se qualcosa fallisce. Su Windows il rename riprova fino a 5 volte con
-  pausa crescente (antivirus/indicizzatore possono bloccare il file per qualche ms). `write_atomic_bytes` fa lo stesso
-  con dei byte qualsiasi e un temporaneo nascosto accanto al file (editor della tab File, WAV di `notify_sounds/`).
-- **Log**: `logging.rs` configura `tauri-plugin-log`, registrato per primo. File
-  `cli-companion.log` nella cartella dei log dell'app (`LogDir`), rotazione a 1 MB con 5 file
-  conservati; livello `Info` in release e `Debug` in debug (che scrive anche su stdout).
-- **Tempi dell'avvio** (`startup.rs`): righe `startup: <passo> at +N ms` dall'inizio di `run`
-  per ogni passo del setup, inizio e fine di ogni caricamento della pagina e `frontend_ready`
-  (sessione ripristinata). La finestra di config nasce prima del setup, che gira sul main thread:
-  lavoro lento li' ritarda il primo paint. Lo sfondo della finestra (`backgroundColor` in
-  `tauri.conf.json`) e' il colore del tema, cosi' durante il caricamento non c'e' un flash bianco.
-- **Migrazione dai vecchi identifier** (`store/legacy.rs`): al primo avvio la cartella dati di
-  `com.jmagarelli.cli-companion` viene copiata per intero se quella nuova non esiste, e
-  `workspaces.json` di `com.jmagarelli.muse-companion` se manca; le cartelle vecchie restano
-  intatte.
-- **Downgrade non supportato**: un file salvato con la busta, letto da una versione
-  precedente dell'app (che si aspetta il formato senza busta), viene visto come
-  corrotto/incompleto e messo da parte nel backup. Non si torna a una versione precedente
-  senza ripristinare a mano i dati.
+- **Format**: `{ "schema_version": N, "data": ... }`, indented JSON. A file without an envelope (i.e.
+  any JSON that doesn't have EXACTLY the keys `schema_version` a non-negative integer and `data`) is
+  the historical format: version 0, the whole value is the data.
+- **Migrations**: an ordered list of pure `Value -> Value` steps (`Migration`); a file's current
+  version is the number of steps, so adding a step = incrementing the version. Step 0 -> 1 introduces
+  the envelope (`adopt_envelope`, identity; `launch_settings` uses its own, which also migrates
+  `builtin:orchestrator`; `launch_settings`'s step 1 -> 2, `migrate_v1`, rewrites the
+  `builtin:preset:*` ids into `bot:*` ids like `workspaces::migrate_v2`; the two steps use the frozen
+  table of `launch_migration/ids.rs`). On load `steps[file_version..]` are applied; a failing step
+  names its index in the error.
+- **Corrupt file** (non-UTF-8, non-JSON, failed migration or deserialization, failed `validated`
+  semantic check): never deleted. It's renamed `<name>.bak-<YYYYMMDD-HHMMSSmmm>` (UTC, sortable) and
+  the default is used; the last 5 backups per file are kept (the old `*.json.bak` of the previous
+  behaviour aren't touched). The new file is born only from the first explicit save.
+- **Newer version** of the app (`schema_version` > known steps): treated as corrupt (backup,
+  `newer_version` warning), so a later save can't destroy it.
+- **Unreadable file** (I/O error other than "not found": permissions, locked file, path that is a
+  folder): the file isn't touched, the default is used, that file's saves are refused with an
+  explicit error until it's fixed and the app restarts. The same applies if even the backup rename
+  fails.
+- **Warnings**: every anomaly produces a `StoreWarning { file, kind (corrupt | newer_version |
+  unreadable | partially_read), message, backup, at }` (`partially_read`: some entries of a list were
+  unusable and were excluded, the others loaded, the original file copied to a backup), written to the
+  log, kept in memory (last 100), and read by the frontend with the `store_warnings` command; the
+  Tauri `store-warning` event notifies it as soon as it's produced.
+- **`write_atomic`**: a unique temp file, `write_all` + `sync_all`, then rename; the temp is removed
+  if something fails. On Windows the rename retries up to 5 times with an increasing pause
+  (antivirus/indexer can lock the file for a few ms).
+- **Log**: `logging.rs` configures `tauri-plugin-log`, registered first. File `cli-companion.log` in
+  the app's log folder (`LogDir`), rotation at 1 MB with 5 files kept; `Info` level in release and
+  `Debug` in debug (which also writes to stdout).
+- **Startup timings** (`startup.rs`): lines `startup: <step> at +N ms` from the start of `run` for
+  each setup step, the start and end of every page load, and `frontend_ready` (session restored). The
+  config window is born before the setup, which runs on the main thread: slow work there delays the
+  first paint. The window background (`backgroundColor` in `tauri.conf.json`) is the theme colour, so
+  there's no white flash while loading.
+- **Migration from the old identifiers** (`store/legacy.rs`): at first launch the data folder of
+  `com.jmagarelli.cli-companion` is copied whole if the new one doesn't exist, and `workspaces.json`
+  of `com.jmagarelli.muse-companion` if missing; the old folders stay intact.
+- **Downgrade unsupported**: a file saved with the envelope, read by an earlier app version (which
+  expects the envelope-less format), is seen as corrupt/incomplete and set aside in a backup. You
+  can't go back to an earlier version without restoring the data by hand.
 
-**Dati dell'Agents HUB e dei connettori.** Agents HUB, segretari e connettori sono stati tolti nella 0.32 (vedi
-[design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)). Chi aggiorna dalla 0.31 non deve trovare errori
-né perdere dati senza saperlo, quindi all'avvio:
+**Agents HUB and connector data.** Agents HUB, secretaries, and connectors were removed in 0.32 (see
+[design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)). Whoever updates from 0.31 must
+not find errors nor lose data unknowingly, so at startup:
 
-- `hub_settings.json`, `threads/*.json`, `connectors.json` e `connector_state/*.json` si copiano in un backup datato
-  accanto all'originale con `store::backup::preserve` (`<nome>.bak-<AAAAMMGG-OOMMSSmmm>`, al massimo 5 per file) e
-  poi si cancellano. L'app non li legge più; se la copia fallisce l'originale resta e si riprova al prossimo avvio;
-- la cartella `hub_attachments/` si svuota e si rimuove in background (all'avvio si controlla solo che ci sia);
-- in background, la chiave API dell'HUB (sempre) e i segreti dei connettori si cancellano dal portachiavi (le istanze
-  si leggono da `connectors.json` o dai suoi backup; se sono tutti corrotti i segreti dei connettori restano). Il
-  backup non li contiene, perché non stanno su disco. Su Linux passa dal Secret Service: se il servizio manca o è
-  bloccato, l'avvio prosegue con una riga nel log e si riprova al prossimo. Quando riesce (o alla prima
-  installazione) si crea il marcatore vuoto `legacy_secrets_removed` e il portachiavi non si tocca più;
-- la pool dei nomi e le immagini escono da `bots.json` con un passo di migrazione; i Bot restano.
+- `hub_settings.json`, `threads/*.json`, `connectors.json`, and `connector_state/*.json` are copied
+  into a dated backup next to the original with `store::backup::preserve`
+  (`<name>.bak-<YYYYMMDD-HHMMSSmmm>`, at most 5 per file) and then deleted. The app no longer reads
+  them; if the copy fails the original stays and it retries on the next launch;
+- the `hub_attachments/` folder is emptied and removed in the background (at startup it only checks
+  it's there);
+- in the background, the HUB's API key (always) and the connectors' secrets are deleted from the
+  keychain (the instances are read from `connectors.json` or its backups; if they're all corrupt the
+  connectors' secrets stay). The backup doesn't contain them, because they aren't on disk. On Linux it
+  goes through the Secret Service: if the service is missing or locked, startup continues with a log
+  line and retries on the next one. When it succeeds (or at first install) the empty marker
+  `legacy_secrets_removed` is created and the keychain isn't touched again;
+- the name pool and the images leave `bots.json` with a migration step; the Bots remain.
 
-Chi torna alla 0.31 trova l'HUB vuoto: il downgrade resta non supportato.
+Whoever goes back to 0.31 finds the HUB empty: downgrade stays unsupported.
 
-### `bots.rs` — Bot (impostazioni globali)
+### `bots.rs` — Bots (global settings)
 
-File `bots.json` nella cartella dati, con lo stesso schema di `launch_settings.rs`: un `JsonFile` statico
-(`store/`) e un `JsonStore` gestito da Tauri; un file corrotto non viene cancellato ma messo da parte come
-`bots.json.bak-<timestamp>`, `update()` salva (scrittura atomica) prima di aggiornare la memoria. Fino alla 0.31 il
-file teneva anche la pool dei nomi delle sessioni e le immagini pixel-art dei bot: nella 0.32 sono state tolte e un
-passo di migrazione le rimuove dal file.
+File `bots.json` in the data folder, with the same schema as `launch_settings.rs`: a static `JsonFile`
+(`store/`) and a Tauri-managed `JsonStore`; a corrupt file isn't deleted but set aside as
+`bots.json.bak-<timestamp>`, `update()` saves (atomic write) before updating memory. Until 0.31 the
+file also held the session name pool and the bots' pixel-art images: in 0.32 they were removed and a
+migration step removes them from the file.
 
-**Bot-agente** (`agents`, schema v2). Nello stesso file stanno i Bot come agenti specializzati e
-globali: `AgentBot { id, name, task, agent, model, effort, skill, enabled, preset }`
-(`bots/agent.rs`). `agent: null` = l'agente del workspace; `model` è `ModelChoice` (`default`: decide
-la CLI; `tier`: `standard|strong`, risolto sull'agente effettivo con `tier_models`; `id`: un modello
-concreto, ammesso solo con l'agente fissato); `skill` è `SkillRef` (`plugin`: id di
-`agents::presets::PRESETS`; `user`: nome di una skill globale, la cui esistenza si verifica al
-lancio). I predefiniti (`bots/presets.rs`: `general`, `intake`, `setup`, `skill-wizard`, tutti con
-l'agente del workspace) arrivano con passi di migrazione additivi e congelati (`bots/migrations.rs`,
-v1→v2): saltano gli id presenti e girano una volta sola, quindi un Bot cancellato non ricompare. Il
-Bot `general` è configurabile ma non si può eliminare né disattivare; se manca da un file scritto a
-mano lo rimette la lettura (`decode_settings`). Gli id dei Bot dell'utente cominciano con `custom-`.
-Validazione al salvataggio (`bots/validate.rs`, pura, con gli agenti da `AgentCatalog`): nome di
-1-24 caratteri senza caratteri di controllo e unico fra i Bot, compito di 1-300 caratteri su una riga,
-agente fissato registrato e abilitato, modello `id` valido per l'agente fissato, effort supportato
-dall'agente fissato (con l'agente del workspace si ammette), skill del plugin esistente e nome di
-skill utente valido. `bots/resolve.rs::resolve_bot` (pura) traduce un Bot in agente, modello,
-effort e skill di un lancio: ciò che l'agente effettivo non sa applicare si toglie con un avviso
-in inglese. Comandi (`bots/commands.rs`): `list_agent_bots`, `create_agent_bot(draft)`,
-`update_agent_bot(id, draft)`, `delete_agent_bot(id)`, `restore_agent_bot_preset(id)` (compito,
-modello, effort e skill tornano quelli del predefinito), `restore_agent_bot_presets` (ricrea i
-mancanti) e `list_bot_skills` (skill del plugin e dell'utente). Una versione precedente dell'app
-vede un `bots.json` v2 come più recente e lo mette da parte.
+**Agent Bots** (`agents`, schema v2). The same file holds the Bots as specialised, global agents:
+`AgentBot { id, name, task, agent, model, effort, skill, enabled, preset }` (`bots/agent.rs`).
+`agent: null` = the workspace's agent; `model` is `ModelChoice` (`default`: the CLI decides; `tier`:
+`standard|strong`, resolved on the actual agent with `tier_models`; `id`: a concrete model, allowed
+only with a fixed agent); `skill` is `SkillRef` (`plugin`: an id of `agents::presets::PRESETS`;
+`user`: the name of a global skill, whose existence is verified at launch). The defaults
+(`bots/presets.rs`: `general`, `intake`, `setup`, `skill-wizard`, all with the workspace's agent)
+arrive with additive, frozen migration steps (`bots/migrations.rs`, v1→v2): they skip the present ids
+and run once, so a deleted Bot doesn't come back. The `general` Bot is configurable but can't be
+deleted or disabled; if it's missing from a hand-written file, the read puts it back
+(`decode_settings`). The user's Bot ids start with `custom-`. Validation on save (`bots/validate.rs`,
+pure, with the agents from `AgentCatalog`): a 1-24 character name without control characters, unique
+among the Bots, a 1-300 character purpose on one line, a fixed registered and enabled agent, a model
+`id` valid for the fixed agent, effort supported by the fixed agent (with the workspace's agent it's
+allowed), an existing plugin skill and a valid user skill name. `bots/resolve.rs::resolve_bot` (pure)
+translates a Bot into a launch's agent, model, effort, and skill: what the actual agent can't apply is
+removed with an English warning. Commands (`bots/commands.rs`): `list_agent_bots`,
+`create_agent_bot(draft)`, `update_agent_bot(id, draft)`, `delete_agent_bot(id)`,
+`restore_agent_bot_preset(id)` (purpose, model, effort, and skill return to the preset's),
+`restore_agent_bot_presets` (recreates the missing ones), and `list_bot_skills` (plugin and user
+skills). An earlier app version sees a `bots.json` v2 as newer and sets it aside.
 
-### `project/` — Progetto (roadmap, obiettivi, backlog, decisioni)
+### `project/` — Project (roadmap, goals, backlog, decisions)
 
-Strato organizzativo opzionale sopra la coda dei task, spento di default (`Workspace.project_enabled`, comando
-`set_project_enabled`). Spento non crea file e non cambia nulla; spegnerlo lascia su disco i dati salvati. Non tocca
-l'esecuzione: scheduler, coda, branch, worktree e consegna non lo conoscono (i goal della v0.26, rimossi nella v0.28,
-erano invece legati a branch e consegna). Un file per responsabilità:
+An optional organisational layer above the task queue, off by default
+(`Workspace.project_enabled`, the `set_project_enabled` command). Off it creates no file and changes
+nothing; turning it off leaves the saved data on disk. It doesn't touch execution: scheduler, queue,
+branches, worktrees, and delivery don't know it (the v0.26 goals, removed in v0.28, were instead tied
+to branches and delivery). One file per responsibility:
 
-- `model` (DTO: `Project`, `Milestone`, `ProjectGoal`, `BacklogItem`, `ProjectDecision`, `ProjectProposal`,
-  `ProjectEvent`), `ops` (`ProjectOp`, operazioni con tag `op`, e le patch parziali con `null` che azzera), `fields`
-  (id, testi, date `YYYY-MM-DD`);
-- `apply`: **l'unica funzione pura** che applica le operazioni, `apply_ops` (tutto o niente, su una copia, errori
-  `operations[i]: ...`) e `apply_one` per le azioni dirette; `apply/replan.rs` è la regola delle milestone congelate;
-- `history` (eventi in aggiunta, ultimi `HISTORY_MAX` = 1000), `proposals` (creare, sostituire con `replaces`,
-  approvare rivalidando sullo stato corrente, scartare; `ProposalRequest` dei tool MCP), `direct` (backlog
-  dall'interfaccia: aggiungere in inbox, chiudere);
-- `links` (`TaskLinks`: i task della board con un `goal`, per il progresso e per la regola di rimozione di un
-  obiettivo; `check_task_goal`: solo un obiettivo aperto riceve task), `agent_view` (istantanea compatta e
-  dettaglio per id del tool `get_project`), `task_source` (la sorgente dei task collegati, registrata da `lib.rs`);
-- `outcomes` (`TaskOutcome`, `record_task_outcome`: completamenti degli obiettivi, follow-up nell'inbox senza
-  doppioni, eventi dei task conclusi), `goal_brief` (il blocco `goal` di `get_task`);
-- `error` (`ProjectError`: `ValidationError` bilingue o guasto di sistema), `files` (`projects/<workspace_id>.json`,
-  busta di `store/`, schema 1), `state` (`ProjectState`: caricamento pigro, un lock per il salvataggio e uno breve per
-  il dato, così chi legge non aspetta l'I/O), `view` (`ProjectView`: progetto + workspace + interruttore), `commands`.
+- `model` (DTOs: `Project`, `Milestone`, `ProjectGoal`, `BacklogItem`, `ProjectDecision`,
+  `ProjectProposal`, `ProjectEvent`), `ops` (`ProjectOp`, operations with the `op` tag, and the
+  partial patches with `null` clearing), `fields` (ids, texts, `YYYY-MM-DD` dates);
+- `apply`: **the only pure function** that applies the operations, `apply_ops` (all or nothing, on a
+  copy, errors `operations[i]: ...`) and `apply_one` for direct actions; `apply/replan.rs` is the
+  frozen-milestone rule;
+- `history` (append-only events, last `HISTORY_MAX` = 1000), `proposals` (create, replace with
+  `replaces`, approve revalidating on the current state, discard; the MCP tools' `ProposalRequest`),
+  `direct` (backlog from the UI: add to inbox, close);
+- `links` (`TaskLinks`: the board tasks with a `goal`, for progress and for a goal's removal rule;
+  `check_task_goal`: only an open goal receives tasks), `agent_view` (the compact snapshot and the
+  per-id detail of the `get_project` tool), `task_source` (the source of the linked tasks, registered
+  by `lib.rs`);
+- `outcomes` (`TaskOutcome`, `record_task_outcome`: goal completions, follow-ups into the inbox
+  without duplicates, events of concluded tasks), `goal_brief` (the `goal` block of `get_task`);
+- `error` (`ProjectError`: bilingual `ValidationError` or system failure), `files`
+  (`projects/<workspace_id>.json`, the `store/` envelope, schema 1), `state` (`ProjectState`: lazy
+  load, one lock for saving and one short for the data, so readers don't wait on I/O), `view`
+  (`ProjectView`: project + workspace + switch), `commands`.
 
-Comandi `project_get` (funziona anche spento, senza creare file), `project_proposal_decide`, `project_backlog_add`,
-`project_backlog_close`; evento `project-update` (payload `ProjectView`) a ogni modifica. `load` e `submit_proposal`
-leggono il progetto e registrano o sostituiscono una proposta per i tool MCP (errori in inglese con `message_en`),
-raggiunti dall'automazione con `Host::project` e `Host::submit_project_proposal`; `record_task_outcome` registra
-l'esito di un task concluso (`Host::record_task_outcome`). I tool `get_project` e
-`propose_project_changes` (solo sessioni, solo con il Progetto acceso) e il campo `goal` dei task sono in
-`automation/project.rs` e `mcp/tools/project.rs`; li usa il Bot interattivo `project-manager` (skill
-`project-manager`). La rimozione di un workspace cancella il suo file come la sua board (`project::forget_workspace`, chiamato da `remove_workspace`). Modello, stati e regole:
-[PROJECT.MD](PROJECT.MD).
+Commands `project_get` (works even off, without creating a file), `project_proposal_decide`,
+`project_backlog_add`, `project_backlog_close`; the `project-update` event (payload `ProjectView`) on
+every change. `load` and `submit_proposal` read the project and register or replace a proposal for
+the MCP tools (errors in English with `message_en`), reached by automation with `Host::project` and
+`Host::submit_project_proposal`; `record_task_outcome` records a concluded task's outcome
+(`Host::record_task_outcome`). The `get_project` and `propose_project_changes` tools (sessions only,
+Project on only) and the tasks' `goal` field are in `automation/project.rs` and
+`mcp/tools/project.rs`; the interactive `project-manager` Bot uses them (skill `project-manager`).
+Workspace removal deletes its file like its board (`project::forget_workspace`, called by
+`remove_workspace`). Model, states, and rules: [PROJECT.MD](PROJECT.MD).
 
-### `attachments/` — allegati delle sessioni
+### `attachments/` — session attachments
 
-Salva, elenca e ripulisce i file allegati a una sessione. I file stanno in una cartella dei dati dell'app, mai nella
-repository dell'utente. Oggi i worker non la leggono: la lettura degli allegati della sessione (senza conferme e
-senza poterli modificare, con il `readable` del punto 4 dell'avvio dei worker) arriva con la chat, nella fase 4. Con
-la chat torna anche il permesso `opener:allow-open-path` su `$APPDATA/attachments/sessions/**`, tolto finché nessuno
-apre gli allegati.
-Modulo neutro, estratto nella 0.32 dagli allegati dell'Agents HUB prima di togliere l'HUB. Il resto dell'HUB
-(canali, thread, segretari, eventi della board nei thread) e i connettori (Fonti come Gmail, Canali di contatto come
-Telegram) non ci sono più: i loro documenti di progetto sono in [archivio/HUB.MD](archivio/HUB.MD) e
-[archivio/CONNECTORS.MD](archivio/CONNECTORS.MD).
+Saves, lists, and cleans up the files attached to a session. The files live in an app data folder,
+never in the user's repository. Today the workers don't read it: reading the session's attachments
+(without prompts and without being able to modify them, with the `readable` of worker-start point 4)
+arrives with the chat, in phase 4. With the chat also returns the `opener:allow-open-path` permission
+on `$APPDATA/attachments/sessions/**`, removed while nobody opens attachments. Neutral module,
+extracted in 0.32 from the Agents HUB attachments before removing the HUB. The rest of the HUB
+(channels, threads, secretaries, board events in threads) and the connectors (Sources like Gmail,
+contact Channels like Telegram) are gone.
 
-### Altri moduli
+### Other modules
 
-- `session.rs`: file nella cartella dati dell'app, scritti con `write_atomic`.
-  - `session.json`: blob JSON opaco (lo schema è del frontend, campo `version`), tetto 2 MB. Comandi `load_session` /
-    `save_session`.
-  - `scrollback/<tab_id>.txt`: cronologia serializzata di un terminale, tetto 4 MB. `save_scrollback`,
-    `load_scrollback`, `delete_scrollback`; il `tab_id` è validato con `ipc::is_valid_tab_id`.
-    `prune_scrollback(keep)` elimina i file dei tab non elencati (chiamato dopo il ripristino).
-- `launch_settings.rs`: avvio predefinito globale dei nuovi terminali (`"shell"`, un integrato o un Bot abilitato) e flag
-  `show_usage`; schema 2 (`migrate_v1`: gli id `builtin:preset:*` diventano `bot:*`; una versione precedente dell'app
-  vede il file come più recente e lo mette da parte); stesso schema
-  di `bots.rs` (un `JsonFile` statico + un `JsonStore` gestito da Tauri). Comandi `get_launch_settings`,
+- `session.rs`: files in the app's data folder, written with `write_atomic`.
+  - `session.json`: an opaque JSON blob (the schema is the frontend's, a `version` field), 2 MB cap.
+    Commands `load_session` / `save_session`.
+  - `scrollback/<tab_id>.txt`: a terminal's serialised history, 4 MB cap. `save_scrollback`,
+    `load_scrollback`, `delete_scrollback`; the `tab_id` is validated with `ipc::is_valid_tab_id`.
+    `prune_scrollback(keep)` deletes the files of unlisted tabs (called after restore).
+- `launch_settings.rs`: the global default launch for new terminals (`"shell"`, a built-in, or an
+  enabled Bot) and the `show_usage` flag; schema 2 (`migrate_v1`: the `builtin:preset:*` ids become
+  `bot:*`; an earlier app version sees the file as newer and sets it aside); same schema as `bots.rs`
+  (a static `JsonFile` + a Tauri-managed `JsonStore`). Commands `get_launch_settings`,
   `set_global_default_launch`, `set_show_usage`.
-- `user_skills.rs` (+ `user_skills/`): logica pura sulle skill globali dell'utente (`<app data>/user-skills/<nome>/`,
-  sincronizzate in `<skills dir>/<nome>/` con il marcatore `.cli-companion-managed`; una cartella senza marcatore è scritta a
-  mano e non viene mai sovrascritta né cancellata). Le destinazioni sono quelle dichiarate dal contratto `UserSkills`
-  delle integrazioni (Windows e distro WSL). Errori in inglese perché li legge il modello via RPC. Il ripristino all'avvio
-  gira in un thread (`automation::skills::restore_in_background`).
-- `awake.rs`: blocco dello standby (Windows `SetThreadExecutionState` su un thread dedicato).
-- `updater.rs`: solo `--check-update` da riga di comando; l'aggiornamento vero lo fa la GUI con `tauri-plugin-updater`
-  (vedi [UPDATER.MD](UPDATER.MD)).
-- `logging.rs`: vedi "`store/`", voce Log.
-
-### `notify_sounds/` — suoni di notifica personalizzati
-
-Impostazione globale dell'app (non per workspace): il ding di fine lavoro e il richiamo "serve una risposta" si
-sostituiscono, ciascuno per conto suo, con un suono dell'utente di al massimo 8 secondi (App › Generale › Suoni).
-
-- **Formato unico salvato: WAV PCM.** Il frontend decodifica il file scelto o la registrazione, controlla la durata
-  e lo codifica in WAV PCM 16 bit mono a 44,1 kHz (`src/lib/soundClip.ts`); il backend non si fida e ricontrolla i byte
-  in `wav.rs` (puro): intestazione RIFF/WAVE, chunk `fmt ` PCM intero coerente (1-2 canali, 8-96 kHz, 8/16/24/32 bit,
-  `block_align` e `byte_rate` consistenti), chunk `data` completo e non vuoto, durata dall'intestazione al più 8 s
-  (+50 ms di tolleranza) e dimensione al più 1 MiB. Lo stesso controllo vale per il comando chiamato direttamente e
-  per il file riletto dal disco.
-- **Su disco**: `<data_dir>/sounds/<ding|attention>.wav` con `store::write_atomic_bytes`; quale suono è personalizzato,
-  e quanto dura, in `notify_sounds.json` (`NotifySounds`, busta di `store`). Il file si scrive dentro `JsonStore::update`
-  (modifiche serializzate) e prima delle impostazioni, così un WAV rifiutato o un errore di scrittura lasciano il suono
-  precedente. "Ripristina predefinito" cancella il file (già assente va bene) e azzera l'impostazione.
-- **Comandi** (`commands.rs`, tutti in `crate::blocking`): `notify_sounds_get` (i suoni utilizzabili: un file mancante
-  o non valido vale come predefinito, con un avviso nel log, senza toccare le impostazioni), `notify_sound_set` (corpo
-  raw = il WAV, suono nell'header `x-notify-sound-kind`; oltre 1 MiB rifiutato prima di copiarlo),
-  `notify_sound_reset`, `notify_sound_read` (i byte, come `tauri::ipc::Response`, ricontrollati).
-- **Riproduzione** (frontend): all'avvio `app/actions/notifySounds.ts` (da `useInitialData`) legge i suoni, decodifica i
-  WAV personalizzati con un `OfflineAudioContext` e li registra in `lib/notifySound.ts` (`setCustomSound`).
-  `playDing`/`playAttention` scelgono con `pickSound` (puro) il buffer personalizzato o la sequenza sintetizzata di
-  sempre: valgono per gli eventi degli agenti e per la prova delle notifiche (evento `test`, Agenti › Avanzate), gli
-  unici punti che suonano. Un salvataggio o un ripristino aggiornano subito il buffer; un file illeggibile fa suonare il
-  predefinito (`ignoreError`). Senza suoni personalizzati non cambia nulla.
-- **Interfaccia** (`components/settings/NotifySoundsSection.tsx`, una riga `NotifySoundRow.tsx` per suono, stato in
-  `stores/notifySounds.ts`): Ascolta, Scegli un file…, Registra, Ripristina predefinito. Come ogni scelta delle
-  Impostazioni, un file scelto si salva subito; una registrazione invece si ascolta e si conferma ("Usa questa
-  registrazione"), perché nessuno l'ha ancora sentita. Salvataggi e ripristini passano da `trackSave` (in coda fra loro):
-  l'esito è la conferma unica "Salvato" in cima alla pagina. Accanto ai controlli restano solo i motivi per cui un file o
-  una registrazione non diventano un suono (formato illeggibile, oltre 8 s, file oltre 20 MB, microfono).
-- **Registrazione** (`app/actions/soundRecording.ts`): `getUserMedia({ audio: true })` + `MediaRecorder`, una alla
-  volta, stop automatico a 8 s (e taglio a 8 s dei campioni), anteprima prima della conferma. Il microfono si
-  rilascia alla fine, a un errore, lasciando la pagina o chiudendo le Impostazioni e a `pagehide`. Nessuna
-  configurazione nell'app: Tauri non registra un gestore dei permessi, quindi la richiesta la gestisce la webview
-  (WebView2 su Windows, WebKitGTK su Linux). Con il permesso negato o senza microfono compare il motivo e la scelta di un
-  file resta disponibile.
+- `user_skills.rs` (+ `user_skills/`): pure logic over the user's global skills
+  (`<app data>/user-skills/<name>/`, synchronised into `<skills dir>/<name>/` with the
+  `.cli-companion-managed` marker; a folder without the marker is hand-written and is never
+  overwritten nor deleted). The destinations are those declared by the integrations' `UserSkills`
+  contract (Windows and WSL distros). Errors in English because the model reads them via RPC. The
+  startup restore runs on a thread (`automation::skills::restore_in_background`).
+- `awake.rs`: standby blocking (Windows `SetThreadExecutionState` on a dedicated thread).
+- `updater.rs`: only `--check-update` from the command line; the real update is done by the GUI with
+  `tauri-plugin-updater` (see [UPDATER.MD](UPDATER.MD)).
+- `logging.rs`: see "`store/`", the Log entry.
 
 ### `lib.rs`
 
-Registra i plugin (`log` per primo, poi `opener`, `dialog`, `clipboard-manager`, `notification`, `updater`, `process`), gli
-stati condivisi, il caricamento in `setup` (vedi "Avvio") e tutti i comandi in un solo `generate_handler!`. Contiene
-anche `blocking`: esegue lavoro bloccante (processi esterni, rete, filesystem) con `spawn_blocking`, perché i comandi
-Tauri sincroni girano sul main thread e uno lento congelerebbe la finestra; i comandi che toccano processi o disco sono
-`async` e passano da lì. Capability minime in `capabilities/default.json`: i comandi dell'app non richiedono permessi,
-ci sono solo quelli dei plugin e della finestra (`core:window:allow-destroy` per la chiusura dopo il salvataggio, i
-permessi di titolo senza decorazioni, `opener:default`, `notification:default`, `dialog:allow-open`, clipboard, `updater`,
-`process:allow-restart`).
+Registers the plugins (`log` first, then `opener`, `dialog`, `clipboard-manager`, `notification`,
+`updater`, `process`), the shared states, the loading in `setup` (see "Startup"), and all the commands
+in a single `generate_handler!`. It also holds `blocking`: it runs blocking work (external processes,
+network, filesystem) with `spawn_blocking`, because synchronous Tauri commands run on the main thread
+and a slow one would freeze the window; the commands that touch processes or disk are `async` and go
+through it. Minimal capabilities in `capabilities/default.json`: the app's commands need no
+permissions, only the plugins' and the window's (`core:window:allow-destroy` for the close after
+saving, the undecorated title permissions, `opener:default`, `notification:default`,
+`dialog:allow-open`, clipboard, `updater`, `process:allow-restart`).
+
+### `notify_sounds/` — custom completion and attention sounds
+
+Settings → App → General → Sounds lets users preview, replace or reset each sound.
+`NotifySoundsSection.tsx` and `NotifySoundRow.tsx` use `stores/notifySounds.ts`. Input files are
+limited to 20 MB. Microphone capture uses the webview permission prompt and `MediaRecorder`,
+stops after eight seconds and requires confirmation after preview. Cleanup releases the microphone
+on completion, errors and navigation. File selection remains available if permission is denied.
+
+`lib/soundClip.ts` encodes 16-bit mono PCM WAV at 44.1 kHz. `notify_sound_set` receives the raw
+body and the `x-notify-sound-kind` header. Rust checks the 1 MiB limit, RIFF/WAVE structure,
+PCM fields, alignment, data size and duration (eight seconds plus 50 ms tolerance). It accepts
+one or two channels, 8–96 kHz and 8/16/24/32 bits per sample. The store writes
+`sounds/<ding|attention>.wav` atomically before updating `notify_sounds.json` in the same
+serialized operation. `notify_sound_read` revalidates the bytes. `notify_sounds_get` falls back
+to defaults for missing or invalid audio. `notify_sound_reset` restores the built-in sound.
+
+At startup `app/actions/notifySounds.ts` decodes custom audio with `OfflineAudioContext` and
+registers it in `lib/notifySound.ts`. Playback uses the synthesized sequence as a fallback.
 
 ## Frontend (`src/`)
 
-### Struttura e convenzioni
+### Structure and conventions
 
 ```text
 src/
-  App.tsx            composizione: avvia gli hook di fondo e dispone le aree (titlebar, sidebar, workbench, statusbar)
-  stores/            stato dell'app: un archivio per tema + transizioni pure (testate da node --test)
-  app/               azioni e gestori degli eventi del backend: funzioni di modulo che leggono gli archivi con getState()
-  hooks/             hook condivisi: useStore/useStores, useTauriEvent, caricamento iniziale, sessione, scorciatoie, ...
-  lib/               logica pura e senza React: wrapper di Tauri (tauri.ts), archivio generico (store.ts), errori, layout, ...
-  components/        componenti React; gli hook di una feature stanno accanto ai suoi componenti
-  bindings/          tipi generati dal Rust (ts-rs): non si modificano a mano
+  App.tsx            composition: starts the background hooks and lays out the areas (titlebar, sidebar, workbench, statusbar)
+  stores/            app state: one store per topic + pure transitions (tested with node --test)
+  app/               backend event/action handlers: module functions that read the stores with getState()
+  hooks/             shared hooks: useStore/useStores, useTauriEvent, initial load, session, shortcuts, ...
+  lib/               pure, React-free logic: Tauri wrappers (tauri.ts), generic store (store.ts), errors, layout, ...
+  components/        React components; a feature's hooks live next to its components
+  bindings/          types generated from Rust (ts-rs): never modified by hand
 ```
 
-- **Archivi** (`lib/store.ts`, `stores/*.ts`). `createStore(initial)` è un archivio osservabile minimale
-  (`getState`, `set`, `update`, `subscribe`; nessuna notifica se lo stato non cambia per `Object.is`). Ogni file di
-  `stores/` ha lo stato, le **transizioni pure** (`(stato, argomenti) => stato`, che ritornano lo stesso stato se non
-  cambia nulla, così l'archivio non notifica) e una factory che le lega a un archivio (`workspacesStore`, `tabsStore`,
-  `runtimeStore`, `layoutStore`, `boardsStore`, `projectsStore`, `configStore`, `uiStore`, `usageStore`, `paneDragStore`).
-  L'identità dei tab (`tabs.ts`) è separata dal loro stato volatile (`tabRuntime.ts`: titolo OSC, stato dell'agente,
-  metadati del worker, busy), così un titolo che cambia non ridisegna ciò che dipende solo dall'elenco dei tab.
-  `selectors.ts` ha le derivazioni pure condivise (etichette, stati aggregati, tab della barra del titolo), `view.ts`
-  cosa è mostrato al posto dei terminali e `session.ts` la parte pura della persistenza.
-- **Lettura nei componenti** (`hooks/useStore.ts`). `useStore(store, selector?, isEqual?)` usa
-  `useSyncExternalStore`: il componente si ridisegna solo quando la selezione cambia (`shallowEqual` per array e oggetti
-  piccoli); `useStores` deriva un valore da più archivi mantenendo stabile il riferimento. Nessun componente tiene copie
-  dello stato.
-- **Azioni** (`app/actions/*.ts`, `app/events.ts`, `app/boards.ts`, `app/usage.ts`, `app/lifecycle.ts`,
-  `app/sessionSaver.ts`). Funzioni di modulo (quindi con riferimento stabile) che leggono con `getState()`, chiamano
-  `api` e aggiornano gli archivi: aprire/chiudere un tab (`tabs.ts`), spostare i pannelli (`panes.ts`), cambiare vista
-  (`view.ts`), le impostazioni (`settings.ts`), i workspace (`workspaces.ts`).
-- **Eventi del backend** (`hooks/useTauriEvent.ts`). `useTauriEvent(evento, handler)` ascolta per tutta la vita del
-  componente con `listen` di Tauri; l'handler sta in un ref (cambia a ogni render senza riregistrare il listener) e
-  `startSubscription` (`lib/subscription.ts`) garantisce che un cleanup arrivato prima della risoluzione della promessa
-  non lasci un listener orfano. Nomi e payload sono in `TauriEvents` (`lib/tauri.ts`). Gli eventi dei coding agent e
-  dell'automazione li registra una volta sola `hooks/useAppEvents.ts` con i gestori di `app/events.ts`.
-- **Errori** (`lib/errors.ts`). Un errore non si ignora: `report(ambito, err, { notify? })` lo scrive sempre nel log e,
-  con `notify: true`, lo mostra come avviso (`lib/notices.ts` → `components/NoticeCenter.tsx`), con l'ambito in italiano
-  ("caricamento degli avvii integrati"). Un errore davvero ignorabile si dichiara con `ignoreError("motivo")`, che
-  richiede il motivo e lo lascia nel log di debug. I comandi Tauri rifiutano con stringhe: `errorMessage` le normalizza.
-- **Convenzione hook**: gli hook React condivisi dall'app stanno in `src/hooks/`, quelli di una feature accanto ai
-  componenti della feature (es. `components/tasks/useTaskPanelCollapsed.ts`); `src/lib/` contiene solo logica pura / moduli
-  non React.
-- **Moduli importabili dai test.** `lib/` e `stores/` sono zero-dipendenze (nessun import di React, Tauri o CSS) e
-  importano con l'estensione `.ts` e solo `import type` dai bindings: `node --test tests/*.test.mjs` li carica
-  direttamente con il type-stripping di Node, senza bundler. Le funzioni che toccano l'ambiente (clock, random,
-  `localStorage`) lo ricevono come argomento o lo avvolgono in try/catch (`lib/browserStorage.ts`).
+- **Stores** (`lib/store.ts`, `stores/*.ts`). `createStore(initial)` is a minimal observable store
+  (`getState`, `set`, `update`, `subscribe`; no notification if the state doesn't change by
+  `Object.is`). Each `stores/` file has the state, the **pure transitions** (`(state, args) => state`,
+  returning the same state when nothing changes, so the store doesn't notify), and a factory that
+  binds them to a store (`workspacesStore`, `tabsStore`, `runtimeStore`, `layoutStore`, `boardsStore`,
+  `projectsStore`, `configStore`, `uiStore`, `usageStore`, `paneDragStore`). The tabs' identity
+  (`tabs.ts`) is separated from their volatile state (`tabRuntime.ts`: OSC title, agent state, worker
+  metadata, busy), so a changing title doesn't redraw what depends only on the tab list.
+  `selectors.ts` has the shared pure derivations (labels, aggregate states, title-bar tabs),
+  `view.ts` what's shown instead of the terminals, and `session.ts` the pure part of persistence.
+- **Reading in components** (`hooks/useStore.ts`). `useStore(store, selector?, isEqual?)` uses
+  `useSyncExternalStore`: the component redraws only when the selection changes (`shallowEqual` for
+  arrays and small objects); `useStores` derives a value from multiple stores keeping the reference
+  stable. No component keeps copies of state.
+- **Actions** (`app/actions/*.ts`, `app/events.ts`, `app/boards.ts`, `app/usage.ts`,
+  `app/lifecycle.ts`, `app/sessionSaver.ts`). Module functions (so with a stable reference) that read
+  with `getState()`, call `api`, and update the stores: open/close a tab (`tabs.ts`), move panes
+  (`panes.ts`), change view (`view.ts`), the settings (`settings.ts`), the workspaces
+  (`workspaces.ts`).
+- **Backend events** (`hooks/useTauriEvent.ts`). `useTauriEvent(event, handler)` listens for the
+  component's whole life with Tauri's `listen`; the handler sits in a ref (it changes at every render
+  without re-registering the listener) and `startSubscription` (`lib/subscription.ts`) guarantees that
+  a cleanup arriving before the promise resolves doesn't leave an orphan listener. Names and payloads
+  are in `TauriEvents` (`lib/tauri.ts`). The coding-agent and automation events are registered once by
+  `hooks/useAppEvents.ts` with the handlers of `app/events.ts`.
+- **Errors** (`lib/errors.ts`). An error is never ignored: `report(scope, err, { notify? })` always
+  writes it to the log and, with `notify: true`, shows it as a notice (`lib/notices.ts` →
+  `components/NoticeCenter.tsx`), with the scope in Italian ("loading the built-in launches"). A
+  genuinely ignorable error is declared with `ignoreError("reason")`, which requires the reason and
+  leaves it in the debug log. Tauri commands reject with strings: `errorMessage` normalises them.
+- **Hook convention**: the app's shared React hooks live in `src/hooks/`, a feature's hooks next to
+  the feature's components (e.g. `components/tasks/useTaskPanelCollapsed.ts`); `src/lib/` holds only
+  pure logic / non-React modules.
+- **Modules importable from tests.** `lib/` and `stores/` are zero-dependency (no import of React,
+  Tauri, or CSS) and import with the `.ts` extension and only `import type` from the bindings:
+  `node --test tests/*.test.mjs` loads them directly with Node's type-stripping, without a bundler.
+  The functions that touch the environment (clock, random, `localStorage`) receive it as an argument
+  or wrap it in try/catch (`lib/browserStorage.ts`).
 
-### Funzionalità e componenti
+### Features and components
 
-- **Bot**. Fino alla 0.31 ogni tab riceveva un nome preso da una pool e un avatar pixel-art, con immagini
-  personalizzate per nome e la vista Ufficio. Nella 0.32 pool, avatar, immagini e Ufficio sono stati tolti (vedi
+- **Bots**. Until 0.31 every tab received a name from a pool and a pixel-art avatar, with
+  per-name custom images and the Office view. In 0.32 pool, avatars, images, and Office were removed
+  (see [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)).
+  **Settings › General › Bots** hosts the agent Bots (`settings/bots/`: `AgentBotsSection` list,
+  `AgentBotRow`, `AgentBotEditor` with `BotAgentFields`). The form logic is pure in
+  `lib/botEditor.ts` (`tests/bot-editor.test.mjs`): purpose, agent ("Follows the workspace" or a fixed
+  agent), model (default, tier, or a concrete id only with a fixed agent), effort (only the levels
+  declared by the agent; with "Follows the workspace" a note warns it's ignored elsewhere), and skill
+  (`useBotSkills`: plugin and user). `general` can't be deleted or disabled; "Restore" brings a
+  default back to its configuration (including `kinds`). `BotKindsField` chooses the Bot's **Task
+  kinds** (Work, Review, Planning; none = "Interactive terminals only", never chosen for tasks);
+  `Reviewer` and `Planner` are defaults with `[review]` and `[plan]` (details in BOARD.MD, "Bot task
+  kinds"). Backend errors are attributed to the field (`fieldOfBackendError`).
+  **Bots in tasks** (`lib/taskBot.ts`, `tests/task-bot.test.mjs`): `BotBadge` (the Bot's name) on
+  `KanbanCard`, `ListRow`, `ProposalCard`, and `DetailFacts`; the "Bot" selector in `NewTaskDialog`
+  and `DetailTaskFields` (`botOptions`: only the enabled Bots, plus the current Bot if no longer
+  selectable; "No Bot" only for old tasks; `defaultBotChoice` preselects `general` if it runs the
+  kind, otherwise the first Bot that runs it; changing the kind `botAfterKindChange` keeps the Bot or
+  moves to the kind's default with a warning, and `botKindError` blocks submit if no enabled Bot runs
+  the kind). The badge map (Review, Planning, verdict, E2E, Bot, Agent) in BOARD.MD, "Task badges".
+  With a Bot the agent selector disappears (the agent is the Bot's), the model is an optional override
+  for the Bot's agent, and changing the Bot clears the model (`botChange` in `lib/taskForm.ts`). The
+  backend resolves the snapshot's agent, model, effort, and skill at save, not the UI.
+- `lib/layout.ts`: pure zero-dependency functions, tested by `tests/layout.test.mjs`.
+  `gridRects(n)` = the automatic grid (cols = ceil(sqrt n), rows = ceil(n/cols), the incomplete last
+  row widened to full width, rectangles in %), `reorderIds`, and the group state transitions
+  (`openTab`, `closeTabIn`, `selectGroup`, `setActivePane`, `toggleMaximize`, `reorderTabs`,
+  `computePaneLayouts`).
+- **Groups per workspace**: the title bar has a tab per workspace with at least one terminal (name,
+  number of terminals, aggregate state: ❗ > ✓ > yellow dot). Order = first open; opening a terminal
+  activates its group; clicking a Sidebar card (not its buttons) selects the group; closing the last
+  terminal makes the group disappear and selects another.
+- **Panes**: every terminal has a thin header (label, state, maximise, close; `PaneHeader.tsx`).
+  Clicking anywhere in the pane = active pane + xterm focus. If the terminal's agent declares
+  `chat-bridge` the header shows the "Terminal | Chat" selector (see "A tab's chat"). Dragging the
+  header onto another pane of the same group (HTML5 DnD, hence `dragDropEnabled: false` in
+  `tauri.conf.json`) moves it to that position. Maximise: the button, a header double-click, or
+  Ctrl+Shift+M (a capture listener on `window`; no Esc, the CLIs need it); per group, the other panes
+  stay alive and hidden.
+- **Global view**: the 📌 in the header pins a terminal; the pinned ones appear in the "Global view
+  (N)" tab (first of the bar, visible only with N ≥ 1, with the aggregate ❗/✓/in-progress indicator).
+  It's a special group in `layout` (`GLOBAL_ID`, `global`: `order`/`activeTabId`/`maximizedTabId`,
+  plus `activeView`) with its own grid, reorder, maximise, and Ctrl+Shift+M; the headers show
+  "workspace · label". The tab also stays in its group: it has one rectangle, taken from the shown
+  view (`computePaneLayouts`), the other views hide it (`active`/`rect`, as on group change, so fit +
+  `pty_resize` are automatic). Closing a tab removes it from the view. `focusTab` (click on a
+  notification) and the Sidebar click always go to the workspace's group. Session: `global` and
+  `activeView` optional in v1 (no version bump).
+- **No remounting**: all the `TerminalView`s of all the groups are direct children of a single
+  container, with `key` = tabId and in creation order. Reorder, group change, maximise, and restore
+  change only the style (rectangle in % / `display: none`), never the DOM tree: unmounting a
+  `TerminalView` closes the pty. `active` = visible (active group and not hidden by a maximise),
+  `focused` = receives the keyboard.
+- **Persistence** (`lib/session.ts`, zero-dependency, `tests/session.test.mjs`; the pure part of tab
+  save/restore is in `stores/session.ts`, the debounce in `app/sessionSaver.ts`, the link to the
+  backend and to window close in `hooks/useSessionPersistence.ts`): schema `{ version: 1,
+  activeWorkspaceId, groups: [{ workspaceId, order, activeTabId, maximizedTabId }], tabs: [{ tabId,
+  workspaceId, launchId?, command, title?, agentId?, agentSessionId?, botName? }] }` (`botName`
+  optional, no version bump). Saved with a 500 ms debounce at every change and at close
+  (`onCloseRequested`, with a 3 s cap). `parseSession` tolerates garbage, unknown versions, invalid
+  ids, and tabs of vanished workspaces (it discards them, rebuilding the groups). At first launch
+  after loading the workspaces the tabs are recreated with the same tabIds: every `TerminalView`
+  first writes the saved history and the `— session restored —` line, then starts the pty. The command
+  is `restoreCommand(tab)`: with a valid `agentSessionId` and a `claude`/`claude.exe` command it's the
+  original command without `--resume/-r/--continue/-c` plus `--resume <id>`; with an id but without a
+  claude command it's `claude --resume <id>`; otherwise the original command. Then `prune_scrollback`.
+- **Scrollback**: `@xterm/addon-serialize` (last 2000 lines with colours, no alternate buffer or
+  modes) saved ~5 s after output and at app close; deleted at tab close (even if the shell exits on
+  its own).
+- **Undecorated window** (`decorations: false`, `shadow: true`; the border resize is handled by tao):
+  `components/TitleBar.tsx` (44px) has the logo, the group tabs (`★ Global (N)` first, then the
+  workspaces; the active tab fused with the content below, orange tint if an answer is needed;
+  horizontal scroll on overflow) and the minimise / maximise-restore / close buttons (46px, close
+  red). The free zones are `data-tauri-drag-region` (drag; double-click = maximise); the controls
+  aren't. Close uses `close()`, so it goes through the `onCloseRequested` registered by
+  `hooks/useSessionPersistence.ts` (`flushBeforeExit`: saves session and scrollback), never a direct
+  `destroy()`. Capabilities: `core:window:allow-{minimize, toggle-maximize, close, start-dragging,
+  is-maximized}`.
+- `components/sidebar/Sidebar.tsx` (260px; `AppSidebar.tsx` mounts it): a "WORKSPACE" header + "+"
+  (add workspace); a row = environment chip (`WIN`/`WSL`), name, mono path. The non-active rows are
+  compact (on hover: "+" new terminal, folder, the "⋯" menu); the selected workspace is a card with
+  the list of its terminals (state, label, pin; click uses `focusTab`) and the split "+ Terminal"
+  button (default launch) with a caret for the launches menu. The "⋯" menu: launches, "Manage
+  launches…", Rename, "Change folder…" (`WorkspaceLocationDialog`, the location choice shared with the
+  add dialog in `components/workspace-location/`), Archive, Delete (`DropdownMenu modal={false}`; the
+  Settings open with a `setTimeout` on menu close). Inline rename, delete with double confirmation.
+  Footer: Settings (an accent dot if there's an update) and version (`getVersion()`). Until 0.31 there
+  were also the "Office" button and, with the Agents HUB on, the worlds bar (Terminals and HUB,
+  Ctrl+Shift+H): in 0.32 they were removed with the HUB and the Office (see
   [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)).
-  **Impostazioni › Generale › Bot** ospita i Bot-agente (`settings/bots/`: `AgentBotsSection` elenco, `AgentBotRow`,
-  `AgentBotEditor` con `BotAgentFields`). La logica del form è pura in
-  `lib/botEditor.ts` (`tests/bot-editor.test.mjs`): compito, agente (“Segue il workspace” o un agente fissato), modello
-  (predefinito, fascia o id concreto solo con l'agente fissato), effort (solo i livelli dichiarati dall'agente; con
-  “Segue il workspace” la nota avverte che altrove viene ignorato) e skill (`useBotSkills`: plugin e utente). `general` non
-  si elimina né si disattiva; “Ripristina” riporta un predefinito alla sua configurazione (anche i `kinds`). `BotKindsField` sceglie i **Tipi di
-  task** del Bot (Lavoro, Review, Pianificazione; nessuno = «Solo terminali interattivi», mai scelto per i task);
-  `Reviewer` e `Planner` sono predefiniti con `[review]` e `[plan]` (dettagli in BOARD.MD, “Tipi di task dei Bot”). Gli errori del backend si
-  attribuiscono al campo (`fieldOfBackendError`).
-  **Bot nei task** (`lib/taskBot.ts`, `tests/task-bot.test.mjs`): `BotBadge` (nome del Bot) su `KanbanCard`, `ListRow`,
-  `ProposalCard` e `DetailFacts`; selettore “Bot” in `NewTaskDialog` e `DetailTaskFields` (`botOptions`: solo i Bot
-  abilitati, più il Bot corrente se non è più scegliibile; “Nessun Bot” solo per i task vecchi; `defaultBotChoice`
-  preseleziona `general` se esegue il tipo, altrimenti il primo Bot che lo esegue; cambiando il tipo `botAfterKindChange`
-  tiene il Bot o passa al default del tipo con un avviso, e `botKindError` blocca l'invio se nessun Bot abilitato
-  esegue il tipo). Mappa dei badge (Review, Pianificazione, verdetto, E2E, Bot, Agente) in BOARD.MD, “Badge dei task”. Con un Bot il selettore dell'agente sparisce (l'agente è del Bot), il modello è un override
-  facoltativo per l'agente del Bot e cambiando Bot il modello si svuota (`botChange` in `lib/taskForm.ts`). Agente,
-  modello, effort e skill dello snapshot li risolve il backend al salvataggio, non l'interfaccia.
-- `lib/layout.ts`: funzioni pure zero-dep, testate da `tests/layout.test.mjs`.
-  `gridRects(n)` = griglia automatica (cols = ceil(sqrt n), rows = ceil(n/cols), ultima
-  riga incompleta allargata a tutta larghezza, rettangoli in %), `reorderIds`,
-  e le transizioni di stato dei gruppi (`openTab`, `closeTabIn`, `selectGroup`,
-  `setActivePane`, `toggleMaximize`, `reorderTabs`, `computePaneLayouts`).
-- **Gruppi per workspace**: la barra del titolo ha un tab per ogni workspace con almeno un
-  terminale (nome, numero di terminali, stato aggregato: ❗ > ✓ > pallino giallo).
-  Ordine = prima apertura; aprire un terminale ne attiva il gruppo; il click su una card
-  della Sidebar (non sui pulsanti) seleziona il gruppo; l'ultimo terminale chiuso fa
-  sparire il gruppo e ne seleziona un altro.
-- **Pannelli**: ogni terminale ha un'intestazione sottile (etichetta, stato, massimizza,
-  chiudi; `PaneHeader.tsx`). Click ovunque nel pannello = pannello attivo + focus xterm. Se l'agente del
-  terminale dichiara `chat-bridge` l'intestazione mostra il selettore "Terminale | Chat" (vedi "Chat di un tab").
-  Trascinando l'intestazione su un altro pannello dello stesso gruppo (HTML5 DnD, per
-  questo `dragDropEnabled: false` in `tauri.conf.json`) si sposta in quella posizione.
-  Maximize: bottone, doppio click sull'intestazione o Ctrl+Maiusc+M (listener in
-  cattura su `window`; niente Esc, serve alle CLI); per gruppo, gli altri pannelli
-  restano vivi e nascosti.
-- **Vista globale**: il 📌 nell'intestazione fissa un terminale; i fissati compaiono nel
-  tab "Vista globale (N)" (primo della barra, visibile solo con N ≥ 1, con l'indicatore
-  aggregato ❗/✓/in corso). È un gruppo speciale in `layout` (`GLOBAL_ID`, `global`:
-  `order`/`activeTabId`/`maximizedTabId`, più `activeView`) con griglia, riordino,
-  maximize e Ctrl+Maiusc+M propri; le intestazioni mostrano "workspace · etichetta". Il
-  tab resta anche nel suo gruppo: ha un solo rettangolo, preso dalla vista mostrata
-  (`computePaneLayouts`), le altre viste lo nascondono (`active`/`rect`, come al cambio
-  gruppo, quindi fit + `pty_resize` automatici). Chiudere un tab lo toglie dalla vista.
-  `focusTab` (click su notifica) e il click sulla Sidebar vanno sempre al gruppo del
-  workspace. Sessione: `global` e `activeView` opzionali in v1 (nessun bump di versione).
-- **Nessun rimontaggio**: tutti i `TerminalView` di tutti i gruppi sono figli diretti di un
-  solo contenitore, con `key` = tabId e nell'ordine di creazione. Riordino, cambio
-  gruppo, maximize e ripristino cambiano solo lo stile (rettangolo in % /
-  `display: none`), mai l'albero DOM: smontare un `TerminalView` chiude il pty. `active`
-  = visibile (gruppo attivo e non nascosto da un maximize), `focused` = riceve la tastiera.
-- **Persistenza** (`lib/session.ts`, zero-dep, `tests/session.test.mjs`; la parte pura del salvataggio e del
-  ripristino dei tab è in `stores/session.ts`, il debounce in `app/sessionSaver.ts`, il collegamento al backend e
-  alla chiusura della finestra in `hooks/useSessionPersistence.ts`): schema
-  `{ version: 1, activeWorkspaceId, groups: [{ workspaceId, order, activeTabId,
-  maximizedTabId }], tabs: [{ tabId, workspaceId, launchId?, command, title?, agentId?,
-  agentSessionId?, botName? }] }` (`botName` opzionale, nessun bump di versione). Salvataggio con debounce di 500 ms a ogni modifica e alla
-  chiusura (`onCloseRequested`, con tetto di 3 s). `parseSession` tollera garbage, versioni
-  sconosciute, id non validi e tab di workspace spariti (li scarta, ricostruendo i gruppi).
-  Al primo avvio dopo il caricamento dei workspace i tab si ricreano con gli stessi tabId:
-  ogni `TerminalView` scrive prima la cronologia salvata e la riga
-  `— sessione ripristinata —`, poi lancia il pty. Il comando è `restoreCommand(tab)`:
-  con `agentSessionId` valido e comando `claude`/`claude.exe` è il comando originale senza
-  `--resume/-r/--continue/-c` più `--resume <id>`; con id ma senza comando claude è
-  `claude --resume <id>`; altrimenti il comando originale. Poi `prune_scrollback`.
-- **Scrollback**: `@xterm/addon-serialize` (ultime 2000 righe con colori, senza buffer
-  alternativo né modi) salvato ~5 s dopo l'output e alla chiusura dell'app; eliminato
-  alla chiusura del tab (anche se la shell esce da sola).
-- **Finestra senza decorazioni** (`decorations: false`, `shadow: true`; il resize dai
-  bordi lo gestisce tao): `components/TitleBar.tsx` (44px) ha logo, tab dei gruppi
-  (`★ Globale (N)` per primo, poi i workspace; tab attivo fuso col contenuto sotto, tinta
-  arancio se serve una risposta; scroll orizzontale in overflow) e i pulsanti
-  minimizza / massimizza-ripristina / chiudi (46px, chiudi rosso). Le zone libere sono
-  `data-tauri-drag-region` (trascina; doppio clic = massimizza); i controlli no.
-  Chiudi usa `close()`, quindi passa dall'`onCloseRequested` registrato da
-  `hooks/useSessionPersistence.ts` (`flushBeforeExit`: salva sessione e scrollback), mai `destroy()` diretto. Capability: `core:window:allow-{minimize,
-  toggle-maximize,close,start-dragging,is-maximized}`.
-- `components/sidebar/Sidebar.tsx` (260px; `AppSidebar.tsx` la monta): intestazione "WORKSPACE" + "+" (aggiungi workspace);
-  riga = chip ambiente (`WIN`/`WSL`), nome, percorso mono. Le righe non attive sono
-  compatte (al passaggio del mouse: "+" nuovo terminale, cartella, menu "⋯"); il
-  workspace selezionato e' una card con l'elenco dei suoi terminali (stato, etichetta,
-  pin; il click usa `focusTab`) e il pulsante diviso "+ Terminale" (avvio predefinito) con
-  caret sul menu degli avvii. Menu "⋯": avvii, "Gestisci avvii…", Rinomina, "Cambia cartella…"
-  (`WorkspaceLocationDialog`, la scelta della posizione è condivisa con il dialogo di aggiunta in
-  `components/workspace-location/`), Archivia, Elimina
-  (`DropdownMenu modal={false}`; le Impostazioni si aprono con un `setTimeout` a menu
-  chiuso). Rinomina inline, elimina con doppia conferma. Footer: Impostazioni (pallino
-  accent se c'e' un update) e versione (`getVersion()`). Fino alla 0.31 c'erano anche il pulsante "Ufficio" e, con
-  l'Agents HUB acceso, la barra dei mondi (Terminali e HUB, Ctrl+Maiusc+H): nella 0.32 sono stati tolti con l'HUB e
-  l'Ufficio (vedi [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)).
-- `components/WorkspaceFavicon.tsx`: la favicon del progetto (16px, solo `<img>` da un URL `data:`) prima del nome
-  nella riga del workspace della sidebar ad albero (`sidebar/WorkspaceRow.tsx`, senza favicon l'icona della cartella
-  attenuata; l'azione "apri la cartella" al passaggio del mouse usa `FolderSearch`, come "Mostra nella cartella" della
-  tab File) e nell'intestazione del workspace (`shell/WorkspaceHeader.tsx`). Vedi "Favicon dei progetti".
-- `components/PaneHeader.tsx` (30px): stato, etichetta mono (prefisso "workspace /" nella vista
-  globale), parola di stato dell'agente, pin / massimizza / chiudi. Area dei pannelli su
-  `--pane-area` con 6px di margine; pannello attivo col bordo accent; bersaglio di
-  trascinamento tratteggiato con "Rilascia qui per spostare"; stato vuoto con logo.
-  Resta valido: i `TerminalView` sono figli diretti di un unico contenitore fisso.
-- `components/StatusBar.tsx` (26px): "N terminali", "K in attesa di risposta" e, a destra, gli
-  ambienti con il pacchetto installato (`installedAgentsSummary`) delle sole integrazioni abilitate.
-  Le integrazioni stanno in `configStore.integrations` (`integrations_list` lancia processi: letto
-  all'avvio da `useIntegrationsSync`, riletto a ogni evento `integrations-changed` e dopo
-  installa/rimuovi, vedi `src/app/actions/integrations.ts`); i componenti leggono i selettori
-  `enabledIntegrations`, `defaultIntegration` ed `enabledEnvs`, mai l'elenco grezzo.
-- **Tema e brand**: tema dark unico in `src/index.css` (palette `base`, `surface`, `surface-2`,
-  `border-strong`, `text-secondary`, `faint` (solo decorativo), `pane-area`, `pane-header`,
-  stati `status-running/attention/finished`), font Geist / Geist Mono bundlati (offline),
-  logo "C" in `components/Logo.tsx` (icone in `src-tauri/icons`, sorgenti in `icons/source`).
-- `components/AddWorkspaceDialog.tsx`: modal con toggle Windows/WSL.
-  Windows: picker cartella nativo (`@tauri-apps/plugin-dialog`) o path manuale.
-  WSL: lista distro con caricamento async, input percorso con bottone "Verifica" e "Sfoglia" (parte da `\\wsl$\<distro>`).
-  Il percorso incollato, scelto o lasciato nel campo passa da `toWslPath` (`lib/wslPath.ts`, `tests/wsl-path.test.mjs`):
-  backslash → slash, `\\wsl.localhost\<distro>\...` → percorso Linux e distro selezionata, `C:\...` → `/mnt/c/...`.
-- `components/SettingsDialog.tsx`: un dialogo con l'interruttore App · Workspace e le pagine dell'ambito scelto
-  (definite in `lib/settingsPages.ts`, testato da `tests/settings-pages.test.mjs`). Pagina e workspace richiesti
-  stanno in `uiStore.settings` (`openSettings(tab, workspaceId)`). App: Generale (avvio predefinito, limiti di
-  utilizzo, suoni delle notifiche: vedi "`notify_sounds/`"), Agenti (`settings/IntegrationsPage.tsx`: un riquadro per
-  agente con attivo, predefinito e, per ambiente, Installa/Aggiorna; sotto "Avanzate" Headroom e la prova delle
-  notifiche), Ruoli (`settings/bots/`), Orari (con la modalità della coda e il limite globale), Workspace (anche gli
-  archiviati; in fondo il gruppo “Nuovi workspace” con i predefiniti di permessi dei worker e consegna,
-  `settings/NewWorkspaceDefaults.tsx`), Aggiornamenti. Workspace: Generale (nome, cartella, shell, archivia, rimuovi),
-  Sessioni, Automazione, Consegna (con il Piano), Repository. Le righe dei permessi dei worker e delle opzioni di
-  consegna (worktree per task, metodo di merge) sono componenti condivisi tra Automazione/Consegna e i predefiniti
-  (`settings/WorkerPermissionRow.tsx`, `settings/DeliveryOptionRows.tsx`). Salvataggio unico: ogni modifica si salva
-  da sola (interruttori e scelte al cambio, campi di testo all'uscita dal campo con `settings/SaveFields.tsx`) e passa
-  da `trackSave` (`app/actions/settingsSave.ts`, stato in `stores/settingsSave.ts`, regole in `lib/settingsSave.ts`,
-  test `tests/settings-save.test.mjs`): una sola conferma "Salvato" (`settings/SaveStatus.tsx`) in cima alla pagina,
-  che mostra anche l'errore. Nessuna pagina ha un bottone Salva (l'unica conferma esplicita è "Usa questa
-  registrazione" di un suono registrato dal microfono, da ascoltare prima); gli interruttori sono `ui/switch.tsx`.
-- `lib/agents.ts`: logica pura zero-dep (etichette degli env, macchina a
-  stati dell'agente per tab, testi delle notifiche), testata da
-  `tests/agents.test.mjs`; `lib/integrations.ts` (etichette dei contratti, stato e azioni per env,
-  abilitate/predefinita, impatto della disabilitazione), testata da `tests/integrations.test.mjs`. Stato per tab in `stores/tabRuntime.ts` (campo `agent`, chiave = `tab_id`, aggiornato da `app/events.ts`):
-  `session-start` marca il tab come agente (idle) e salva `agentSessionId`; Invio
-  -> running; `finished` -> ✓; `needs-input` -> ❗; qualsiasi input lo toglie. Per
-  i tab agente sostituisce il pallino busy/idle. Gli eventi con `tab_id` senza
-  tab sono ignorati (tranne `test`: solo suono). Suoni in `notifySound.ts`
-  (`playDing`, `playAttention`: il suono personalizzato se c'è, vedi "`notify_sounds/`", altrimenti la sequenza
-  sintetizzata); a finestra senza focus anche una notifica di
-  sistema (`systemNotify.ts`, `tauri-plugin-notification`).
-- **Sessioni automatiche** (`lib/automation.ts`, zero-dep, `tests/automation.test.mjs`):
-  etichette/colori di stato, tooltip, filtro dei tab automatici. `app/events.ts` gestisce
-  `automation-spawn` (apre il tab con `startCommand` = comando di avvio, `cwd` e
-  `automation` in `tabRuntime` con titolo/stato; usa `openTabBackground` di `layout.ts`, che
-  aggiunge il pannello al gruppo del workspace senza cambiare gruppo attivo né focus),
-  `automation-close` (stesso percorso di `closeTab`) e `automation-update` (stato e
-  ultimo report); alla chiusura di un tab automatico chiama `automation_tab_closed`.
-  All'avvio `automation_sessions()` riallinea lo stato. `PaneHeader` mostra il badge AUTO
-  (INTAKE per i tab avviati da un Bot con la skill Task Intake) e la parola di stato. I tab automatici sono esclusi dal salvataggio di sessione e
-  scrollback e non vengono ripristinati.
-- **Tasks Manager** (`components/tasks/`, `lib/board.ts`, `lib/boardLayout.ts`, `hooks/useBoards.ts`, `stores/boards.ts`):
-  `lib/board.ts` (zero-dep, testato) ha i tipi del contratto (`BoardView`, `Task`, `Proposal`,
-  `Delivery`), i cinque stati (+ "Richiede attenzione" e "In attesa di risposta", per un task con una domanda
-  pendente: stato `question` di `displayStatus`, distinto dall'attenzione) con etichette e colori, selettori, ricerca/filtri,
-  formati di durata e consegna, `mergeBoard` per `rev`. `useBoardsSync` (montato da `App`) carica `board_get`
-  e ascolta `board-update`, `useTaskNotify` ascolta `task-notify` (notifica di sistema); i componenti chiamano `api` e
-  passano la `BoardView` restituita a `storeBoard` (`app/boards.ts`, che scrive in `boardsStore`: una `rev` più vecchia
-  non sostituisce quella nota). Le azioni sui task mostrano i pulsanti da `allowed_actions`, `can_edit` e `can_reorder`
-  della vista: il frontend non ha una tabella delle transizioni propria. `TaskPanel` / `GlobalTaskPanel` stanno a sinistra della griglia
-  dei terminali (compresso/espanso per workspace in localStorage, `lib/taskPanelPrefs.ts`; tab attiva e larghezza per
-  workspace e tab, `lib/taskPanelView.ts`; le tab si registrano in `components/tasks/panelTabRegistry.tsx`). La tab **Git** (`components/git/GitTab.tsx`, solo
-  lettura, solo nel pannello del workspace) ha le sotto-viste Commit | Branch | PR: la storia è a pagine da 50 (`useGitLog`),
-  virtualizzata a righe fisse (`CommitList`, `lib/virtualWindow.ts`) con il mini-grafo SVG calcolato da `lib/gitGraph.ts`;
-  `lib/gitTaskLinks.ts` lega commit e branch `task/<id>` al task (e al suo bot), `lib/gitBranches.ts` raggruppa i branch e
-  costruisce il filtro, `lib/gitPullRequests.ts` i testi di check, review e stati vuoti (`gh` assente, non autenticato, nessun
-  remote GitHub, consegna `local_merge`). Un clic su un commit allarga il pannello (`setWidth` del contesto della tab) e
-  mostra a destra messaggio, file e diff (`CommitDetail`); più repository nel workspace: selettore in cima. Il conteggio delle
-  PR aperte della root è quello di `gitStore`; "Aggiorna" rilegge storia, branch e PR saltando la cache di 60 s del
-  backend (`app/git.ts::refreshOpenPullRequests`). La tab **File** (`components/files/FileTab.tsx`, solo lettura, solo nel pannello del workspace) mostra l'albero del checkout di ogni repository o del worktree di un task attivo (selettore Vista): le cartelle si leggono una per volta (`useFileTree`, `files_list`), le righe sono virtualizzate (`hooks/useWindowedList.ts`), `lib/fileTree.ts` costruisce le righe e applica il filtro, `lib/fileGit.ts` propaga i badge git alle cartelle, `lib/fileTreeNav.ts` gestisce le frecce. Un clic su un file allarga il pannello e mostra l'anteprima (`FilePreview`, `files_read`); copia percorso, apri e mostra nella cartella passano dal backend (`files_open`); "Apri" e' disattivato per i tipi che il backend non apre (`openable` di `files_read`). `TasksManager`
-  (Ctrl+Maiusc+B o pulsante "Tasks" della sidebar) copre pannello e griglia: i `TerminalView` restano
-  montati (regola del DOM sopra). `DependencyGraph` = React Flow (`@xyflow/react`) + auto-layout con
-  `@dagrejs/dagre` (`boardLayout.ts`). "Task Intake" (`openIntake` in `app/actions/tabs.ts`) apre un nuovo tab del
-  primo Bot abilitato con la skill `task-intake` (`spawnBotFromMenu`) a ogni richiesta (più chat in parallelo);
-  `isIntakeLaunch(launchId, agentBots)` (`lib/automation.ts`) è vero quando il Bot del tab (`bot:<id>`) ha quella skill
-  (`INTAKE_SKILL`), e guida il badge INTAKE di `PaneHeader` (prop `intake`, `tabBadge({automation, intake})`). Nello store di configurazione
-  `sharedLaunchesFor(s, ws)` (integrati + avvii dei Bot del workspace) e `defaultLaunchFor(s, ws)` sostituiscono
-  `agentLaunches`/`launchesFor`; `spawnTab` con un avvio predefinito Bot passa da `spawnBotFromMenu`, e le pagine delle
-  impostazioni offrono i Bot in un gruppo “Bot” (`components/settings/DefaultLaunchOptions.tsx`). I tab ripristinati con
-  un vecchio `launchId` `builtin:preset:*` sono mappati in lettura (`lib/legacyLaunch.ts::currentLaunchId`, usato da
-  `lib/session.ts`); il comando di ripristino salvato non cambia. Dettagli in [BOARD.MD](BOARD.MD).
-- **Progetto** (`components/project/`, `lib/project.ts`, `lib/projectOps.ts`, `hooks/useProject.ts`,
-  `stores/project.ts`, `app/project.ts`; backend in `project/`, interfaccia descritta in [PROJECT.MD](PROJECT.MD),
-  "Interfaccia"). Solo con `Workspace.project_enabled`: spento non si legge, non si mostra e non si ascolta nulla,
-  quindi l'interfaccia è identica a prima. `useProjectSync` (montato da `App`) carica `project_get` per i workspace che
-  lo hanno acceso (e di nuovo quando lo si riaccende) e ascolta `project-update`; `storeProject` (`app/project.ts`) scrive
-  in `projectsStore`, dove un `ProjectView` con `updated_at` più vecchio di quello noto non lo sostituisce. `useProjectOf`
-  / `useProjectProposals` lo leggono (le proposte sono vuote con il Progetto spento). La logica pura è
-  in `lib/project.ts` (avanzamento degli obiettivi con la stessa regola di `TaskLinks::progress`, raggruppamento della
-  roadmap, ritardo, backlog filtrato, decisioni, storia, etichette) e `lib/projectOps.ts` (le operazioni di una proposta
-  in italiano e le ripianificazioni), coperte da `tests/project*.test.mjs`. `TasksManager` aggiunge la vista `project`
-  (`availableViews` / `effectiveView` in `lib/taskViews.ts`: una vista ricordata ma non più disponibile ripiega sul
-  Kanban) con `ProjectOverview`: proposte, `ProjectRoadmap`, `ProjectBacklog` (con il form `BacklogAddForm` e
-  "Chiudi"), `ProjectDecisions`, `ProjectHistory`, oppure `ProjectEmpty`, il cui pulsante apre un tab del Project
-  Manager (`openProjectManager` in `app/actions/tabs.ts`, come `openIntake`, con `isProjectManagerLaunch`). I chip
-  dell'obiettivo (`GoalChip`) su scheda, riga e dettaglio di un task leggono `GoalLinksContext`, che il manager fornisce
-  solo con il Progetto acceso; il clic apre la vista Progetto e porta in vista l'obiettivo. Le proposte pendenti
-  compaiono anche in "Serve a te" (`needsYou(board, projectProposals)`, voce `project`). L'interruttore è in
-  `components/settings/DeliveryPage.tsx` (riga Piano). La UI non modifica roadmap, milestone, obiettivi o
-  decisioni: aggiunge e chiude elementi di backlog e decide le proposte.
-- `components/ui/dropdown-menu.tsx`: wrapper shadcn di Radix, usato dal menu
-  "⋯" della card workspace.
-- `lib/launch.ts`: pure functions zero-dep (sanitizza, trigger, input pty
-  con 
-, costanti di timing, `defaultLaunch`), coperte da
-  `tests/launch.test.mjs`.
-- `components/TerminalView.tsx`: un'istanza xterm per tab, con la sua cornice
-  (posizione assoluta da `rect`, intestazione, bordo evidenziato se attivo).
-  Il comando dell'avvio (catturato al mount, `initialCommand`) viene iniettato via `pty_write`
-  al primo output della shell + 150 ms, con fallback a 2,5 s per gli avvii
-  freddi; una sola iniezione per tab, timer puliti all'unmount.
-  - Tema Campbell in `src/lib/terminalTheme.ts` (stessi 16 ANSI di Windows
-    Terminal); l'host di xterm è un div interno senza padding (FitAddon
-    misura il contenitore: il padding esterno sposterebbe l'ultima riga
-    fuori vista). Refit di recupero dopo lo spawn e a font pronti.
-  - Lo spawn avviene al mount; i tab inattivi restano montati ma nascosti
-    (`display: none`) per non perdere lo stato della shell; ogni pannello visibile
-    si adatta (`fit()` + `pty_resize`) quando cambia il suo rettangolo.
-  - `ResizeObserver` + evento "torna attivo" tengono sincronizzate dimensioni
-    xterm e PTY (`fit()` + `pty_resize`).
-  - Cleanup completo all'unmount (unlisten, `dispose`, rilascio della sessione).
-  - La sessione del tab passa da `ptyKeeper` (`lib/ptyKeeper.ts`, istanza in `app/ptyKeeper.ts`,
-    test in `tests/pty-keeper.test.mjs`): all'unmount la chiusura (`pty_close`) e' rinviata di un giro
-    dell'event loop e un rimontaggio dello stesso tab nel frattempo (double-mount di `StrictMode` in dev,
-    Fast Refresh) riprende la stessa shell, con l'output arrivato nel mezzo e il comando di avvio iniettato
-    una volta sola. Prima il secondo spawn trovava lo slot del tab ancora prenotato dal primo, in volo
-    ("il tab ha gia' una sessione") e il primo, scartato, chiudeva la sua shell: tab senza terminale e,
-    per un worker, variabili preparate dal backend gia' consumate. Uno spawn nuovo di un tab parte solo
-    a chiusura precedente finita. Il backend non cambia: entro la vita del frontend gli id di sessione li
-    conosce il frontend, che riaggancia senza un comando in piu'.
+- `components/PaneHeader.tsx` (30px): state, mono label ("workspace /" prefix in the global view), the
+  agent's state word, pin / maximise / close. The pane area on `--pane-area` with a 6px margin; the
+  active pane with an accent border; the drag target dashed with "Drop here to move"; the empty state
+  with the logo. Still valid: the `TerminalView`s are direct children of a single fixed container.
+- `components/StatusBar.tsx` (26px): "N terminals", "K awaiting an answer", and, on the right, the
+  environments with the installed package (`installedAgentsSummary`) of only the enabled integrations.
+  The integrations are in `configStore.integrations` (`integrations_list` launches processes: read at
+  startup by `useIntegrationsSync`, reread at every `integrations-changed` event and after
+  install/remove, see `src/app/actions/integrations.ts`); the components read the selectors
+  `enabledIntegrations`, `defaultIntegration`, and `enabledEnvs`, never the raw list.
+- **Theme and brand**: a single dark theme in `src/index.css` (palette `base`, `surface`,
+  `surface-2`, `border-strong`, `text-secondary`, `faint` (decorative only), `pane-area`,
+  `pane-header`, states `status-running/attention/finished`), bundled Geist / Geist Mono fonts
+  (offline), the "C" logo in `components/Logo.tsx` (icons in `src-tauri/icons`, sources in
+  `icons/source`).
+- `components/AddWorkspaceDialog.tsx`: a modal with a Windows/WSL toggle. Windows: the native folder
+  picker (`@tauri-apps/plugin-dialog`) or a manual path. WSL: a distro list with async loading, a path
+  input with a "Verify" button and "Browse" (starting from `\\wsl$\<distro>`). The pasted, chosen, or
+  typed path goes through `toWslPath` (`lib/wslPath.ts`, `tests/wsl-path.test.mjs`): backslash →
+  slash, `\\wsl.localhost\<distro>\...` → Linux path and selected distro, `C:\...` → `/mnt/c/...`.
+- `components/SettingsDialog.tsx`: a dialog with the App · Workspace switch and the pages of the
+  chosen scope (defined in `lib/settingsPages.ts`, tested by `tests/settings-pages.test.mjs`). The
+  requested page and workspace are in `uiStore.settings` (`openSettings(tab, workspaceId)`). App:
+  General (default launch, notifications with test, usage limits), Agents
+  (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
+  Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace (the
+  archived ones too), Updates. Workspace: General (name, folder, shell, archive, remove), Sessions,
+  Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
+  and choices on change, text fields on field exit with `settings/SaveFields.tsx`) and goes through
+  `trackSave` (`app/actions/settingsSave.ts`, state in `stores/settingsSave.ts`, rules in
+  `lib/settingsSave.ts`, test `tests/settings-save.test.mjs`): a single "Saved" confirmation
+  (`settings/SaveStatus.tsx`) at the top of the page, which also shows the error. No page has a Save
+  button; the switches are `ui/switch.tsx`.
+- `lib/agents.ts`: pure zero-dependency logic (environment labels, the per-tab agent state machine,
+  notification texts), tested by `tests/agents.test.mjs`; `lib/integrations.ts` (contract labels,
+  per-environment state and actions, enabled/default, disable impact), tested by
+  `tests/integrations.test.mjs`. Per-tab state in `stores/tabRuntime.ts` (`agent` field, key =
+  `tab_id`, updated by `app/events.ts`): `session-start` marks the tab as an agent (idle) and saves
+  `agentSessionId`; Enter -> running; `finished` -> ✓; `needs-input` -> ❗; any input removes it. For
+  agent tabs it replaces the busy/idle dot. Events with a `tab_id` without a tab are ignored (except
+  `test`: sound only). Sounds in `notifySound.ts` (`playDing`, `playAttention`); with the window
+  unfocused also a system notification (`systemNotify.ts`, `tauri-plugin-notification`).
+- **Automatic sessions** (`lib/automation.ts`, zero-dependency, `tests/automation.test.mjs`):
+  status labels/colours, tooltips, automatic tab filter. `app/events.ts` handles `automation-spawn`
+  (opens the tab with `startCommand` = launch command, `cwd`, and `automation` in `tabRuntime` with
+  title/state; uses `openTabBackground` of `layout.ts`, which adds the pane to the workspace's group
+  without changing the active group or focus), `automation-close` (the same path as `closeTab`), and
+  `automation-update` (state and last report); on closing an automatic tab it calls
+  `automation_tab_closed`. At startup `automation_sessions()` realigns the state. `PaneHeader` shows
+  the AUTO badge (INTAKE for tabs started by a Bot with the Task Intake skill) and the status word.
+  Automatic tabs are excluded from session and scrollback save and aren't restored.
+- **Tasks Manager** (`components/tasks/`, `lib/board.ts`, `lib/boardLayout.ts`,
+  `hooks/useBoards.ts`, `stores/boards.ts`): `lib/board.ts` (zero-dependency, tested) has the contract
+  types (`BoardView`, `Task`, `Proposal`, `Delivery`), the five states (+ "Needs attention" and
+  "Awaiting an answer", for a task with a pending question: the `question` state of `displayStatus`,
+  distinct from attention) with labels and colours, selectors, search/filters, duration and delivery
+  formats, `mergeBoard` for `rev`. `useBoardsSync` (mounted by `App`) loads `board_get` and listens
+  for `board-update`, `useTaskNotify` listens for `task-notify` (system notification); the components
+  call `api` and pass the returned `BoardView` to `storeBoard` (`app/boards.ts`, which writes into
+  `boardsStore`: an older `rev` doesn't replace the known one). The task actions show the buttons from
+  the view's `allowed_actions`, `can_edit`, and `can_reorder`: the frontend has no transition table of
+  its own. `TaskPanel` / `GlobalTaskPanel` sit to the left of the terminal grid (compressed/expanded
+  per workspace in localStorage, `lib/taskPanelPrefs.ts`; active tab and width per workspace and tab,
+  `lib/taskPanelView.ts`; the tabs register in `components/tasks/panelTabRegistry.tsx`). The **Git** tab
+  (`components/git/GitTab.tsx`, read-only, only in the workspace panel) has the Commit | Branch | PR
+  sub-views: the history is paged by 50 (`useGitLog`), virtualised at fixed rows (`CommitList`,
+  `lib/virtualWindow.ts`) with the SVG mini-graph computed by `lib/gitGraph.ts`; `lib/gitTaskLinks.ts`
+  links commits and `task/<id>` branches to the task (and its bot), `lib/gitBranches.ts` groups the
+  branches and builds the filter, `lib/gitPullRequests.ts` the check, review, and empty-state texts
+  (`gh` absent, not authenticated, no GitHub remote, `local_merge` delivery). A click on a commit
+  widens the panel (`setWidth` of the tab context) and shows message, files, and diff on the right
+  (`CommitDetail`); multiple repositories in the workspace: a selector on top. The root's open-PR
+  count is `gitStore`'s; "Refresh" rereads history, branches, and PRs skipping the backend's 60 s
+  cache (`app/git.ts::refreshOpenPullRequests`). The **File** tab (`components/files/FileTab.tsx`,
+  read-only, only in the workspace panel) shows the tree of every repository's checkout or of an
+  active task's worktree (View selector): folders are read one at a time (`useFileTree`,
+  `files_list`), the rows are virtualised (`hooks/useWindowedList.ts`), `lib/fileTree.ts` builds the
+  rows and applies the filter, `lib/fileGit.ts` propagates the git badges to folders,
+  `lib/fileTreeNav.ts` handles the arrows. A click on a file widens the panel and shows the preview
+  (`FilePreview`, `files_read`); copy path, open, and show in folder go through the backend
+  (`files_open`); "Open" is disabled for the types the backend doesn't open (`openable` of
+  `files_read`). `TasksManager` (Ctrl+Shift+B or the sidebar's "Tasks" button) covers panel and grid:
+  the `TerminalView`s stay mounted (the DOM rule above). `DependencyGraph` = React Flow
+  (`@xyflow/react`) + auto-layout with `@dagrejs/dagre` (`boardLayout.ts`). "Task Intake" (`openIntake`
+  in `app/actions/tabs.ts`) opens a new tab of the first enabled Bot with the `task-intake` skill
+  (`spawnBotFromMenu`) at every request (several chats in parallel); `isIntakeLaunch(launchId,
+  agentBots)` (`lib/automation.ts`) is true when the tab's Bot (`bot:<id>`) has that skill
+  (`INTAKE_SKILL`), and drives `PaneHeader`'s INTAKE badge (prop `intake`, `tabBadge({automation,
+  intake})`). In the config store `sharedLaunchesFor(s, ws)` (built-ins + workspace Bot launches) and
+  `defaultLaunchFor(s, ws)` replace `agentLaunches`/`launchesFor`; `spawnTab` with a Bot default
+  launch goes through `spawnBotFromMenu`, and the settings pages offer the Bots in a "Bots" group
+  (`components/settings/DefaultLaunchOptions.tsx`). The tabs restored with an old `launchId`
+  `builtin:preset:*` are mapped at read (`lib/legacyLaunch.ts::currentLaunchId`, used by
+  `lib/session.ts`); the saved restore command doesn't change. Details in [BOARD.MD](BOARD.MD).
+- **Project** (`components/project/`, `lib/project.ts`, `lib/projectOps.ts`, `hooks/useProject.ts`,
+  `stores/project.ts`, `app/project.ts`; backend in `project/`, interface described in
+  [PROJECT.MD](PROJECT.MD), "Interface"). Only with `Workspace.project_enabled`: when off nothing is
+  read, shown, or listened to, so the interface is identical to before. `useProjectSync` (mounted by
+  `App`) loads `project_get` for the workspaces that have it enabled (and again when it's re-enabled)
+  and listens for `project-update`; `storeProject` (`app/project.ts`) writes into `projectsStore`,
+  where a `ProjectView` with an `updated_at` older than the known one doesn't replace it.
+  `useProjectOf` / `useProjectProposals` read it (the proposals are empty with the Project off). The
+  pure logic is in `lib/project.ts` (goal progress with the same rule as `TaskLinks::progress`,
+  roadmap grouping, lateness, filtered backlog, decisions, history, labels) and `lib/projectOps.ts`
+  (the operations of a proposal in Italian and the replans), covered by `tests/project*.test.mjs`.
+  `TasksManager` adds the `project` view (`availableViews` / `effectiveView` in `lib/taskViews.ts`: a
+  remembered but no-longer-available view falls back to Kanban) with `ProjectOverview`: proposals,
+  `ProjectRoadmap`, `ProjectBacklog` (with the `BacklogAddForm` and "Close"), `ProjectDecisions`,
+  `ProjectHistory`, or `ProjectEmpty`, whose button opens a Project Manager tab (`openProjectManager`
+  in `app/actions/tabs.ts`, like `openIntake`, with `isProjectManagerLaunch`). The goal chips
+  (`GoalChip`) on a task's card, row, and detail read `GoalLinksContext`, which the manager provides
+  only with the Project on; the click opens the Project view and brings the goal into view. Pending
+  proposals also appear in "Needs you" (`needsYou(board, projectProposals)`, `project` entry). The
+  switch is in `components/settings/DeliveryPage.tsx` (Plan row). The UI doesn't modify roadmap,
+  milestones, goals, or decisions: it adds and closes backlog items and decides proposals.
+- `components/ui/dropdown-menu.tsx`: a shadcn wrapper of Radix, used by the workspace card's "⋯"
+  menu.
+- `lib/launch.ts`: pure zero-dependency functions (sanitise, trigger, pty input with
+  <del>, timing constants, `defaultLaunch`), covered by `tests/launch.test.mjs`.
+- `components/TerminalView.tsx`: one xterm instance per tab, with its frame (absolute position from
+  `rect`, header, highlighted border when active). The launch command (captured at mount,
+  `initialCommand`) is injected via `pty_write` at the shell's first output + 150 ms, with a 2.5 s
+  fallback for cold starts; a single injection per tab, timers cleaned at unmount.
+  - The Campbell theme in `src/lib/terminalTheme.ts` (the same 16 ANSI as Windows Terminal); the
+    xterm host is an inner div without padding (FitAddon measures the container: outer padding would
+    push the last line out of view). Recovery refit after the spawn and when fonts are ready.
+  - The spawn happens at mount; inactive tabs stay mounted but hidden (`display: none`) so as not to
+    lose the shell's state; every visible pane fits (`fit()` + `pty_resize`) when its rectangle
+    changes.
+  - `ResizeObserver` + the "active again" event keep xterm and PTY sizes in sync (`fit()` +
+    `pty_resize`).
+  - Full cleanup at unmount (unlisten, `dispose`, session release).
+  - The tab's session goes through `ptyKeeper` (`lib/ptyKeeper.ts`, instance in `app/ptyKeeper.ts`,
+    tests in `tests/pty-keeper.test.mjs`): at unmount the close (`pty_close`) is deferred one event
+    loop round and a remount of the same tab meanwhile (StrictMode's double-mount in dev, Fast
+    Refresh) resumes the same shell, with the output arrived in between and the launch command
+    injected once. Before, the second spawn found the tab's slot still reserved by the first, in
+    flight ("the tab already has a session") and the first, discarded, closed its shell: a tab
+    without a terminal and, for a worker, backend-prepared variables already consumed. A new spawn of
+    a tab only starts once the previous close finished. The backend doesn't change: within the
+    frontend's life the session ids are known by the frontend, which reattaches without an extra
+    command.
 
-## Scelte e limiti noti
+## Known choices and limits
 
-- Solo Windows + WSL per ora: il codice WSL/PTY è Windows-first (`wsl.exe`, ConPTY via portable-pty).
-- Le board sono file JSON per workspace (`boards/`), come l'elenco dei workspace, sullo stesso `store/`; i task conclusi
-  oltre i 200 più recenti passano a un archivio `.jsonl` che l'app non rilegge.
-- Lo schedule è un file a parte (`schedule.json`): le fasce sono globali, ogni workspace sceglie se rispettarle
-  (`use_schedule`).
-- JSON invece di SQLite: adeguato per poche centinaia di workspace; la persistenza è isolata in `store/` e in chi lo usa
-  (`workspaces/store.rs`, `board/persist.rs`), quindi migrabile in futuro.
-- Nessuna cifratura dei dati: i path sono dati locali non sensibili. Il canale locale degli hook e dell'MCP è invece
-  autenticato per sessione (segreto casuale per terminale, `automation/auth.rs`) e ascolta solo su `127.0.0.1`.
-- Downgrade non supportato: un file con busta letto da una versione precedente viene messo da parte come corrotto (vedi
-  "`store/`").
-- Bundle JS ~1,2 MB (React, xterm.js, React Flow): accettabile per app desktop, valutabile code-splitting se cresce.
+- Only Windows + WSL for now: the WSL/PTY code is Windows-first (`wsl.exe`, ConPTY via portable-pty).
+- The boards are JSON files per workspace (`boards/`), like the workspace list, on the same `store/`;
+  the concluded tasks beyond the 200 most recent move to a `.jsonl` archive the app doesn't reread.
+- The schedule is a separate file (`schedule.json`): the windows are global, each workspace chooses
+  whether to respect them (`use_schedule`).
+- JSON instead of SQLite: adequate for a few hundred workspaces; persistence is isolated in `store/`
+  and in its users (`workspaces/store.rs`, `board/persist.rs`), so it's migratable in the future.
+- No data encryption: the paths are local, non-sensitive data. The hooks' and MCP's local channel is
+  instead authenticated per session (a random secret per terminal, `automation/auth.rs`) and listens
+  only on `127.0.0.1`.
+- Downgrade unsupported: a file with an envelope read by an earlier version is set aside as corrupt
+  (see "`store/`").
+- JS bundle ~1.2 MB (React, xterm.js, React Flow): acceptable for a desktop app, code-splitting worth
+  evaluating if it grows.
 
-## Comandi utili
+## Useful commands
 
-- `npm run tauri dev` — avvio app in sviluppo
-- `npm run build` — typecheck + build frontend
-- `cargo check` (in `src-tauri/`) — typecheck backend
-- Tutti gli altri (lint, format, typecheck, test, bindings, bump) sono elencati in [CONTRIBUTING.md](../CONTRIBUTING.md).
+- `npm run tauri dev` — start the app in development
+- `npm run build` — typecheck + frontend build
+- `cargo check` (in `src-tauri/`) — backend typecheck
+- All the others (lint, format, typecheck, test, bindings, bump) are listed in
+  [CONTRIBUTING.md](../CONTRIBUTING.md).

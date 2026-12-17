@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
-import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DIALOG_COMPACT,
+} from "./ui/dialog";
 import { useStore } from "../hooks/useStore";
 import { closeWorkspaceLocation } from "../app/actions/settings";
 import { changeWorkspaceLocation } from "../app/actions/workspaces";
@@ -56,7 +64,7 @@ export default function WorkspaceLocationDialog() {
         if (!o) closeWorkspaceLocation();
       }}
     >
-      <DialogContent>
+      <DialogContent className={DIALOG_COMPACT}>
         <DialogHeader>
           <DialogTitle>Cambia cartella di {ws.name}</DialogTitle>
         </DialogHeader>

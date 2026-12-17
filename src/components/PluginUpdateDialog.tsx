@@ -9,10 +9,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DIALOG_COMPACT,
 } from "./ui/dialog";
 import { Button } from "./ui/button";
 import { api } from "../lib/tauri";
 import type { OutdatedPlugin, PluginUpdateResult } from "../lib/tauri";
+import { cn } from "../lib/utils";
 
 type Phase = "ask" | "updating" | "failed" | "error";
 
@@ -68,7 +70,7 @@ export default function PluginUpdateDialog({ outdated, onClose, onBeforeRestart 
         if (!o && !updating) onClose();
       }}
     >
-      <DialogContent className={updating ? "[&>button:last-child]:hidden" : undefined}>
+      <DialogContent className={cn(DIALOG_COMPACT, updating && "[&>button:last-child]:hidden")}>
         {phase === "ask" && (
           <>
             <DialogHeader>

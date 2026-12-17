@@ -28,6 +28,8 @@ export function toSessionTab(tab: TabEntry, rt: TabRuntime | undefined, withTitl
     title: withTitle ? rt?.title : undefined,
     agentId: rt?.agent?.agentId ?? tab.agentId,
     agentSessionId: rt?.agent?.agentSessionId,
+    ...(tab.pendingLaunch ? { pendingLaunch: true } : {}),
+    ...(tab.launchSettings ? { launchSettings: tab.launchSettings } : {}),
     botName: tab.bot,
   };
 }
@@ -143,9 +145,10 @@ export function restoredTabs(
       launchId: t.launchId,
       agentId: t.agentId,
       command: t.command,
-      startCommand: restoreCommand(t, profiles),
+      startCommand: t.pendingLaunch ? t.command : restoreCommand(t, profiles),
       bot: names.get(t.tabId)!,
-      restored: true,
+      ...(t.launchSettings ? { launchSettings: t.launchSettings } : {}),
+      ...(t.pendingLaunch ? { pendingLaunch: true } : { restored: true }),
     };
   });
   return { tabs, runtime, unavailableAgents: [...unavailable] };

@@ -1,125 +1,121 @@
-# Headroom per le sessioni Pi — analisi e raccomandazione
+# Headroom for Pi sessions — analysis and recommendation
 
-> Solo analisi: nessuna modifica al codice dell'app in questo task.
-> Ambiente verificato: Windows, `pi` 1.6.0 (`@earendil-works/pi-coding-agent`),
+> Analysis only: no changes to the app's code in this task.
+> Verified environment: Windows, `pi` 1.6.0 (`@earendil-works/pi-coding-agent`),
 > `headroom` 0.45.0 (`C:\Users\jacob\.local\bin\headroom.exe`).
-> Tutti i path dei pacchetti citati si intendono sotto
-> `C:\Users\jacob\AppData\Roaming\npm\node_modules\@earendil-works\` (globale npm).
+> All the cited package paths are under
+> `C:\Users\jacob\AppData\Roaming\npm\node_modules\@earendil-works\` (global npm).
 
-## Sintesi
+## Summary
 
-- **Pi NON legge `ANTHROPIC_BASE_URL` né `OPENAI_BASE_URL`** per l'URL del
-  provider: l'endpoint è deciso dal campo `baseUrl` del provider (default
-  cablato nel pacchetto, override solo da `models.json` o da un'estensione).
-  L'unica variabile d'ambiente "base URL" riconosciuta è `AZURE_OPENAI_BASE_URL`
-  (solo Azure). Verificato nel codice e con una prova negativa.
-- **Un'estensione Pi può cambiare il `baseUrl` a runtime** con
-  `pi.registerProvider("anthropic", { baseUrl: "…" })` (o `"openai"`), senza
-  toccare `models.json`. Verificato nel codice, nella documentazione e con una
-  prova pratica positiva.
-- **Headroom espone sia l'API Anthropic sia il formato OpenAI** (e route
-  passthrough per Gemini/Vertex): `/v1/messages`, `/v1/chat/completions`,
-  `/v1/responses`. Verificato dall'output di `headroom proxy`.
-- **Prova pratica riuscita**: un `pi -p` instradato con `models.json` temporaneo
-  e, in un secondo test, con un'estensione `-e`, ha inviato `POST /v1/messages`
-  al proxy locale, che l'ha inoltrato ad `api.anthropic.com` (risposta 401 da
-  upstream perché la chiave era finta, ma la richiesta è passata dal proxy).
-- **Raccomandazione**: aggiungere un contratto core neutro (es. `ProxyRouting`)
-  che restituisce le variabili d'ambiente con cui un agente sceglie l'endpoint
-  del proxy. Claude Code restituisce `ANTHROPIC_BASE_URL`; Pi restituisce una
-  variabile letta dalla sua estensione `cli-companion-notify`, che a sua volta
-  chiama `pi.registerProvider("anthropic", { baseUrl })`. Il core smette di
-  fare `agent_id == CLAUDE_CODE_ID`.
+- **Pi does NOT read `ANTHROPIC_BASE_URL` nor `OPENAI_BASE_URL`** for the provider's
+  URL: the endpoint is decided by the provider's `baseUrl` field (default hard-coded
+  in the package, override only from `models.json` or an extension). The only "base
+  URL" environment variable recognised is `AZURE_OPENAI_BASE_URL` (Azure only).
+  Verified in the code and with a negative test.
+- **A Pi extension can change the `baseUrl` at runtime** with
+  `pi.registerProvider("anthropic", { baseUrl: "…" })` (or `"openai"`), without
+  touching `models.json`. Verified in the code, in the documentation, and with a
+  positive practical test.
+- **Headroom exposes both the Anthropic API and the OpenAI format** (and passthrough
+  routes for Gemini/Vertex): `/v1/messages`, `/v1/chat/completions`, `/v1/responses`.
+  Verified from the output of `headroom proxy`.
+- **Successful practical test**: a `pi -p` routed with a temporary `models.json` and,
+  in a second test, with an `-e` extension, sent `POST /v1/messages` to the local
+  proxy, which forwarded it to `api.anthropic.com` (401 response from upstream
+  because the key was fake, but the request went through the proxy).
+- **Recommendation**: add a neutral core contract (e.g. `ProxyRouting`) that returns
+  the environment variables with which an agent chooses the proxy's endpoint. Claude
+  Code returns `ANTHROPIC_BASE_URL`; Pi returns a variable read by its
+  `cli-companion-notify` extension, which in turn calls
+  `pi.registerProvider("anthropic", { baseUrl })`. The core stops doing
+  `agent_id == CLAUDE_CODE_ID`.
 
 ---
 
-## 1. Pi legge `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`?
+## 1. Does Pi read `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`?
 
-**No.** Il modo in cui Pi sceglie l'URL del provider è il campo `baseUrl` del
-provider, non una variabile d'ambiente dedicata.
+**No.** The way Pi chooses the provider's URL is the provider's `baseUrl` field, not a
+dedicated environment variable.
 
-Prove (verificate nel pacchetto installato):
+Evidence (verified in the installed package):
 
-| Prova | Dove | Cosa dice |
+| Check | Where | What it says |
 | --- | --- | --- |
-| Il provider Anthropic ha un default cablato | `node_modules/@earendil-works/pi-ai/dist/providers/anthropic.js:65` | `baseUrl: "https://api.anthropic.com"` |
-| Il provider OpenAI ha un default cablato | `node_modules/@earendil-works/pi-ai/dist/providers/openai.js:11` | `baseUrl: "https://api.openai.com/v1"` |
-| Il client Anthropic usa sempre `model.baseUrl` | `node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js:972,987,1017,1028` | `baseURL: model.baseUrl` in `createClient` |
-| Il client OpenAI Chat Completions usa `model.baseUrl` | `node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js:544` | `baseURL: model.baseUrl` |
-| Il client OpenAI Responses usa `model.baseUrl` | `node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js:236` | `baseURL: model.baseUrl` |
+| The Anthropic provider has a hard-coded default | `node_modules/@earendil-works/pi-ai/dist/providers/anthropic.js:65` | `baseUrl: "https://api.anthropic.com"` |
+| The OpenAI provider has a hard-coded default | `node_modules/@earendil-works/pi-ai/dist/providers/openai.js:11` | `baseUrl: "https://api.openai.com/v1"` |
+| The Anthropic client always uses `model.baseUrl` | `node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js:972,987,1017,1028` | `baseURL: model.baseUrl` in `createClient` |
+| The OpenAI Chat Completions client uses `model.baseUrl` | `node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js:544` | `baseURL: model.baseUrl` |
+| The OpenAI Responses client uses `model.baseUrl` | `node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js:236` | `baseURL: model.baseUrl` |
 
-Il riferimento a `ANTHROPIC_BASE_URL` esiste solo **dentro l'SDK Anthropic
-vendored** (`dist/bundle/chunks/chunk-7CBJINYJ.js`): il costruttore della classe
-`BaseAnthropic` ha `baseURL = readEnv("ANTHROPIC_BASE_URL")` come valore di
-default. Ma Pi costruisce il client passando **esplicitamente**
-`baseURL: model.baseUrl`, quindi quel default dell'SDK non viene mai usato:
-`ANTHROPIC_BASE_URL` è di fatto ignorata dal provider Anthropic di Pi.
+The reference to `ANTHROPIC_BASE_URL` exists only **inside the vendored Anthropic
+SDK** (`dist/bundle/chunks/chunk-7CBJINYJ.js`): the `BaseAnthropic` class's constructor
+has `baseURL = readEnv("ANTHROPIC_BASE_URL")` as its default value. But Pi builds the
+client passing **explicitly** `baseURL: model.baseUrl`, so that SDK default is never
+used: `ANTHROPIC_BASE_URL` is in fact ignored by Pi's Anthropic provider.
 
-Per OpenAI la ricerca di `OPENAI_BASE_URL` nel `dist` trova solo occorrenze di
-`AZURE_OPENAI_BASE_URL` (substring): non esiste una lettura autonoma di
-`OPENAI_BASE_URL`.
+For OpenAI, searching for `OPENAI_BASE_URL` in `dist` finds only occurrences of
+`AZURE_OPENAI_BASE_URL` (substring): there's no standalone read of `OPENAI_BASE_URL`.
 
-Anche l'help di `pi` e la documentazione lo confermano:
+The `pi` help and the documentation confirm it too:
 
-- `pi --help` (sezione "Environment Variables") elenca solo chiavi API e
+- `pi --help` ("Environment Variables" section) lists only API keys and
   `AZURE_OPENAI_BASE_URL` / `AZURE_OPENAI_RESOURCE_NAME` / `AZURE_OPENAI_API_VERSION`;
-  nessun `ANTHROPIC_BASE_URL` o `OPENAI_BASE_URL` generico.
-- `docs/environment-variables.md`: per l'outbound HTTP ci sono solo
-  `HTTP_PROXY` / `HTTPS_PROXY` (proxy di rete, non endpoint del modello).
-- `docs/providers.md`: per Anthropic sono documentati `ANTHROPIC_API_KEY`,
-  `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_OAUTH_TOKEN` e la workload identity
-  federation; nessuna variabile base URL. L'unica base URL via ambiente è
-  `AZURE_OPENAI_BASE_URL` (Azure).
+  no generic `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL`.
+- `docs/environment-variables.md`: for outbound HTTP there are only `HTTP_PROXY` /
+  `HTTPS_PROXY` (network proxy, not the model endpoint).
+- `docs/providers.md`: for Anthropic, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+  `ANTHROPIC_OAUTH_TOKEN`, and workload identity federation are documented; no base URL
+  variable. The only base URL via environment is `AZURE_OPENAI_BASE_URL` (Azure).
 
-**Conclusione verificata**: impostare `ANTHROPIC_BASE_URL` o `OPENAI_BASE_URL`
-non instrada Pi sul proxy. Il punto 4 lo conferma con una prova negativa.
+**Verified conclusion**: setting `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` doesn't route
+Pi through the proxy. Point 4 confirms it with a negative test.
 
 ---
 
-## 2. Un'estensione Pi può cambiare il `baseUrl` a runtime?
+## 2. Can a Pi extension change the `baseUrl` at runtime?
 
-**Sì.** L'API pubblica delle estensioni espone `registerProvider`, con un
-`ProviderConfig` che ammette `baseUrl`. Si può "ridirezionare" un provider
-esistente registrando solo i campi da cambiare, conservando catalogo modelli,
-autenticazione e implementazione API built-in.
+**Yes.** The extensions' public API exposes `registerProvider`, with a `ProviderConfig`
+that allows `baseUrl`. You can "redirect" an existing provider by registering only the
+fields to change, keeping the model catalogue, authentication, and built-in API
+implementation.
 
-Prove:
+Evidence:
 
-- Tipo `ExtensionAPI` (pubblico): `dist/core/extensions/types.d.ts:1404`
+- `ExtensionAPI` type (public): `dist/core/extensions/types.d.ts:1404`
   `registerProvider(name: string, config: ProviderConfig): void;`
-  e `:1418` `unregisterProvider(name: string): void;`.
-- `ProviderConfig` (pubblico): `dist/core/extensions/types.d.ts:1459-1463`,
-  campo `baseUrl?: string;` ("Base URL for the API endpoint").
-- Esempio nel docblock: `dist/core/extensions/types.d.ts:1385` commenta
-  `// Override baseUrl for an existing provider` con
+  and `:1418` `unregisterProvider(name: string): void;`.
+- `ProviderConfig` (public): `dist/core/extensions/types.d.ts:1459-1463`, field
+  `baseUrl?: string;` ("Base URL for the API endpoint").
+- Example in the docblock: `dist/core/extensions/types.d.ts:1385` comments
+  `// Override baseUrl for an existing provider` with
   `pi.registerProvider("anthropic", { baseUrl: "https://proxy.example.com" });`.
-- `docs/custom-provider.md`, sezione "Redirect an existing provider":
-  registrare solo i campi da cambiare mantiene cataloghi/autenticazione/API.
-- `docs/models.md`, sezione "Configure a compatible endpoint":
-  "To route a built-in provider through a proxy, set only its `baseUrl`".
+- `docs/custom-provider.md`, section "Redirect an existing provider": registering only
+  the fields to change keeps catalogues/authentication/API.
+- `docs/models.md`, section "Configure a compatible endpoint": "To route a built-in
+  provider through a proxy, set only its `baseUrl`".
 
-Verifica pratica (punto 4): un'estensione minima caricata con `pi -e` che fa
-`pi.registerProvider("anthropic", { baseUrl: "http://127.0.0.1:8791" })` ha
-instradato la richiesta sul proxy.
+Practical verification (point 4): a minimal extension loaded with `pi -e` that does
+`pi.registerProvider("anthropic", { baseUrl: "http://127.0.0.1:8791" })` routed the
+request through the proxy.
 
-Per cli-companion l'alternativa `models.json` **non è perseguibile**: le regole
-dell'integrazione Pi (`agents/pi_agent/mod.rs`) impongono di non modificare mai
-`settings.json` o `models.json` dell'utente. L'estensione `cli-companion-notify`
-è invece già installata dall'app e non tocca la configurazione: è la strada
-compatibile con il vincolo.
+For cli-companion the `models.json` alternative **isn't viable**: the Pi integration's
+rules (`agents/pi_agent/mod.rs`) require never modifying the user's `settings.json` or
+`models.json`. The `cli-companion-notify` extension instead is already installed by the
+app and doesn't touch the configuration: it's the path compatible with the constraint.
 
-Nota di meccanica: la registrazione fatta **nella factory dell'estensione**
-(prima dell'avvio della sessione) è disponibile per la selezione dei modelli
-all'avvio; dopo il load iniziale `registerProvider` ha effetto immediato
-(`dist/core/extensions/runner.js:312-328`, commento "From this point on,
-provider registration/unregistration takes effect immediately").
+Mechanics note: registration done **in the extension's factory** (before the session
+starts) is available for model selection at startup; after the initial load
+`registerProvider` takes effect immediately (`dist/core/extensions/runner.js:312-328`,
+comment "From this point on, provider registration/unregistration takes effect
+immediately").
 
 ---
 
-## 3. Headroom supporta solo Anthropic o anche OpenAI/altri?
+## 3. Does Headroom support only Anthropic or also OpenAI/others?
 
-**Entrambi.** L'avvio del proxy stampa la tabella di routing; per il test ho
-usato `--no-optimize` (passthrough), ma le route sono le stesse:
+**Both.** The proxy's startup prints the routing table; for the test I used
+`--no-optimize` (passthrough), but the routes are the same:
 
 ```text
 Routing:
@@ -130,7 +126,7 @@ Routing:
   /v1/projects/.../publishers/... → https://us-central1-aiplatform.googleapis.com
 ```
 
-`headroom proxy --help` documenta esplicitamente i due utilizzi principali:
+`headroom proxy --help` explicitly documents the two main uses:
 
 ```text
 Usage with Claude Code:
@@ -140,22 +136,22 @@ Usage with OpenAI-compatible clients:
     OPENAI_BASE_URL=http://localhost:8787/v1 your-app
 ```
 
-In più `--backend` accetta `anthropic` (direct), `bedrock` (AWS), `openrouter`,
-`anyllm`, `litellm-<provider>`; esistono opzioni per reindirizzare gli upstream
-(`--anthropic-api-url`, `--openai-api-url`, `--gemini-api-url`,
-`--vertex-api-url`, …). Quindi Headroom non è un proxy solo-Anthropic: espone
-sia il protocollo Anthropic Messages sia OpenAI Chat Completions/Responses (più
-route passthrough per Gemini e Vertex).
+Moreover `--backend` accepts `anthropic` (direct), `bedrock` (AWS), `openrouter`,
+`anyllm`, `litellm-<provider>`; there are options to redirect the upstreams
+(`--anthropic-api-url`, `--openai-api-url`, `--gemini-api-url`, `--vertex-api-url`, …).
+So Headroom isn't an Anthropic-only proxy: it exposes both the Anthropic Messages
+protocol and OpenAI Chat Completions/Responses (plus passthrough routes for Gemini and
+Vertex).
 
-Endpoints di servizio: `GET /livez`, `/readyz`, `/health`, `/stats`,
-`/stats-history`, `/metrics`.
+Service endpoints: `GET /livez`, `/readyz`, `/health`, `/stats`, `/stats-history`,
+`/metrics`.
 
 ---
 
-## 4. Prova pratica
+## 4. Practical test
 
-Obiettivo: avviare `headroom proxy` su una porta libera, far passare una
-richiesta di `pi` e osservarla dal lato proxy.
+Goal: start `headroom proxy` on a free port, let a `pi` request pass, and observe it from
+the proxy side.
 
 ### Setup
 
@@ -163,32 +159,31 @@ richiesta di `pi` e osservarla dal lato proxy.
 headroom proxy --port 8791 --no-optimize --log-messages --log-file ./proxy.log
 ```
 
-Proxy attivo su `http://127.0.0.1:8791` (verificato con `GET /livez` → 200).
-Ho usato la porta 8791 per non toccare il proxy dell'app già in esecuzione
-sulla porta configurata (8787).
+Proxy active on `http://127.0.0.1:8791` (verified with `GET /livez` → 200). I used port
+8791 so as not to touch the app's proxy already running on the configured port (8787).
 
-Chiave Anthropic finta `sk-ant-...` per far arrivare Pi fino alla chiamata HTTP
-(senza chiave Pi si ferma prima, con "No API key for provider: anthropic").
-L'upstream reale risponde 401 "invalid x-api-key": costa zero ed è la conferma
-che la richiesta è stata inoltrata.
+Fake Anthropic key `sk-ant-...` to make Pi reach the HTTP call (without a key Pi stops
+earlier, with "No API key for provider: anthropic"). The real upstream answers 401
+"invalid x-api-key": it costs zero and it's the confirmation that the request was
+forwarded.
 
-### Test A — override con `models.json` in una `PI_CODING_AGENT_DIR` temporanea
+### Test A — override with `models.json` in a temporary `PI_CODING_AGENT_DIR`
 
 ```text
 agent/models.json:
 { "providers": { "anthropic": { "baseUrl": "http://127.0.0.1:8791" } } }
 
 PI_CODING_AGENT_DIR=<tmp>/agent ANTHROPIC_API_KEY=sk-ant-fake PI_OFFLINE=1 \
-  pi -p --no-session "Rispondi solo: OK"
+  pi -p --no-session "Reply only: OK"
 ```
 
-Output di `pi`:
+`pi` output:
 
 ```text
 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}, ...}
 ```
 
-Il log del proxy mostra la richiesta **in entrata** e l'inoltro **in uscita**:
+The proxy log shows the **inbound** request and the **outbound** forwarding:
 
 ```text
 event=proxy_inbound_request method=POST path=/v1/messages ...
@@ -199,9 +194,9 @@ Upstream provider returned an error; forwarding it to the client
   status=401 url=https://api.anthropic.com/v1/messages
 ```
 
-→ il percorso `pi → proxy → api.anthropic.com` funziona.
+→ the path `pi → proxy → api.anthropic.com` works.
 
-### Test B — override con un'estensione `-e` (senza `models.json`)
+### Test B — override with an `-e` extension (without `models.json`)
 
 ```text
 redirect.ts:
@@ -209,76 +204,72 @@ export default function (pi: any) {
   pi.registerProvider("anthropic", { baseUrl: "http://127.0.0.1:8791" });
 }
 
-pi -p --no-session -e ./redirect.ts "Rispondi solo: OK"
+pi -p --no-session -e ./redirect.ts "Reply only: OK"
 ```
 
-Seconda richiesta `POST /v1/messages` registrata dal proxy (stesso
-`user-agent: pi/1.6.0`, stesso inoltro e 401 upstream).
+Second `POST /v1/messages` request recorded by the proxy (same `user-agent: pi/1.6.0`,
+same forwarding and 401 upstream).
 
-→ l'API `registerProvider` ridireziona il provider Anthropic a runtime, senza
-toccare `models.json`.
+→ the `registerProvider` API redirects the Anthropic provider at runtime, without
+touching `models.json`.
 
-### Test C — prova negativa: `ANTHROPIC_BASE_URL` da sola non instrada
+### Test C — negative test: `ANTHROPIC_BASE_URL` alone doesn't route
 
 ```text
-PI_CODING_AGENT_DIR=<tmp vuoto> ANTHROPIC_BASE_URL=http://127.0.0.1:8791 \
-  ANTHROPIC_API_KEY=sk-ant-fake PI_OFFLINE=1 pi -p --no-session "Rispondi solo: OK"
+PI_CODING_AGENT_DIR=<empty tmp> ANTHROPIC_BASE_URL=http://127.0.0.1:8791 \
+  ANTHROPIC_API_KEY=sk-ant-fake PI_OFFLINE=1 pi -p --no-session "Reply only: OK"
 ```
 
-`pi` riceve comunque il 401, ma il proxy **non registra nessuna nuova richiesta**
-(il conteggio di `POST /v1/messages` in entrata resta invariato). Pi ha chiamato
-direttamente `api.anthropic.com`.
+`pi` receives the 401 anyway, but the proxy **records no new request** (the count of
+inbound `POST /v1/messages` stays unchanged). Pi called `api.anthropic.com` directly.
 
-→ conferma del punto 1: `ANTHROPIC_BASE_URL` è ignorata dal provider Anthropic
-di Pi.
+→ confirmation of point 1: `ANTHROPIC_BASE_URL` is ignored by Pi's Anthropic provider.
 
-### Pulizia
+### Cleanup
 
-Ho terminato **solo** il proxy che ho avviato io (porta 8791); il proxy
-dell'app sulla 8787 è rimasto attivo e intatto.
+I terminated **only** the proxy I started myself (port 8791); the app's proxy on 8787
+stayed active and intact.
 
 ---
 
-## 5. Come estendere il core senza nominare agenti
+## 5. How to extend the core without naming agents
 
-Il vincolo architetturale (`agents/architecture.rs`, `tests/architecture.test.mjs`)
-impedisce di scrivere nel core un `if agent == "pi-agent"` o di conoscere i
-dettagli di Pi. Oggi `headroom/launch.rs` fa proprio questo con Claude Code
-(`agent_id != CLAUDE_CODE_ID`, righe 5, 81) e con la costante
-`BASE_URL_VAR = "ANTHROPIC_BASE_URL"` (riga 10).
+The architectural constraint (`agents/architecture.rs`, `tests/architecture.test.mjs`)
+prevents writing an `if agent == "pi-agent"` in the core or knowing Pi's details. Today
+`headroom/launch.rs` does exactly that with Claude Code (`agent_id != CLAUDE_CODE_ID`,
+lines 5, 81) and with the `BASE_URL_VAR = "ANTHROPIC_BASE_URL"` constant (line 10).
 
-### Contratto proposto: `ProxyRouting`
+### Proposed contract: `ProxyRouting`
 
-Nuovo file `agents/contracts/proxy_routing.rs` (stesso schema degli altri
-contratti: un trait + i tipi, nessun default "non supportato"):
+New file `agents/contracts/proxy_routing.rs` (same pattern as the other contracts: a
+trait + the types, no "unsupported" default):
 
 ```rust
-/// Come un agente si fa instradare verso un proxy del provider.
+/// How an agent is routed toward a provider proxy.
 pub trait ProxyRouting: Sync {
-    /// Variabili d'ambiente da impostare sul processo dell'agente affinché
-    /// usi `base_url` come endpoint del provider. `None` = l'agente non è
-    /// instradabile da questo proxy (la sessione parte diretta).
+    /// Environment variables to set on the agent process so it uses
+    /// `base_url` as the provider endpoint. `None` = the agent isn't
+    /// routable by this proxy (the session starts direct).
     fn proxy_env(&self, base_url: &str) -> Option<Vec<(String, String)>>;
 }
 ```
 
-Aggiunte collegate (meccaniche, come per ogni nuovo contratto):
+Related additions (mechanical, like for every new contract):
 
 - `agents/contracts/mod.rs`: `mod proxy_routing;` + re-export.
-- `agents/contracts/capabilities.rs`: campo
-  `pub proxy_routing: Option<&'a dyn ProxyRouting>`, variante
-  `Capability::ProxyRouting`, aggiornamento di `declared()` e del test di
-  serializzazione.
-- `agents/conformance.rs`: aggiungere `proxy_routing` alla lista `present`
-  in `core()` (così `declared()` resta coerente) e, volendo, una verifica che
-  le variabili restituite superino `is_valid_env_name` / `is_valid_env_value`.
-- `agents/testing.rs` (e `test_registry.rs`): aggiungere il campo ai
-  `FakeIntegration` usati nei test, come per gli altri contratti.
+- `agents/contracts/capabilities.rs`: field
+  `pub proxy_routing: Option<&'a dyn ProxyRouting>`, variant `Capability::ProxyRouting`,
+  update of `declared()` and the serialization test.
+- `agents/conformance.rs`: add `proxy_routing` to the `present` list in `core()` (so
+  `declared()` stays consistent) and, optionally, a check that the returned variables
+  pass `is_valid_env_name` / `is_valid_env_value`.
+- `agents/testing.rs` (and `test_registry.rs`): add the field to the `FakeIntegration`s
+  used in tests, as for the other contracts.
 
-### Modifica a `headroom/launch.rs`
+### Change to `headroom/launch.rs`
 
-`launch_env` smette di confrontare `agent_id` con una costante e chiede il
-contratto all'integrazione risolta:
+`launch_env` stops comparing `agent_id` with a constant and asks the resolved
+integration for the contract:
 
 ```rust
 pub fn launch_env(agent_id: &str, kind: TargetKind, patience: Patience) -> HeadroomLaunch {
@@ -286,7 +277,7 @@ pub fn launch_env(agent_id: &str, kind: TargetKind, patience: Patience) -> Headr
     if !settings.enabled || kind != TargetKind::Windows {
         return HeadroomLaunch::default();
     }
-    // Risoluzione dell'agente e del suo contratto di instradamento.
+    // Resolution of the agent and its routing contract.
     let Some(proxy) = crate::agents::registry::find(agent_id).ok()
         .and_then(|i| i.capabilities().proxy_routing)
     else {
@@ -295,7 +286,7 @@ pub fn launch_env(agent_id: &str, kind: TargetKind, patience: Patience) -> Headr
     let Some(env) = proxy.proxy_env(&settings.base_url()) else {
         return HeadroomLaunch::default();
     };
-    // "Già impostato" generico: per ogni variabile restituita.
+    // Generic "already set": for every returned variable.
     if let Some((name, _)) = env.iter().find(|(n, _)| env_override(n).is_some()) {
         return HeadroomLaunch::warn(format!(
             "Headroom is enabled but {name} is already set; the session starts without the Headroom proxy."
@@ -304,23 +295,22 @@ pub fn launch_env(agent_id: &str, kind: TargetKind, patience: Patience) -> Headr
     let url = settings.base_url();
     match ensure_proxy(&settings, patience) {
         Ensure::Ready => {}
-        Ensure::Starting => return HeadroomLaunch::warn(/* come oggi */),
+        Ensure::Starting => return HeadroomLaunch::warn(/* as today */),
         Ensure::Failed(err) => return HeadroomLaunch::warn(unreachable_warning(&settings, &url, &err)),
     }
     HeadroomLaunch { env, warning: None }
 }
 ```
 
-`decide` resta la parte pura testabile, ma invece di `agent_id` e
-`parent_base_url` riceve l'esito del contratto (o una closure), così i test
-unitari coprono: disabilitato, non-Windows, agente senza contratto, contratto
-che dà `None`, variabile già presente, proxy irraggiungibile/che parte, proxy
-pronto. `merge_env` non cambia.
+`decide` remains the pure, testable part, but instead of `agent_id` and `parent_base_url`
+it receives the contract's outcome (or a closure), so the unit tests cover: disabled,
+non-Windows, agent without contract, contract giving `None`, variable already present,
+proxy unreachable/starting, proxy ready. `merge_env` doesn't change.
 
-### Modifica a Claude Code
+### Change to Claude Code
 
-Nuovo file `agents/claude_code/proxy_routing.rs` che sposta la conoscenza
-specifica (oggi in `headroom/launch.rs`) dentro l'integrazione:
+New file `agents/claude_code/proxy_routing.rs` that moves the specific knowledge (today
+in `headroom/launch.rs`) inside the integration:
 
 ```rust
 impl ProxyRouting for ClaudeCode {
@@ -330,17 +320,17 @@ impl ProxyRouting for ClaudeCode {
 }
 ```
 
-Aggiungere `proxy_routing: Some(self)` in `capabilities()` di `claude_code` e
-rimuovere `BASE_URL_VAR`/`CLAUDE_CODE_ID` da `headroom/launch.rs` (il warning
-diventa generico, usa il nome restituito dal contratto).
+Add `proxy_routing: Some(self)` in `claude_code`'s `capabilities()` and remove
+`BASE_URL_VAR`/`CLAUDE_CODE_ID` from `headroom/launch.rs` (the warning becomes generic,
+using the name returned by the contract).
 
-### Modifica a Pi
+### Change to Pi
 
-Nuovo file `agents/pi_agent/proxy_routing.rs`:
+New file `agents/pi_agent/proxy_routing.rs`:
 
 ```rust
-/// Variabile letta dall'estensione `cli-companion-notify` per ridirezionare il
-/// provider Anthropic (Pi non legge ANTHROPIC_BASE_URL/OPENAI_BASE_URL).
+/// Variable read by the `cli-companion-notify` extension to redirect the
+/// Anthropic provider (Pi doesn't read ANTHROPIC_BASE_URL/OPENAI_BASE_URL).
 const HEADROOM_BASE_URL: &str = "CLI_COMPANION_HEADROOM_BASE_URL";
 
 impl ProxyRouting for PiAgent {
@@ -350,10 +340,10 @@ impl ProxyRouting for PiAgent {
 }
 ```
 
-Aggiungere `proxy_routing: Some(self)` in `capabilities()` di `pi_agent`.
+Add `proxy_routing: Some(self)` in `pi_agent`'s `capabilities()`.
 
-Modifica a `agents/pi_agent/extension.ts`: all'inizio della factory (dopo il
-guard `active()`), leggere la variabile e registrare il redirect:
+Change to `agents/pi_agent/extension.ts`: at the start of the factory (after the
+`active()` guard), read the variable and register the redirect:
 
 ```ts
 export default function (pi: any) {
@@ -362,128 +352,121 @@ export default function (pi: any) {
   if (headroom) {
     try { pi.registerProvider("anthropic", { baseUrl: headroom }) } catch {}
   }
-  // ... resto invariato (registerMcpServer, eventi, ecc.)
+  // ... rest unchanged (registerMcpServer, events, etc.)
 }
 ```
 
-Perché funziona: la factory dell'estensione viene eseguita all'avvio di Pi, e
-`registerProvider` in quel momento è disponibile per la selezione dei modelli
-(punto 2). L'estensione è già installata dall'integrazione Pi in
-`<agent dir>/extensions/cli-companion-notify/`; nessun file di configurazione
-di Pi (`settings.json`, `models.json`) viene toccato. Fuori da un terminale
-gestito (`CLI_COMPANION_SESSION` assente) l'estensione resta inerte, quindi un
-`pi` normale dell'utente non cambia.
+Why it works: the extension's factory runs at Pi startup, and `registerProvider` at
+that moment is available for model selection (point 2). The extension is already
+installed by the Pi integration in `<agent dir>/extensions/cli-companion-notify/`; no
+Pi configuration file (`settings.json`, `models.json`) is touched. Outside a managed
+terminal (no `CLI_COMPANION_SESSION`) the extension stays inert, so a user's normal `pi`
+doesn't change.
 
-Scelta del nome della variabile: `CLI_COMPANION_HEADROOM_BASE_URL` è coerente
-con `CLI_COMPANION_SESSION` (variabile del core già letta dall'estensione) e
-chiarisce che è un valore impostato dall'app, non dall'utente. In alternativa
-un nome neutro `HEADROOM_PROXY_URL`; da decidere in fase di implementazione,
-tenendo presente che la variabile passa per `WSLENV` su WSL.
+Choice of variable name: `CLI_COMPANION_HEADROOM_BASE_URL` is consistent with
+`CLI_COMPANION_SESSION` (a core variable already read by the extension) and makes clear
+it's a value set by the app, not the user. Alternatively a neutral name
+`HEADROOM_PROXY_URL`; to be decided at implementation time, keeping in mind that the
+variable passes through `WSLENV` on WSL.
 
-### Cosa fare per WSL
+### What to do for WSL
 
-Oggi Headroom si applica solo a `TargetKind::Windows` (`launch.rs:81`) e la
-proposta mantiene quel limite. Il motivo: `settings.base_url()` è
-`http://127.0.0.1:<porta>`, ma dentro WSL2 `127.0.0.1` è la VM Linux, non
-l'host Windows dove gira il proxy. Per WSL servirebbe:
+Today Headroom applies only to `TargetKind::Windows` (`launch.rs:81`) and the proposal
+keeps that limit. The reason: `settings.base_url()` is `http://127.0.0.1:<port>`, but
+inside WSL2 `127.0.0.1` is the Linux VM, not the Windows host where the proxy runs. For
+WSL you'd need:
 
-- risolvere l'indirizzo dell'host Windows dal lato WSL (IP dell'interfaccia
-  `vEthernet (WSL)`, o `host.docker.internal` con networking "mirrored", o il
-  nameserver di `/etc/resolv.conf`), oppure
-- usare il socket UDS (`headroom proxy --uds`, POSIX-only) esposto in una
-  directory condivisa `/mnt/…`, se praticabile.
+- to resolve the Windows host's address from the WSL side (the `vEthernet (WSL)`
+  interface's IP, or `host.docker.internal` with "mirrored" networking, or the nameserver
+  of `/etc/resolv.conf`), or
+- to use the UDS socket (`headroom proxy --uds`, POSIX-only) exposed in a shared
+  directory `/mnt/…`, if feasible.
 
-È lo stesso limite già esistente per Claude Code, quindi Pi non introduce nulla
-di nuovo: WSL resta un follow-up comune a entrambi.
+It's the same limit already existing for Claude Code, so Pi introduces nothing new: WSL
+remains a follow-up common to both.
 
 ---
 
-## Raccomandazione di implementazione
+## Implementation recommendation
 
-1. **Aggiungere il contratto `ProxyRouting`** (trait in
-   `agents/contracts/proxy_routing.rs`, campo in `Capabilities`, variante in
-   `Capability`, aggiornamenti a `declared()` e `conformance.rs`).
-2. **Rifattorizzare `headroom/launch.rs`** per risolvere l'integrazione via
-   `registry::find(agent_id)` e usare `capabilities().proxy_routing` al posto di
-   `agent_id == CLAUDE_CODE_ID`; il controllo "variabile già impostata" diventa
-   generico per ogni variabile restituita.
-3. **Spostare in `claude_code/`** la variabile `ANTHROPIC_BASE_URL` (nuovo
+1. **Add the `ProxyRouting` contract** (trait in `agents/contracts/proxy_routing.rs`,
+   field in `Capabilities`, variant in `Capability`, updates to `declared()` and
+   `conformance.rs`).
+2. **Refactor `headroom/launch.rs`** to resolve the integration via
+   `registry::find(agent_id)` and use `capabilities().proxy_routing` instead of
+   `agent_id == CLAUDE_CODE_ID`; the "variable already set" check becomes generic for
+   every returned variable.
+3. **Move `ANTHROPIC_BASE_URL` into `claude_code/`** (new
    `claude_code/proxy_routing.rs`).
-4. **In `pi_agent/`** implementare `ProxyRouting` (variabile
-   `CLI_COMPANION_HEADROOM_BASE_URL`) e far leggere alla `extension.ts` quella
-   variabile per chiamare `pi.registerProvider("anthropic", { baseUrl })`.
-5. **Ambito iniziale**: solo provider Anthropic su Windows, come oggi per
-   Claude Code. L'eventuale supporto OpenAI/altri per Pi è un'estensione
-   successiva (l'estensione può registrare `"openai"` con
-   `baseUrl + "/v1"`, perché Headroom espone `/v1/chat/completions` e
-   `/v1/responses`).
-6. **Documentazione**: nella stessa modifica, aggiornare
-   `docs/wiki/integrare-un-coding-agent.md` (la sezione Pi dichiara oggi
-   `env` vuoto nell'automazione e non parla di Headroom) e `docs/DESIGN.MD`
-   (`headroom/` non è più "solo Claude Code"). In questo task di sola analisi
-   i due file non sono stati toccati: è l'unico file di questo task
-   `docs/analisi/headroom-pi.md`.
+4. **In `pi_agent/`** implement `ProxyRouting` (variable
+   `CLI_COMPANION_HEADROOM_BASE_URL`) and have `extension.ts` read that variable to call
+   `pi.registerProvider("anthropic", { baseUrl })`.
+5. **Initial scope**: Anthropic provider only on Windows, as today for Claude Code. Any
+   OpenAI/other support for Pi is a later extension (the extension can register
+   `"openai"` with `baseUrl + "/v1"`, because Headroom exposes `/v1/chat/completions`
+   and `/v1/responses`).
+6. **Documentation**: in the same change, update
+   `docs/wiki/integrare-un-coding-agent.md` (the Pi section today declares an empty
+   `env` in automation and doesn't mention Headroom) and `docs/DESIGN.MD` (`headroom/`
+   is no longer "Claude Code only"). In this analysis-only task the two files weren't
+   touched: this `docs/analisi/headroom-pi.md` is the only file of this task.
 
-### Test da aggiungere/aggiornare
+### Tests to add/update
 
-- `headroom/launch.rs` (unit, sulla parte pura): i casi odierni riscritti in
-  termini di contratto/closure — disabilitato, non-Windows, agente senza
-  contratto → default; contratto `None` → default; variabile già presente →
-  warning; proxy irraggiungibile/che parte/pronto.
-- `claude_code/proxy_routing.rs` (unit): restituisce `ANTHROPIC_BASE_URL` con
-  il `base_url` passato.
-- `pi_agent/proxy_routing.rs` (unit): restituisce `CLI_COMPANION_HEADROOM_BASE_URL`.
-- `pi_agent/extension.rs` (unit): `index.ts` generato contiene la lettura di
-  `CLI_COMPANION_HEADROOM_BASE_URL` e la chiamata `registerProvider("anthropic", …)`.
-- `agents/conformance.rs`: la nuova variabile supera `is_valid_env_name` /
-  `is_valid_env_value` e `declared()` resta coerente.
-- Test architetturali Rust e JS: nessuna nuova violazione attesa (le stringhe
-  `ANTHROPIC_BASE_URL`, `CLI_COMPANION_HEADROOM_BASE_URL`, `anthropic` stanno
-  dentro le cartelle delle rispettive integrazioni e non sono token di agenti).
+- `headroom/launch.rs` (unit, on the pure part): today's cases rewritten in terms of
+  contract/closure — disabled, non-Windows, agent without contract → default; contract
+  `None` → default; variable already present → warning; proxy unreachable/starting/ready.
+- `claude_code/proxy_routing.rs` (unit): returns `ANTHROPIC_BASE_URL` with the passed
+  `base_url`.
+- `pi_agent/proxy_routing.rs` (unit): returns `CLI_COMPANION_HEADROOM_BASE_URL`.
+- `pi_agent/extension.rs` (unit): the generated `index.ts` contains the read of
+  `CLI_COMPANION_HEADROOM_BASE_URL` and the call `registerProvider("anthropic", …)`.
+- `agents/conformance.rs`: the new variable passes `is_valid_env_name` /
+  `is_valid_env_value` and `declared()` stays consistent.
+- Rust and JS architectural tests: no new violation expected (the strings
+  `ANTHROPIC_BASE_URL`, `CLI_COMPANION_HEADROOM_BASE_URL`, `anthropic` sit inside their
+  integrations' folders and aren't agent tokens).
 
-### Rischi e note
+### Risks and notes
 
-- **Pi richiede l'estensione installata**: la variabile da sola non instrada
-  Pi. Se l'estensione `cli-companion-notify` non è installata (integrazione Pi
-  non installata/aggiornata), la sessione parte comunque diretta, senza avviso
-  specifico. Da valutare se segnalarlo.
-- **Chiave/autenticazione**: il redirect preserva l'autenticazione built-in di
-  Pi (`ANTHROPIC_API_KEY`, OAuth, ecc.); non toccare `auth.json`.
-- **Versione di Pi**: l'API `registerProvider(name, config)` è stabile nella
-  1.x verificata (1.6.0). `version.rs` già limita l'integrazione alla major 1.
-- **Path del proxy**: per Anthropic il `baseUrl` va senza `/v1` (il client
-  aggiunge `/v1/messages`); per OpenAI andrebbe con `/v1`. L'estensione deve
-  conoscere questa convenzione per provider.
-- **Headroom in modalità default** (non `--no-optimize`) applica compressione e
-  CCR: nel log di prova è comparso un warning per il tool differito
-  `__pi_deferred_placeholder__` di Pi, innocuo in passthrough ma da ricontrollare
-  con l'ottimizzazione attiva (comportamento di compressione su richieste Pi).
-- **WSL**: fuori ambito iniziale (vedi sopra); non introdurre `127.0.0.1` per
-  WSL.
+- **Pi requires the extension installed**: the variable alone doesn't route Pi. If the
+  `cli-companion-notify` extension isn't installed (Pi integration not
+  installed/updated), the session starts direct anyway, without a specific warning. To be
+  evaluated whether to report it.
+- **Key/authentication**: the redirect preserves Pi's built-in authentication
+  (`ANTHROPIC_API_KEY`, OAuth, etc.); don't touch `auth.json`.
+- **Pi version**: the `registerProvider(name, config)` API is stable in the verified 1.x
+  (1.6.0). `version.rs` already limits the integration to major 1.
+- **Proxy path**: for Anthropic the `baseUrl` goes without `/v1` (the client adds
+  `/v1/messages`); for OpenAI it would go with `/v1`. The extension must know this
+  per-provider convention.
+- **Headroom in default mode** (not `--no-optimize`) applies compression and CCR: in the
+  test log a warning appeared for Pi's deferred tool `__pi_deferred_placeholder__`,
+  harmless in passthrough but to be rechecked with optimization active (compression
+  behaviour on Pi requests).
+- **WSL**: out of the initial scope (see above); don't introduce `127.0.0.1` for WSL.
 
 ---
 
-## Cosa resta da verificare
+## What remains to be verified
 
-- Prova end-to-end con Headroom in modalità **ottimizzazione attiva** (non
-  passthrough) e una chiave Anthropic reale: verificare che compressione/CCR non
-  rompano le richieste di Pi (in particolare il warning sul tool deferito).
-- Il provider **OpenAI** di Pi via Headroom (baseUrl `http://127.0.0.1:PORT/v1`):
-  qui solo dedotto dalle route di Headroom e dal codice di Pi, non provato.
-- La persistenza/sovrascrittura dell'estensione: assicurarsi che un
-  aggiornamento dell'estensione (marker/versione) reincluda la logica Headroom.
-- Il comportamento con `PI_CODING_AGENT_DIR` personalizzata e su WSL (vedi sopra).
-- Eventuale interazione con `--no-extensions` / `-ne`: se l'utente disabilita
-  le estensioni, Pi non si instrada (coerente: senza estensione non c'è
-  `registerProvider`).
+- An end-to-end test with Headroom in **optimization active** mode (not passthrough) and
+  a real Anthropic key: verify that compression/CCR don't break Pi's requests (in
+  particular the deferred tool warning).
+- Pi's **OpenAI** provider via Headroom (baseUrl `http://127.0.0.1:PORT/v1`): here only
+  deduced from Headroom's routes and Pi's code, not tested.
+- The extension's persistence/overwrite: make sure an extension update
+  (marker/version) re-includes the Headroom logic.
+- Behaviour with a custom `PI_CODING_AGENT_DIR` and on WSL (see above).
+- Any interaction with `--no-extensions` / `-ne`: if the user disables the extensions,
+  Pi isn't routed (consistent: without the extension there's no `registerProvider`).
 
-## Distinzione verificato / dedotto
+## Verified / deduced distinction
 
-- **Verificato**: Pi ignora `ANTHROPIC_BASE_URL`/`OPENAI_BASE_URL` (codice +
-  prova negativa); `registerProvider` cambia il `baseUrl` a runtime (codice +
-  prova positiva); Headroom espone route Anthropic e OpenAI (output di
-  `headroom proxy`); il round-trip `pi → proxy → api.anthropic.com` (log del
-  proxy).
-- **Dedotto** (non provato in questo task): il contratto `ProxyRouting` e i
-  file da toccare (descritti, non implementati); il routing del provider OpenAI
-  di Pi; il comportamento con ottimizzazione attiva; il funzionamento su WSL.
+- **Verified**: Pi ignores `ANTHROPIC_BASE_URL`/`OPENAI_BASE_URL` (code + negative test);
+  `registerProvider` changes the `baseUrl` at runtime (code + positive test); Headroom
+  exposes Anthropic and OpenAI routes (output of `headroom proxy`); the round-trip
+  `pi → proxy → api.anthropic.com` (proxy log).
+- **Deduced** (not tested in this task): the `ProxyRouting` contract and the files to
+  touch (described, not implemented); Pi's OpenAI provider routing; behaviour with
+  optimization active; operation on WSL.

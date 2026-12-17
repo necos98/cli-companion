@@ -138,6 +138,8 @@ export interface NewWorkspace {
   shell?: string;
 }
 
+export type ChatLaunchSettings = { model: string | null; effort: string | null };
+
 /** Header con il suono di `notify_sound_set` (`SOUND_KIND_HEADER` in `notify_sounds/commands.rs`). */
 const NOTIFY_SOUND_KIND_HEADER = "x-notify-sound-kind";
 
@@ -216,11 +218,11 @@ export const api = {
   /** Voci di avvio dei Bot agente per un workspace con quell'agente (`null` = il predefinito). */
   botLaunches: (workspaceAgent: string | null) => invoke<BotLaunch[]>("bot_launches", { workspaceAgent }),
   /** Costruisce l'avvio di un Bot per il tab `tabId` (il backend ne prepara l'ambiente); rifiuta con il motivo. */
-  botInteractiveLaunch: (workspaceId: string, botId: string, tabId: string) =>
-    invoke<BotTabLaunch>("bot_interactive_launch", { workspaceId, botId, tabId }),
+  botInteractiveLaunch: (workspaceId: string, botId: string, tabId: string, settings?: ChatLaunchSettings) =>
+    invoke<BotTabLaunch>("bot_interactive_launch", { workspaceId, botId, tabId, settings }),
   /** Rimette l'ambiente di un tab Bot ripristinato (senza ricaricare la skill); l'esito porta l'avviso se riparte senza le scelte del Bot. */
-  botRestoreEnv: (workspaceId: string, botId: string, agentId: string, tabId: string) =>
-    invoke<BotTabRestore>("bot_restore_env", { workspaceId, botId, agentId, tabId }),
+  botRestoreEnv: (workspaceId: string, botId: string, agentId: string, tabId: string, settings?: ChatLaunchSettings) =>
+    invoke<BotTabRestore>("bot_restore_env", { workspaceId, botId, agentId, tabId, settings }),
 
   headroomSettingsGet: () => invoke<HeadroomSettings>("headroom_settings_get"),
   headroomSettingsSet: (settings: HeadroomSettings) => invoke<HeadroomSettings>("headroom_settings_set", { settings }),
@@ -298,8 +300,8 @@ export const api = {
     invoke<ChatFeatures>("chat_open", { tabId, agentId, onEvent }),
 
   /** Con `attachments` (id dello staging) gli allegati passano nella cartella della sessione del tab. */
-  chatSend: (tabId: string, text: string, attachments: readonly string[] = []) =>
-    invoke<void>("chat_send", { tabId, text, attachments }),
+  chatSend: (tabId: string, text: string, attachments: readonly string[] = [], waitForReady = false) =>
+    invoke<void>("chat_send", { tabId, text, attachments, waitForReady }),
 
   chatInterrupt: (tabId: string) => invoke<void>("chat_interrupt", { tabId }),
 
@@ -326,7 +328,10 @@ export const api = {
    * Modello, ragionamento e modalita' del composer: cosa offre l'agente (letto dall'agente
    * nell'ambiente di `tabId`, in memoria per un'ora) e cosa cambia a sessione aperta.
    */
-  chatControls: (agentId: string, tabId?: string) => invoke<ChatControls>("chat_controls", { agentId, tabId }),
+  chatControls: (agentId: string, tabId?: string, workspaceId?: string | null) =>
+    invoke<ChatControls>("chat_controls", { agentId, tabId, workspaceId }),
+  chatInteractiveCommand: (agentId: string, settings: ChatLaunchSettings, tabId: string) =>
+    invoke<{ command: string; restore_command: string }>("chat_interactive_command", { agentId, settings, tabId }),
 
   chatSetModel: (tabId: string, model: string) => invoke<void>("chat_set_model", { tabId, model }),
 

@@ -3,7 +3,7 @@
 //! normalizzati, da inoltrare al frontend (vuoto = niente da dire).
 
 use super::limits::{MAX_ITEMS, MAX_TEXT_BYTES};
-use super::model::{ChatEvent, ChatItem, PermissionDecision, PermissionState};
+use super::model::{ChatEvent, ChatItem, ChatSessionUsage, PermissionDecision, PermissionState};
 use super::normalize::{cut, is_valid_id, normalize};
 use std::collections::HashMap;
 
@@ -13,6 +13,7 @@ pub struct ChatState {
     /// Posizione di ogni id in `items`.
     index: HashMap<String, usize>,
     closed: bool,
+    usage: Option<ChatSessionUsage>,
 }
 
 /// Testo e flag di un elemento che cresce a flusso.
@@ -36,6 +37,10 @@ impl ChatState {
             ChatEvent::Upsert { item } => self.upsert(normalize(item)),
             ChatEvent::AppendText { id, delta } => self.append_text(&id, delta),
             ChatEvent::Remove { id } => self.remove(&id),
+            ChatEvent::UsageUpdated { usage } => {
+                self.usage = Some(usage);
+                vec![ChatEvent::UsageUpdated { usage }]
+            }
             ChatEvent::Closed { reason } => {
                 self.closed = true;
                 vec![ChatEvent::Closed { reason }]
@@ -46,6 +51,10 @@ impl ChatState {
     /// Lo stato attuale come evento `Snapshot`.
     pub fn snapshot(&self) -> ChatEvent {
         ChatEvent::Snapshot { items: self.items.clone() }
+    }
+
+    pub fn usage_update(&self) -> Option<ChatEvent> {
+        self.usage.map(|usage| ChatEvent::UsageUpdated { usage })
     }
 
     /// La sorgente ha chiuso (`Closed` ricevuto).

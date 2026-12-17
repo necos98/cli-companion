@@ -5,8 +5,10 @@
 
 import type { ChatEvent } from "../bindings/ChatEvent.ts";
 import type { ChatItem } from "../bindings/ChatItem.ts";
+import type { ChatSessionUsage } from "../bindings/ChatSessionUsage.ts";
 
 export interface ChatViewState {
+  usage: ChatSessionUsage | null;
   /** Id delle voci, nell'ordine di arrivo. */
   order: string[];
   byId: Record<string, ChatItem>;
@@ -15,7 +17,7 @@ export interface ChatViewState {
   closedReason: string | null;
 }
 
-export const EMPTY_CHAT: ChatViewState = { order: [], byId: {}, closed: false, closedReason: null };
+export const EMPTY_CHAT: ChatViewState = { order: [], byId: {}, closed: false, closedReason: null, usage: null };
 
 const has = (byId: Record<string, ChatItem>, id: string): boolean => Object.prototype.hasOwnProperty.call(byId, id);
 
@@ -27,7 +29,7 @@ function snapshot(items: readonly ChatItem[], state: ChatViewState): ChatViewSta
     if (!has(byId, item.id)) order.push(item.id);
     byId[item.id] = item;
   }
-  return { order, byId, closed: state.closed, closedReason: state.closedReason };
+  return { ...state, order, byId };
 }
 
 function upsert(state: ChatViewState, item: ChatItem): ChatViewState {
@@ -55,6 +57,8 @@ function close(state: ChatViewState, reason: string | null): ChatViewState {
 /** Applica un evento; evento senza effetto = stesso stato. */
 export function applyChatEvent(state: ChatViewState, event: ChatEvent): ChatViewState {
   switch (event.kind) {
+    case "usage-updated":
+      return { ...state, usage: event.usage };
     case "snapshot":
       return snapshot(event.items, state);
     case "upsert":

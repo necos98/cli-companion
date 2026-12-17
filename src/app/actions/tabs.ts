@@ -9,6 +9,7 @@ import { errorMessage, report } from "../../lib/errors";
 import { isIntakeLaunch, isProjectManagerLaunch } from "../../lib/automation";
 import { launchAgentId, launchCommands, unavailableDefaultLaunch } from "../../lib/launch";
 import { launchBlockReason } from "../../lib/launchMenu";
+import { chatAvailable } from "../../lib/chat";
 import { noticeStore } from "../../lib/notices";
 import { workspaceEnvKey } from "../../lib/usage";
 import { closeTabIn, openTab } from "../../lib/layout";
@@ -57,6 +58,10 @@ export function spawnTab(ws: Workspace, launch?: Launch | BuiltinLaunch): void {
     );
   }
   const key = newTabKey();
+  if (chatAvailable(config.agentProfiles, launchAgentId(chosen) ?? null)) {
+    openLaunchTab(ws, chosen, key, true);
+    return;
+  }
   if (launchAgentId(chosen) !== undefined) {
     void spawnAgentTab(ws, chosen, key);
     return;
@@ -70,8 +75,7 @@ export function spawnTab(ws: Workspace, launch?: Launch | BuiltinLaunch): void {
  * sola, e annuncia il lancio all'agente (che può prepararsi per la chat); se non
  * risponde il tab si apre comunque, senza.
  */
-async function spawnAgentTab(ws: Workspace, chosen: Launch | BuiltinLaunch | undefined, key: string): Promise<void> {
-  const agentId = launchAgentId(chosen)!;
+export async function stageAgentTab(ws: Workspace, agentId: string, key: string): Promise<void> {
   try {
     const warning = await api.headroomStageEnv(ws.id, agentId, key);
     if (warning !== null) warn("launch:headroom", warning);
@@ -79,10 +83,19 @@ async function spawnAgentTab(ws: Workspace, chosen: Launch | BuiltinLaunch | und
     report("preparazione dell'ambiente Headroom", e);
   }
   await api.chatStageLaunch(agentId, key).catch((e) => report("preparazione della chat", e));
+}
+
+async function spawnAgentTab(ws: Workspace, chosen: Launch | BuiltinLaunch | undefined, key: string): Promise<void> {
+  await stageAgentTab(ws, launchAgentId(chosen)!, key);
   openLaunchTab(ws, chosen, key);
 }
 
-function openLaunchTab(ws: Workspace, chosen: Launch | BuiltinLaunch | undefined, key: string): void {
+function openLaunchTab(
+  ws: Workspace,
+  chosen: Launch | BuiltinLaunch | undefined,
+  key: string,
+  pendingLaunch = false,
+): void {
   const config = configStore.getState();
   // Per gli integrati si salva il comando di ripristino, si esegue quello di avvio.
   const { command, startCommand } = launchCommands(chosen);
@@ -97,6 +110,7 @@ function openLaunchTab(ws: Workspace, chosen: Launch | BuiltinLaunch | undefined
       agentId: launchAgentId(chosen),
       command,
       startCommand,
+      pendingLaunch,
       openedAt: Date.now(),
     },
     config.botSettings.names,
@@ -138,6 +152,25 @@ export async function spawnBotFromMenu(ws: Workspace, entry: BotLaunch): Promise
     return;
   }
   const key = newTabKey();
+  if (chatAvailable(configStore.getState().agentProfiles, entry.agent_id)) {
+    showTerminalsOf(ws.id);
+    runtimeStore.seed(key);
+    tabsStore.open(
+      {
+        key,
+        workspaceId: ws.id,
+        launchId: entry.id,
+        agentId: entry.agent_id ?? undefined,
+        command: "",
+        startCommand: "",
+        openedAt: Date.now(),
+        pendingLaunch: true,
+      },
+      [entry.name],
+    );
+    layoutStore.apply((l) => openTab(l, ws.id, key));
+    return;
+  }
   let launch;
   try {
     launch = await api.botInteractiveLaunch(ws.id, entry.bot_id, key);

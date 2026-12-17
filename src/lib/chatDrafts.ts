@@ -4,8 +4,10 @@
 // memoria, per tab; si dimentica con il tab. Puro.
 
 import type { ComposerAttachment } from "./chatAttachments.ts";
+import type { PermissionMode } from "../bindings/PermissionMode.ts";
 
 export interface ComposerDraft {
+  mode?: PermissionMode;
   text: string;
   attachments: ComposerAttachment[];
   /** Modello scelto dalla chat in questa sessione; null = quello con cui e' partita. */
@@ -23,7 +25,7 @@ export interface ChatDrafts {
   forget: (tabId: string) => ComposerDraft | undefined;
 }
 
-const isEmpty = (d: ComposerDraft) => d.text === "" && d.attachments.length === 0 && !d.model && !d.effort;
+const isEmpty = (d: ComposerDraft) => d.text === "" && d.attachments.length === 0 && !d.model && !d.effort && !d.mode;
 
 export function createChatDrafts(): ChatDrafts {
   const drafts = new Map<string, ComposerDraft>();

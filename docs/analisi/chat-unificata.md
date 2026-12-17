@@ -1,159 +1,155 @@
-# Chat unificata per i coding agent (interruttore Terminale | Chat) — analisi e raccomandazione
+# Unified chat for coding agents (Terminal | Chat switch) — analysis and recommendation
 
-> Solo analisi: nessuna modifica al codice dell'app in questo task.
-> Ambiente verificato il 2026-12-03 su Windows 11: Claude Code **2.1.335**,
-> OpenCode **2.4.0** (`opencode-ai`, binario `opencode.exe`), Pi **1.6.0**
-> (`@earendil-works/pi-coding-agent`). Gli esperimenti sono stati fatti in
-> `F:\Temp\claude\chatexp\` (fuori dal repo) e sono descritti nella sezione 7.
-> I path dei pacchetti npm si intendono sotto `C:\Users\jacob\AppData\Roaming\npm\node_modules\`.
-> Concept visivo: `docs/archivio/nuova-ui-mockup.html`, schermata 6 (archiviato: il riferimento attuale è `docs/design/cli-companion-essenziale.html`).
+> Analysis only: no changes to the app's code in this task.
+> Environment verified on 2026-12-03 on Windows 11: Claude Code **2.1.335**,
+> OpenCode **2.4.0** (`opencode-ai`, binary `opencode.exe`), Pi **1.6.0**
+> (`@earendil-works/pi-coding-agent`). The experiments were done in
+> `F:\Temp\claude\chatexp\` (outside the repo) and are described in section 7.
+> npm package paths are under `C:\Users\jacob\AppData\Roaming\npm\node_modules\`.
+> Visual concept: `docs/design/cli-companion-essenziale.html`.
 
-## Sintesi
+## Summary
 
-- **"Stessa sessione" in Terminale e in Chat si può avere per tutti e tre gli
-  agenti**, ma con tre meccanismi diversi e con fedeltà diverse:
-  - **OpenCode: fedeltà piena, architettura "server condiviso"** [provato]. Il
-    TUI di OpenCode 2.x è già un client HTTP di un server (`opencode serve`). Se
-    l'app avvia un server privato per il tab, il TUI nel PTY
-    (`opencode --server <url> --session <id>`) e la chat (API HTTP + SSE) sono
-    due client dello stesso server e della stessa sessione. L'esperimento ha
-    mostrato in streaming testo, ragionamento, tool, `permission.asked` e la
-    risposta al permesso via HTTP. Un secondo client (`opencode run --server …
-    -s <id>`) ha scritto nella stessa sessione.
-  - **Pi: fedeltà alta, architettura "specchio dall'estensione"** [documentato].
-    La nostra estensione gira *dentro* il processo del TUI e riceve gli stessi
-    eventi del modo RPC: `message_update` con i delta, `tool_execution_*`,
-    `agent_settled`. Può anche iniettare messaggi (`pi.sendUserMessage`) e
-    interrompere (`ctx.abort()`). Pi non permette a un secondo client di
-    collegarsi a un TUI già avviato. Il modo RPC (`--mode rpc`) è un processo
-    *senza* TUI, quindi non serve per la "stessa sessione".
-  - **Claude Code: fedeltà buona ma non piena, architettura "specchio da hook +
-    transcript"** [documentato + provato]. Nessuna interfaccia pubblica permette
-    a un client strutturato di collegarsi a una sessione interattiva locale.
-    `stream-json` esiste solo con `-p`, e due processi sulla stessa sessione
-    perdono messaggi. La chat si ricostruisce così:
-    - gli **hook** (contratto pubblico: prompt, tool con input/output
-      strutturati e patch, fine turno con testo finale, permessi);
-    - la **lettura del transcript JSONL**, per il testo intermedio e il
-      ragionamento. Il suo formato è dichiarato *interno e instabile*, quindi
-      serve un lettore tollerante.
+- **"Same session" in Terminal and in Chat can be had for all three agents**, but
+  with three different mechanisms and different fidelity:
+  - **OpenCode: full fidelity, "shared server" architecture** [tested].
+    OpenCode 2.x's TUI is already an HTTP client of a server (`opencode serve`). If
+    the app starts a private server per tab, the TUI in the PTY (`opencode --server
+    <url> --session <id>`) and the chat (HTTP API + SSE) are two clients of the same
+    server and the same session. The experiment showed streaming text, reasoning,
+    tools, `permission.asked`, and the permission reply via HTTP. A second client
+    (`opencode run --server … -s <id>`) wrote into the same session.
+  - **Pi: high fidelity, "mirror from the extension" architecture** [documented].
+    Our extension runs *inside* the TUI's process and receives the same events as RPC
+    mode: `message_update` with deltas, `tool_execution_*`, `agent_settled`. It can
+    also inject messages (`pi.sendUserMessage`) and interrupt (`ctx.abort()`). Pi
+    doesn't let a second client connect to an already-started TUI. RPC mode (`--mode
+    rpc`) is a process *without* a TUI, so it doesn't serve the "same session".
+  - **Claude Code: good but not full fidelity, "mirror from hooks + transcript"
+    architecture** [documented + tested]. No public interface lets a structured client
+    connect to a local interactive session. `stream-json` exists only with `-p`, and
+    two processes on the same session lose messages. The chat is reconstructed like
+    this:
+    - the **hooks** (public contract: prompt, tools with structured input/output and
+      patch, end of turn with final text, permissions);
+    - **reading the JSONL transcript**, for the intermediate text and the reasoning.
+      Its format is declared *internal and unstable*, so a tolerant reader is needed.
 
-    Non c'è streaming per token. I permessi diventano card con Consenti/Nega
-    grazie all'hook `PermissionRequest`, che può restituire una decisione.
-- **Raccomandazione**:
-  1. un **modello di messaggi comune** (`ChatItem`/`ChatEvent`) e un **nuovo
-     contratto neutro `ChatBridge`** nei contratti degli agenti, con una sessione
-     di chat per tab gestita dal core e spedita al frontend su un `Channel` Tauri
-     per tab (come il PTY);
-  2. **prima OpenCode** (fedeltà piena, l'interruttore arriva subito);
-  3. **poi Pi**, con un canale persistente dall'estensione all'app tramite un
-     processo ponte `cli-companion --chat-bridge`;
-  4. **poi Claude Code** in due passi: prima lettura e invio messaggi, poi le
-     card di permesso con l'hook bloccante;
-  5. infine le sessioni dei **worker automatici** e **WSL**.
-- **Stima complessiva**: 6 task di implementazione più la review, circa 15–22
-  giorni-sviluppatore. Il rischio maggiore è l'instabilità dei formati: l'API
-  HTTP di OpenCode si dichiara "Experimental" (v0.0.1) e il transcript di Claude
-  Code è "internal".
+    There's no per-token streaming. Permissions become Allow/Deny cards thanks to the
+    `PermissionRequest` hook, which can return a decision.
+- **Recommendation**:
+  1. a **common message model** (`ChatItem`/`ChatEvent`) and a **new neutral
+     `ChatBridge` contract** among the agent contracts, with a chat session per tab
+     managed by the core and sent to the frontend on a Tauri `Channel` per tab (like
+     the PTY);
+  2. **OpenCode first** (full fidelity, the switch arrives immediately);
+  3. **then Pi**, with a persistent channel from the extension to the app through a
+     bridge process `cli-companion --chat-bridge`;
+  4. **then Claude Code** in two steps: first reading and sending messages, then the
+     permission cards with the blocking hook;
+  5. finally the **automatic workers'** sessions and **WSL**.
+- **Overall estimate**: 6 implementation tasks plus the review, about 15–22
+  developer-days. The biggest risk is the instability of the formats: OpenCode's HTTP
+  API declares itself "Experimental" (v0.0.1) and Claude Code's transcript is
+  "internal".
 
 ---
 
-## 1. Canali strutturati di ogni agente
+## 1. Each agent's structured channels
 
 ### 1.1 Claude Code 2.1.335
 
-| Canale | Cosa espone | Stabilità | Prova |
+| Channel | What it exposes | Stability | Evidence |
 | --- | --- | --- | --- |
-| **Hook** (plugin `agents/claude_code/plugin.rs`) | 34 eventi, tra cui `UserPromptSubmit` (prompt), `PreToolUse`/`PostToolUse` (`tool_name`, `tool_input`, `tool_use_id`, `tool_response` strutturato: per `Edit`/`Write` contiene `structuredPatch`, per Bash `stdout`/`stderr` e `bashEditDiff`), `PermissionRequest` (con **decisione** `allow`/`deny`, `updatedInput`, `message`, `interrupt`), `Notification` (`permission_prompt`, `idle_prompt`, `elicitation_dialog`), `Stop` (con `last_assistant_message`), `SessionStart`/`SessionEnd`, `TaskCreated`/`TaskCompleted`, `MessageDisplay` | Contratto pubblico documentato | <https://code.claude.com/docs/en/hooks> (sezioni "PermissionRequest decision control", "PostToolUse input", tabella eventi). Timeout predefinito di un hook `command`: 600 s. Il nostro plugin usa oggi 10 s (`plugin.rs:23`) |
-| **Transcript JSONL** (`transcript_path` negli hook, `~/.claude/projects/<progetto>/<id>.jsonl`) | Messaggi `user`/`assistant` con blocchi `text`, `thinking`, `tool_use`, `tool_result`, più `toolUseResult` strutturato. Scritto un blocco per riga (`apiBlockIndex`) e **non per token** | **Interno**: "The entry format is internal to Claude Code and changes between versions" | <https://code.claude.com/docs/en/sessions#where-transcripts-are-stored>. Esperimento 7.3: in 40 transcript locali ci sono ~14 tipi di riga, molti interni (`api-request`, `atis-latch`, `session-owner`…). La doc hook avverte che il file "may lag the in-memory conversation" |
-| **`-p --output-format stream-json`** (+ `--input-format stream-json`, `--include-partial-messages`, `--replay-user-messages`, `--include-hook-events`) | Stream completo: `system/init` (con `capabilities`), `stream_event` (delta di token), `assistant`, `user`, `result`, `system/api_retry`, `permission_denied`. I permessi passano da un host (`--permission-prompt-tool` o `canUseTool` dell'Agent SDK) | Pubblico (Agent SDK). Funziona **solo con `-p`**, cioè senza TUI | <https://code.claude.com/docs/en/headless>, esperimento 7.3 |
-| **`--resume <id>`** | Riprende una sessione da un altro processo | Pubblico. "If you resume the same session in two terminals or two `claude -p` runs at the same time, both write to one transcript. … messages from one of them can be missing" | <https://code.claude.com/docs/en/sessions#branch-a-session> |
-| **Sessioni in background** (`--bg`, `claude attach`, `claude agents --json`, `claude logs`) | Una sessione gira senza terminale e un TUI vi si collega; `logs` dà solo l'output testuale | Pubblico, ma solo TUI (nessun flusso strutturato verso terzi) | `claude attach --help`, `claude agents --help` |
-| **`messaging_socket_path`** nel `system/init` | Una named pipe per sessione (`\\.\pipe\LOCAL\cc-msg-…`) | **Non documentata**: non va usata | Esperimento 7.3 |
-| **Agent SDK** (TS/Python) | Stesso motore di `-p`, callback `canUseTool`, interrupt | Pubblico | <https://code.claude.com/docs/en/agent-sdk/overview> |
+| **Hooks** (plugin `agents/claude_code/plugin.rs`) | 34 events, including `UserPromptSubmit` (prompt), `PreToolUse`/`PostToolUse` (`tool_name`, `tool_input`, `tool_use_id`, structured `tool_response`: for `Edit`/`Write` it contains `structuredPatch`, for Bash `stdout`/`stderr` and `bashEditDiff`), `PermissionRequest` (with a **decision** `allow`/`deny`, `updatedInput`, `message`, `interrupt`), `Notification` (`permission_prompt`, `idle_prompt`, `elicitation_dialog`), `Stop` (with `last_assistant_message`), `SessionStart`/`SessionEnd`, `TaskCreated`/`TaskCompleted`, `MessageDisplay` | Documented public contract | <https://code.claude.com/docs/en/hooks> ("PermissionRequest decision control", "PostToolUse input" sections, event table). Default timeout of a `command` hook: 600 s. Our plugin uses 10 s today (`plugin.rs:23`) |
+| **JSONL transcript** (`transcript_path` in the hooks, `~/.claude/projects/<project>/<id>.jsonl`) | `user`/`assistant` messages with `text`, `thinking`, `tool_use`, `tool_result` blocks, plus structured `toolUseResult`. Written one block per line (`apiBlockIndex`) and **not per token** | **Internal**: "The entry format is internal to Claude Code and changes between versions" | <https://code.claude.com/docs/en/sessions#where-transcripts-are-stored>. Experiment 7.3: in 40 local transcripts there are ~14 line types, many internal (`api-request`, `atis-latch`, `session-owner`…). The hooks doc warns that the file "may lag the in-memory conversation" |
+| **`-p --output-format stream-json`** (+ `--input-format stream-json`, `--include-partial-messages`, `--replay-user-messages`, `--include-hook-events`) | Full stream: `system/init` (with `capabilities`), `stream_event` (token deltas), `assistant`, `user`, `result`, `system/api_retry`, `permission_denied`. Permissions go through a host (`--permission-prompt-tool` or the Agent SDK's `canUseTool`) | Public (Agent SDK). Works **only with `-p`**, i.e. without a TUI | <https://code.claude.com/docs/en/headless>, experiment 7.3 |
+| **`--resume <id>`** | Resumes a session from another process | Public. "If you resume the same session in two terminals or two `claude -p` runs at the same time, both write to one transcript. … messages from one of them can be missing" | <https://code.claude.com/docs/en/sessions#branch-a-session> |
+| **Background sessions** (`--bg`, `claude attach`, `claude agents --json`, `claude logs`) | A session runs without a terminal and a TUI attaches to it; `logs` gives only the text output | Public, but TUI only (no structured stream to third parties) | `claude attach --help`, `claude agents --help` |
+| **`messaging_socket_path`** in `system/init` | A named pipe per session (`\\.\pipe\LOCAL\cc-msg-…`) | **Undocumented**: don't use it | Experiment 7.3 |
+| **Agent SDK** (TS/Python) | Same engine as `-p`, `canUseTool` callback, interrupt | Public | <https://code.claude.com/docs/en/agent-sdk/overview> |
 
-**Conclusione per Claude Code.** Il flusso strutturato completo esiste solo
-per un processo *senza TUI*. Una sessione interattiva espone verso l'esterno
-gli hook (pubblici, ma a granularità di tool e di turno) e il transcript
-(completo, ma con formato interno).
+**Conclusion for Claude Code.** The complete structured flow exists only for a process
+*without a TUI*. An interactive session exposes to the outside the hooks (public, but
+at tool and turn granularity) and the transcript (complete, but with an internal
+format).
 
 ### 1.2 OpenCode 2.4.0
 
-| Canale | Cosa espone | Stabilità | Prova |
+| Channel | What it exposes | Stability | Evidence |
 | --- | --- | --- | --- |
-| **`opencode serve`** (API HTTP v2 + SSE) | 160+ route OpenAPI (`/openapi.json`). Tra queste: `POST /api/session`, `POST /api/session/{id}/prompt`, `GET /api/session/{id}/message`, `POST /api/session/{id}/interrupt`, `POST /api/session/{id}/command`, `GET/POST /api/session/{id}/permission[/{req}/reply]` (`once`/`always`/`reject`), `/api/session/{id}/form` (domande), `/api/session/{id}/diff`, `GET /api/event` (SSE). Gli eventi coprono `session.text.delta`, `session.reasoning.delta`, `session.tool.called/progress/success/failed`, `permission.asked/replied`, `form.created`, `session.execution.started/succeeded/failed/interrupted`, `session.usage.updated`, `session.compaction.*` | `info.description`: **"Experimental HttpApi surface"**, `version: 0.0.1` | Esperimento 7.1 |
-| **Autenticazione del server** | HTTP Basic `opencode:<password>`. La password è generata e stampata, oppure presa da `OPENCODE_SERVER_PASSWORD` | Comportamento osservato, non documentato nell'help | Esperimento 7.1: `Bearer` → 401, Basic → 200, con la variabile la password non viene stampata |
-| **TUI come client** | `opencode --server <url>` ("Connect to a server URL instead of the background service"), `--session/-s <id>`. Senza flag il TUI usa il servizio condiviso per utente; con `--standalone` avvia un server privato `serve --stdio` come figlio | Pubblico (help) | `opencode --help`; `docs/wiki/integrare-un-coding-agent.md:971-987` |
-| **Plugin TS** (`agents/opencode/plugin.ts`) | Eventi SDK (`session.created`, `permission.asked`, …) nel processo **server** | Pubblico | wiki :932+ |
-| **ACP** (`opencode acp`) | Agent Client Protocol su stdio | Pubblico | `opencode acp --help`. È un processo a sé: non è la sessione del TUI |
-| **`opencode run --format json`**, `opencode session export` | JSONL per un run e JSON di una sessione | Pubblico | Esperimento 7.1 |
+| **`opencode serve`** (v2 HTTP API + SSE) | 160+ OpenAPI routes (`/openapi.json`). Among them: `POST /api/session`, `POST /api/session/{id}/prompt`, `GET /api/session/{id}/message`, `POST /api/session/{id}/interrupt`, `POST /api/session/{id}/command`, `GET/POST /api/session/{id}/permission[/{req}/reply]` (`once`/`always`/`reject`), `/api/session/{id}/form` (questions), `/api/session/{id}/diff`, `GET /api/event` (SSE). The events cover `session.text.delta`, `session.reasoning.delta`, `session.tool.called/progress/success/failed`, `permission.asked/replied`, `form.created`, `session.execution.started/succeeded/failed/interrupted`, `session.usage.updated`, `session.compaction.*` | `info.description`: **"Experimental HttpApi surface"**, `version: 0.0.1` | Experiment 7.1 |
+| **Server authentication** | HTTP Basic `opencode:<password>`. The password is generated and printed, or taken from `OPENCODE_SERVER_PASSWORD` | Observed behaviour, not documented in the help | Experiment 7.1: `Bearer` → 401, Basic → 200, with the variable the password isn't printed |
+| **TUI as a client** | `opencode --server <url>` ("Connect to a server URL instead of the background service"), `--session/-s <id>`. Without flags the TUI uses the shared per-user service; with `--standalone` it starts a private server `serve --stdio` as a child | Public (help) | `opencode --help`; `docs/wiki/integrare-un-coding-agent.md:971-987` |
+| **TS plugin** (`agents/opencode/plugin.ts`) | SDK events (`session.created`, `permission.asked`, …) in the **server** process | Public | wiki :932+ |
+| **ACP** (`opencode acp`) | Agent Client Protocol on stdio | Public | `opencode acp --help`. It's a separate process: it isn't the TUI's session |
+| **`opencode run --format json`**, `opencode session export` | JSONL for a run and JSON of a session | Public | Experiment 7.1 |
 
-**Conclusione per OpenCode.** Il server *è* la sessione; TUI e API sono client
-alla pari. È il caso ideale.
+**Conclusion for OpenCode.** The server *is* the session; the TUI and the API are equal
+clients. It's the ideal case.
 
 ### 1.3 Pi 1.6.0
 
-| Canale | Cosa espone | Stabilità | Prova |
+| Channel | What it exposes | Stability | Evidence |
 | --- | --- | --- | --- |
-| **Modo RPC** (`pi --mode rpc`) | JSONL su stdin/stdout. Comandi: `prompt`, `steer`, `follow_up`, `abort`, `get_messages`, `get_state`, `get_commands`, `bash`, `compact`, `switch_session`, `fork`… Eventi: `message_start/update/end` (delta `text_delta`, `thinking_delta`, `toolcall_*`), `tool_execution_start/update/end`, `agent_settled`, `queue_update`, `compaction_*`. UI delle estensioni via `extension_ui_request/response` (`select`, `confirm`, `input`, `editor`) | Documentato (`docs/rpc.md`, `rpc-commands.md`, `json.md`, `rpc-extension-ui.md`) | Esperimento 7.2 (`get_state`, `get_commands` risposti) |
-| **Modo JSON** (`--mode json -p`) | Stesso flusso di eventi, solo uscita | Documentato (`docs/json.md`) | — |
-| **API delle estensioni** (`agents/pi_agent/extension.ts`) | `pi.on(...)` su tutti gli eventi sopra (`message_update`, `tool_execution_*`, `agent_*`, `input`), `tool_call` **bloccante** (`{ block: true, reason }`), `pi.sendUserMessage(content, { deliverAs: "steer" \| "followUp" })` anche con immagini, `ctx.abort()`, `ctx.isIdle()`, `ctx.sessionManager`, `ctx.ui.confirm/select` | Documentato (`docs/extensions.md` :613-1110, :1567-1700) | — |
-| **Sessioni JSONL** | Formato documentato (`docs/session-format.md`), versionato | Documentato | Già letto per i token (`pi_agent/session_usage.rs`) |
-| **SDK** (`docs/sdk.md`) | In-process Node | Documentato | — |
+| **RPC mode** (`pi --mode rpc`) | JSONL on stdin/stdout. Commands: `prompt`, `steer`, `follow_up`, `abort`, `get_messages`, `get_state`, `get_commands`, `bash`, `compact`, `switch_session`, `fork`… Events: `message_start/update/end` (`text_delta`, `thinking_delta`, `toolcall_*` deltas), `tool_execution_start/update/end`, `agent_settled`, `queue_update`, `compaction_*`. Extension UI via `extension_ui_request/response` (`select`, `confirm`, `input`, `editor`) | Documented (`docs/rpc.md`, `rpc-commands.md`, `json.md`, `rpc-extension-ui.md`) | Experiment 7.2 (`get_state`, `get_commands` answered) |
+| **JSON mode** (`--mode json -p`) | Same event stream, output only | Documented (`docs/json.md`) | — |
+| **Extensions API** (`agents/pi_agent/extension.ts`) | `pi.on(...)` on all the events above (`message_update`, `tool_execution_*`, `agent_*`, `input`), **blocking** `tool_call` (`{ block: true, reason }`), `pi.sendUserMessage(content, { deliverAs: "steer" \| "followUp" })` also with images, `ctx.abort()`, `ctx.isIdle()`, `ctx.sessionManager`, `ctx.ui.confirm/select` | Documented (`docs/extensions.md` :613-1110, :1567-1700) | — |
+| **JSONL sessions** | Documented format (`docs/session-format.md`), versioned | Documented | Already read for tokens (`pi_agent/session_usage.rs`) |
+| **SDK** (`docs/sdk.md`) | In-process Node | Documented | — |
 
-**Conclusione per Pi.** Pi documenta un flusso strutturato completo, sia in RPC
-che dentro l'estensione. Ma RPC e TUI sono **modi esclusivi dello stesso
-processo**: `rpc-extension-ui.md` elenca le API TUI che in RPC diventano no-op.
-Per avere la stessa sessione bisogna quindi passare dall'estensione caricata
-nel TUI.
+**Conclusion for Pi.** Pi documents a complete structured stream, both in RPC and inside
+the extension. But RPC and the TUI are **exclusive modes of the same process**:
+`rpc-extension-ui.md` lists the TUI APIs that become no-ops in RPC. To have the same
+session, therefore, one must go through the extension loaded in the TUI.
 
 ---
 
-## 2. Architetture per "la stessa sessione" in Terminale e in Chat
+## 2. Architectures for "the same session" in Terminal and in Chat
 
-### (a) Specchio
+### (a) Mirror
 
-Il TUI gira nel PTY come oggi. La chat è ricostruita da eventi o transcript, e
-l'input della chat arriva al PTY o a un canale dell'agente.
+The TUI runs in the PTY as today. The chat is reconstructed from events or transcript,
+and the chat's input reaches the PTY or an agent channel.
 
-### (b) Server o headless
+### (b) Server or headless
 
-L'agente gira in modalità strutturata. La vista Terminale è un TUI client della
-stessa sessione.
+The agent runs in structured mode. The Terminal view is a TUI client of the same
+session.
 
-### (c) Ibrida o passaggio di consegne
+### (c) Hybrid or handoff
 
-Si alterna un processo TUI e un processo headless sulla stessa sessione con
-`--resume`, uno alla volta.
+A TUI process and a headless process alternate on the same session with `--resume`, one
+at a time.
 
-### Confronto per agente
+### Comparison per agent
 
 | | Claude Code | OpenCode | Pi |
 | --- | --- | --- | --- |
-| **(a) Specchio** | **Scelta.** Eventi da hook (pubblici) + testo e ragionamento dal transcript (interno). Input: testo nel PTY con il profilo di input esistente. Permessi: hook `PermissionRequest` bloccante. Granularità: blocco e turno, niente token | Possibile (plugin nel server), ma inutile visto (b) | **Scelta.** L'estensione inoltra gli eventi e riceve i comandi. Fedeltà pari a RPC, token compresi |
-| **(b) Server / headless** | **Non ottenibile**: nessun TUI si collega a un processo `-p`. `claude attach` vale solo per sessioni `--bg`, che sono TUI senza flusso strutturato per terzi | **Scelta.** `opencode serve` privato per tab + TUI `--server` nel PTY + chat su HTTP/SSE | Non ottenibile: RPC non ha TUI |
-| **(c) Passaggio di consegne** | Possibile solo a sessione ferma (chiudi il TUI e avvia `claude -p --resume <id> --input-format stream-json`). Cambiare vista riavvia il processo e perde i permessi "per questa sessione", i job in background e i Monitor. Scartata come primaria | Superflua | Possibile con `--session <id>` (TUI ↔ RPC), stessi difetti. Scartata |
+| **(a) Mirror** | **Chosen.** Events from hooks (public) + text and reasoning from the transcript (internal). Input: text in the PTY with the existing input profile. Permissions: blocking `PermissionRequest` hook. Granularity: block and turn, no tokens | Possible (plugin in the server), but useless given (b) | **Chosen.** The extension forwards the events and receives the commands. Fidelity equal to RPC, tokens included |
+| **(b) Server / headless** | **Not achievable**: no TUI attaches to a `-p` process. `claude attach` only applies to `--bg` sessions, which are TUIs without a structured stream to third parties | **Chosen.** Private `opencode serve` per tab + TUI `--server` in the PTY + chat over HTTP/SSE | Not achievable: RPC has no TUI |
+| **(c) Handoff** | Possible only with the session stopped (close the TUI and start `claude -p --resume <id> --input-format stream-json`). Changing view restarts the process and loses "for this session" permissions, background jobs, and Monitors. Discarded as primary | Superfluous | Possible with `--session <id>` (TUI ↔ RPC), same defects. Discarded |
 
-### Comportamenti trasversali, per l'architettura scelta
+### Cross-cutting behaviours, for the chosen architecture
 
-| Aspetto | OpenCode (b) | Pi (a, estensione) | Claude Code (a, hook + transcript) |
+| Aspect | OpenCode (b) | Pi (a, extension) | Claude Code (a, hook + transcript) |
 | --- | --- | --- | --- |
-| Fedeltà della chat | Piena: delta di testo e ragionamento, tool con stato, diff (`/diff`), permessi, form, uso | Alta: delta, tool con risultati parziali, coda steer/follow-up, compaction | Media: prompt, tool (input/output, patch strutturata), testo finale del turno, ragionamento e testo intermedio dal transcript (in ritardo, best effort). Niente token |
-| Latenza | SSE locale (ms) | Pipe locale (ms) | Hook: processo `--notify` per evento (~decine di ms). Transcript: dipende dalla scrittura asincrona (tipicamente < 1 s) |
-| Scrivere in un lato | Entrambi i client vedono tutto: il TUI mostra i messaggi della chat e viceversa | Il TUI mostra i messaggi iniettati con `sendUserMessage` come messaggi utente. La chat vede l'input digitato nel TUI (evento `input`/`message_start`) | La chat digita nel PTY: compare nel TUI come se scritto a mano. Mentre l'agente lavora va accodato (Claude Code accetta input in coda) |
-| Permessi | `permission.asked` → card → `POST …/permission/{id}/reply` [provato]. Qualunque client collegato può rispondere (esperimento 7.1, punto 4). La card si chiude su `permission.replied` | Pi non chiede permessi (`pi_agent/mod.rs:13`). Le domande delle estensioni (`ctx.ui.confirm`) restano nel TUI; la chat mostra una card "rispondi nel terminale" | `PermissionRequest`: l'hook attende la decisione dell'app. Se la vista attiva è Terminale, l'app risponde subito "nessuna decisione" e compare il dialogo del TUI. Vedi 4.4 |
-| Interruzione | `POST /api/session/{id}/interrupt` | `ctx.abort()` dall'estensione | `Esc` scritto nel PTY (quello che fa il tasto nel TUI) |
-| Slash command | `GET /api/command` + `POST …/command` | `get_commands` / `sendUserMessage(..., { expandPromptTemplates: true })` | Testo `/comando` nel PTY. La lista viene da `system/init` di un probe o dalle skill note all'app |
-| Immagini | `files` in `prompt` | `sendUserMessage([{type:"image",…}])` | Solo come percorso di file nel testo (il TUI incolla immagini solo da clipboard) |
+| Chat fidelity | Full: text and reasoning deltas, tools with state, diff (`/diff`), permissions, forms, usage | High: deltas, tools with partial results, steer/follow-up queue, compaction | Medium: prompt, tools (input/output, structured patch), turn's final text, reasoning and intermediate text from the transcript (lagging, best effort). No tokens |
+| Latency | Local SSE (ms) | Local pipe (ms) | Hook: `--notify` process per event (~tens of ms). Transcript: depends on the asynchronous write (typically < 1 s) |
+| Writing on one side | Both clients see everything: the TUI shows the chat's messages and vice versa | The TUI shows messages injected with `sendUserMessage` as user messages. The chat sees input typed in the TUI (`input`/`message_start` event) | The chat types into the PTY: it appears in the TUI as if written by hand. While the agent works it must be queued (Claude Code accepts queued input) |
+| Permissions | `permission.asked` → card → `POST …/permission/{id}/reply` [tested]. Any connected client can reply (experiment 7.1, point 4). The card closes on `permission.replied` | Pi asks no permissions (`pi_agent/mod.rs:13`). Extensions' questions (`ctx.ui.confirm`) stay in the TUI; the chat shows an "answer in the terminal" card | `PermissionRequest`: the hook awaits the app's decision. If the active view is Terminal, the app answers "no decision" immediately and the TUI's dialog appears. See 4.4 |
+| Interrupt | `POST /api/session/{id}/interrupt` | `ctx.abort()` from the extension | `Esc` written into the PTY (what the key does in the TUI) |
+| Slash command | `GET /api/command` + `POST …/command` | `get_commands` / `sendUserMessage(..., { expandPromptTemplates: true })` | `/command` text in the PTY. The list comes from `system/init` of a probe or from the skills known to the app |
+| Images | `files` in `prompt` | `sendUserMessage([{type:"image",…}])` | Only as a file path in the text (the TUI pastes images only from the clipboard) |
 
 ---
 
-## 3. Modello di messaggi comune
+## 3. Common message model
 
-Proposta di modello neutro, in Rust con `ts-rs` come gli altri DTO
-(`src/bindings/`). La chat è una **lista ordinata di `ChatItem`** aggiornata da
-**`ChatEvent` incrementali**. Così ogni adapter può emettere sia il quadro
-completo (all'apertura o alla riconnessione) sia i delta.
+Proposal for a neutral model, in Rust with `ts-rs` like the other DTOs (`src/bindings/`).
+The chat is an **ordered list of `ChatItem`s** updated by **incremental `ChatEvent`s**.
+That way each adapter can emit either the full picture (on open or reconnect) or the
+deltas.
 
 ```text
 ChatItem =
@@ -166,7 +162,7 @@ ChatItem =
                        options: [Once|Always|Reject], state: Open|Answered(by)|Expired }
   | Question         { id, prompt, choices?, answerable_in_chat: bool }
   | Todo             { items: [{ text, status }] }
-  | Notice           { level: Info|Warn|Error, text }   // retry, compaction, errori provider
+  | Notice           { level: Info|Warn|Error, text }   // retry, compaction, provider errors
   | TurnEnd          { outcome: Ok|Interrupted|Failed, usage: Usage? }
 
 ChatEvent = Snapshot([ChatItem]) | Upsert(ChatItem) | AppendText { id, delta } | Remove { id }
@@ -174,60 +170,58 @@ ChatCommand = Send { text, images } | ReplyPermission { id, decision } | Answer 
             | Interrupt | RunCommand { name, args }
 ```
 
-### Mappatura e perdite
+### Mapping and losses
 
-| Elemento | Claude Code (hook + transcript) | OpenCode (API v2) | Pi (estensione) |
+| Element | Claude Code (hook + transcript) | OpenCode (v2 API) | Pi (extension) |
 | --- | --- | --- | --- |
-| Messaggio utente | `UserPromptSubmit.prompt` | `Session.Message.User` / evento `session.inbox.*` | `message_start` role `user` |
-| Testo assistente (streaming) | Riga `assistant`/`text` del transcript a blocco intero; `Stop.last_assistant_message` come garanzia. **Niente delta** | `session.text.delta` / `.ended` | `message_update.text_delta` / `text_end` |
-| Ragionamento | Blocco `thinking` del transcript (può essere vuoto o riassunto) | `session.reasoning.*` | `thinking_delta` / `thinking_end` |
+| User message | `UserPromptSubmit.prompt` | `Session.Message.User` / `session.inbox.*` event | `message_start` role `user` |
+| Assistant text (streaming) | `assistant`/`text` line of the transcript, whole block; `Stop.last_assistant_message` as guarantee. **No deltas** | `session.text.delta` / `.ended` | `message_update.text_delta` / `text_end` |
+| Reasoning | `thinking` block of the transcript (may be empty or summarised) | `session.reasoning.*` | `thinking_delta` / `thinking_end` |
 | Tool call input/output | `PreToolUse`/`PostToolUse` (`tool_input`, `tool_response`) | `session.tool.called/progress/success/failed` | `tool_execution_start/update/end` |
-| Diff | `tool_response.structuredPatch` (Edit/Write), `bashEditDiff` (Bash, beta) | `GET /api/session/{id}/diff` + contenuto del tool | Argomenti di `edit`/`write` (`oldText`/`newText`) → diff calcolato dall'adapter |
-| Permesso | `PermissionRequest` (tool, input, `permission_suggestions`) | `permission.asked` (`action`, `resources`, `save`) | — (Pi non ha permessi) |
-| Domanda | `AskUserQuestion` via `PermissionRequest` con `updatedInput` (doc: "AskUserQuestion … need this field") oppure solo nel TUI | `form.created` + `form/{id}/reply` | `ctx.ui.*` dell'estensione: solo nel TUI |
-| Todo | `TaskCreated`/`TaskCompleted` o tool `TodoWrite` in `PostToolUse` | Tool `todowrite` (evento tool) | Nessun todo nativo (solo se un'estensione lo fornisce) |
-| Errore | `StopFailure`, `PostToolUseFailure`, `Notification` | `session.execution.failed`, `session.retry.scheduled`, `session.tool.failed` | `message_update.error`, `compaction_*`, retry |
-| Usage | `SessionUsageReader` esistente (transcript) | `session.usage.updated` | `message_update.usage` |
+| Diff | `tool_response.structuredPatch` (Edit/Write), `bashEditDiff` (Bash, beta) | `GET /api/session/{id}/diff` + tool content | `edit`/`write` arguments (`oldText`/`newText`) → diff computed by the adapter |
+| Permission | `PermissionRequest` (tool, input, `permission_suggestions`) | `permission.asked` (`action`, `resources`, `save`) | — (Pi has no permissions) |
+| Question | `AskUserQuestion` via `PermissionRequest` with `updatedInput` (doc: "AskUserQuestion … need this field") or TUI only | `form.created` + `form/{id}/reply` | Extension `ctx.ui.*`: TUI only |
+| Todo | `TaskCreated`/`TaskCompleted` or the `TodoWrite` tool in `PostToolUse` | `todowrite` tool (tool event) | No native todo (only if an extension provides it) |
+| Error | `StopFailure`, `PostToolUseFailure`, `Notification` | `session.execution.failed`, `session.retry.scheduled`, `session.tool.failed` | `message_update.error`, `compaction_*`, retry |
+| Usage | Existing `SessionUsageReader` (transcript) | `session.usage.updated` | `message_update.usage` |
 
-**Cosa si perde.**
-- **Claude Code:** lo streaming per token; il testo intermedio quando cambia il
-  formato del transcript (resta il testo finale del turno); le domande
-  `AskUserQuestion` finché non c'è la parte 4.4; le immagini incollate.
-- **OpenCode:** quasi nulla. Restano fuori le funzioni sperimentali (voice,
-  artifacts).
-- **Pi:** i dialoghi delle estensioni (`confirm`/`select`), che restano nel TUI,
-  e i todo.
+**What's lost.**
+- **Claude Code:** per-token streaming; intermediate text when the transcript format
+  changes (the turn's final text remains); the `AskUserQuestion` questions until part
+  4.4 exists; pasted images.
+- **OpenCode:** almost nothing. The experimental functions (voice, artifacts) remain
+  out.
+- **Pi:** the extensions' dialogs (`confirm`/`select`), which stay in the TUI, and the
+  todos.
 
 ---
 
-## 4. Come inserirlo nei contratti senza far nominare un agente al core
+## 4. How to fit it into the contracts without making the core name an agent
 
-### 4.1 Il contratto `ChatBridge`
+### 4.1 The `ChatBridge` contract
 
-Si segue lo schema dei contratti esistenti
-(`agents/contracts/capabilities.rs:14-96`, pattern di `SessionUsageReader` in
-`contracts/session_usage.rs:33-37`):
+Follow the pattern of the existing contracts (`agents/contracts/capabilities.rs:14-96`,
+pattern of `SessionUsageReader` in `contracts/session_usage.rs:33-37`):
 
 1. trait in `agents/contracts/chat_bridge.rs`;
-2. campo `chat_bridge: Option<&dyn ChatBridge>` in `Capabilities` e variante
-   `Capability::ChatBridge` (`"chat-bridge"`). Aggiornare anche `declared()`, che
-   per via della destrutturazione esaustiva non compila finché non è
-   aggiornato;
-3. riga in `conformance.rs`;
-4. `Some(self)` nelle integrazioni che lo implementano.
+2. field `chat_bridge: Option<&dyn ChatBridge>` in `Capabilities` and variant
+   `Capability::ChatBridge` (`"chat-bridge"`). Also update `declared()`, which because
+   of the exhaustive destructuring doesn't compile until updated;
+3. a line in `conformance.rs`;
+4. `Some(self)` in the integrations that implement it.
 
 ```rust
-/// Come un agente rende la propria sessione visibile come chat.
+/// How an agent makes its session visible as a chat.
 pub trait ChatBridge: Sync {
-    /// Ritocco del lancio interattivo: comando, variabili e processi di
-    /// supporto (es. il server privato di OpenCode). `None` = lancio invariato.
+    /// Interactive launch tweak: command, variables, and support processes
+    /// (e.g. OpenCode's private server). `None` = launch unchanged.
     fn prepare_launch(&self, ctx: &ChatLaunchContext) -> Result<Option<ChatLaunch>, String>;
 
-    /// Apre la sorgente della chat di un tab; gli eventi vanno in `sink`.
+    /// Opens a tab's chat source; the events go to `sink`.
     fn open(&self, ctx: ChatContext, sink: ChatSink) -> Result<Box<dyn ChatSession>, String>;
 
-    /// Traduce un frame grezzo arrivato all'IPC dell'app (hook o estensione)
-    /// in eventi della chat. Il core non ne conosce il formato.
+    /// Translates a raw frame that arrived at the app's IPC (hook or extension)
+    /// into chat events. The core doesn't know its format.
     fn decode_frame(&self, frame: &serde_json::Value) -> Vec<ChatEvent>;
 }
 
@@ -238,669 +232,629 @@ pub trait ChatSession: Send {
 }
 ```
 
-Il core vede solo `ChatItem`, `ChatEvent` e `ChatCommand`. HTTP, file e PTY
-restano dentro le cartelle delle integrazioni. Le regole di
-`agents/architecture.rs` e `tests/architecture.test.mjs:174` restano
-rispettate.
+The core sees only `ChatItem`, `ChatEvent`, and `ChatCommand`. HTTP, files, and the PTY
+stay inside the integrations' folders. The rules of `agents/architecture.rs` and
+`tests/architecture.test.mjs:174` remain respected.
 
-Per scrivere nel PTY (Claude Code), l'adapter riceve dal core una capacità
-neutra `PtyWriter` (tab → `pty_write`), la stessa usata da
-`automation/questions.rs:154-179`. Il core così non sa *cosa* viene scritto.
+To write into the PTY (Claude Code), the adapter receives from the core a neutral
+`PtyWriter` capability (tab → `pty_write`), the same one used by
+`automation/questions.rs:154-179`. That way the core doesn't know *what* is written.
 
-### 4.2 Flusso degli eventi
+### 4.2 Event flow
 
 ```text
- OpenCode:   opencode serve (privato) ──SSE/HTTP──► adapter opencode ─┐
- Pi:         estensione ──stdin/stdout──► cli-companion --chat-bridge ─TCP/IPC─► adapter pi ─┤
- Claude:     hook ──cli-companion --notify (chat frame)──► IPC ─► adapter claude ─┤ + tail transcript
+ OpenCode:   opencode serve (private) ──SSE/HTTP──► opencode adapter ─┐
+ Pi:         extension ──stdin/stdout──► cli-companion --chat-bridge ─TCP/IPC─► pi adapter ─┤
+ Claude:     hook ──cli-companion --notify (chat frame)──► IPC ─► claude adapter ─┤ + transcript tail
                                                                        ▼
-                         chat/hub.rs (per tab: stato ChatItem, dedupe, limiti)
+                         chat/hub.rs (per tab: ChatItem state, dedupe, limits)
                                                                        ▼
-                     Channel<ChatEvent> per tab (come PtyEvent, pty/mod.rs:31-37)
+                     Channel<ChatEvent> per tab (like PtyEvent, pty/mod.rs:31-37)
                                                                        ▼
-            src/app/chatKeeper.ts (come ptyKeeper) ─► ChatView ◄─ interruttore in PaneHeader.tsx
+            src/app/chatKeeper.ts (like ptyKeeper) ─► ChatView ◄─ switch in PaneHeader.tsx
                                                                        │
-            comandi: invoke("chat_send"/"chat_reply_permission"/"chat_interrupt") ─► ChatSession::send
+            commands: invoke("chat_send"/"chat_reply_permission"/"chat_interrupt") ─► ChatSession::send
 ```
 
-- **IPC**: il server (`ipc/server.rs`, TCP su `127.0.0.1`, token
-  `CLI_COMPANION_TOKEN`) riceve oggi i payload `--notify`. Si aggiunge un tipo di
-  frame `chat`, che il core passa a `decode_frame` dell'integrazione indicata
-  nel payload (`agent`, come già fa `NotifyPayload`).
-- **Risposte agli hook**: `NotifyReply` (`ipc/wire.rs:139-141`) oggi porta solo
-  `block`. Va esteso con un campo neutro `permission: Option<PermissionDecision>`.
-  Serve anche un timeout di risposta lungo per quell'evento: oggi
-  `REPLY_TIMEOUT` è 4 s (`ipc/client.rs:23`) e il timeout dell'hook è 10 s
-  (`plugin.rs:23`).
+- **IPC**: the server (`ipc/server.rs`, TCP on `127.0.0.1`, token `CLI_COMPANION_TOKEN`)
+  today receives the `--notify` payloads. A `chat` frame type is added, which the core
+  passes to `decode_frame` of the integration indicated in the payload (`agent`, as
+  `NotifyPayload` already does).
+- **Hook replies**: `NotifyReply` (`ipc/wire.rs:139-141`) today carries only `block`. It
+  must be extended with a neutral field `permission: Option<PermissionDecision>`. A
+  long reply timeout is also needed for that event: today `REPLY_TIMEOUT` is 4 s
+  (`ipc/client.rs:23`) and the hook timeout is 10 s (`plugin.rs:23`).
 - **Frontend**:
-  - un componente `ChatView` montato accanto al terminale in `TerminalView.tsx`.
-    Il pannello nascosto resta montato, come oggi (`TerminalGrid.tsx:51-52`);
-  - un interruttore a due stati in `PaneHeader.tsx`, visibile solo se la
-    capability `chat-bridge` è dichiarata;
-  - lo stato per tab in un `chatKeeper`, che conserva la lista e si ricollega
-    al rimontaggio come `src/lib/ptyKeeper.ts`.
+  - a `ChatView` component mounted next to the terminal in `TerminalView.tsx`. The
+    hidden panel stays mounted, as today (`TerminalGrid.tsx:51-52`);
+  - a two-state switch in `PaneHeader.tsx`, visible only if the `chat-bridge` capability
+    is declared;
+  - per-tab state in a `chatKeeper`, which keeps the list and reattaches on remounting
+    like `src/lib/ptyKeeper.ts`.
 
-  Nel progetto non c'è i18n: i testi vanno in italiano, come il resto della UI.
+  There's no i18n in the project: the texts go in Italian, like the rest of the UI.
 
-### 4.3 Specificità di lancio (dentro le integrazioni)
+### 4.3 Launch specifics (inside the integrations)
 
 - **OpenCode** (`prepare_launch`):
-  1. avvia `opencode serve --hostname 127.0.0.1 --port <libera>` con
-     l'ambiente del tab (variabili `CLI_COMPANION_*`, modello in
-     `OPENCODE_CONFIG_CONTENT`) e `OPENCODE_SERVER_PASSWORD` casuale;
-  2. crea la sessione via API;
-  3. il comando del PTY diventa `opencode --server <url> --session <id>`, con la
-     password passata nell'ambiente e mai sulla riga di comando.
+  1. starts `opencode serve --hostname 127.0.0.1 --port <free>` with the tab's environment
+     (`CLI_COMPANION_*` variables, model in `OPENCODE_CONFIG_CONTENT`) and a random
+     `OPENCODE_SERVER_PASSWORD`;
+  2. creates the session via API;
+  3. the PTY command becomes `opencode --server <url> --session <id>`, with the password
+     passed in the environment and never on the command line.
 
-  Il plugin resta attivo perché il server eredita `CLI_COMPANION_SESSION` e non
-  ha `--service` in `argv`, la condizione di `plugin.ts`. L'esperimento 7.1 lo
-  conferma: il plugin ha iniettato la continuazione Stop. `--standalone` non
-  serve più, perché il server privato lo avvia l'app. La ripresa
-  (`opencode/resume.rs`) passa a `--server … --session <id>` sul server del tab.
-- **Pi**: il lancio non cambia. L'estensione, se `CLI_COMPANION_SESSION` è
-  impostata, avvia **una volta** il figlio `cli-companion --chat-bridge pi` e
-  gli scrive gli eventi in JSONL su stdin; da stdout legge i comandi
-  (`send`/`interrupt`). Si usa un processo ponte invece di un socket aperto da
-  Node verso `127.0.0.1` perché in WSL (rete NAT) il loopback della distro non è
-  quello di Windows. L'exe Windows avviato dall'interop raggiunge invece l'app
-  come fanno già gli hook `--notify`.
-- **Claude Code**: il lancio non cambia. Il plugin aggiunge gli hook
-  `UserPromptSubmit`, `PreToolUse`, `PostToolUse` e `PostToolUseFailure` con
-  `--notify chat …`, in forma exec come gli esistenti (`plugin.rs:50-70`).
-  L'adapter legge in coda il transcript da `transcript_path`, risolto per WSL da
-  `resolve_transcript_path` (`claude_code/session_usage.rs:195-202`).
+  The plugin stays active because the server inherits `CLI_COMPANION_SESSION` and has no
+  `--service` in `argv`, the condition of `plugin.ts`. Experiment 7.1 confirms it: the
+  plugin injected the Stop continuation. `--standalone` is no longer needed, because
+  the app starts the private server. Resume (`opencode/resume.rs`) moves to `--server …
+  --session <id>` on the tab's server.
+- **Pi**: the launch doesn't change. The extension, if `CLI_COMPANION_SESSION` is set,
+  starts **once** the child `cli-companion --chat-bridge pi` and writes the events to it
+  in JSONL on stdin; from stdout it reads the chat's commands (`send`/`interrupt`). A
+  bridge process is used instead of a socket opened by Node toward `127.0.0.1` because
+  in WSL (NAT network) the distro's loopback isn't Windows'. The Windows exe started by
+  interop instead reaches the app as the `--notify` hooks already do.
+- **Claude Code**: the launch doesn't change. The plugin adds the `UserPromptSubmit`,
+  `PreToolUse`, `PostToolUse`, and `PostToolUseFailure` hooks with `--notify chat …`,
+  in exec form like the existing ones (`plugin.rs:50-70`). The adapter tails the
+  transcript from `transcript_path`, resolved for WSL by `resolve_transcript_path`
+  (`claude_code/session_usage.rs:195-202`).
 
-### 4.4 Permessi di Claude Code dalla chat
+### 4.4 Claude Code permissions from the chat
 
-L'hook `PermissionRequest` esiste già (`plugin.rs:66`) e oggi non decide.
-Nuovo comportamento:
+The `PermissionRequest` hook already exists (`plugin.rs:66`) and today doesn't decide.
+New behaviour:
 
-1. il `--notify permission-request` attende la risposta dell'app (timeout
-   dell'hook alzato, ad esempio 300 s);
-2. se il tab è in vista **Terminale**, o la chat non è aperta, l'app risponde
-   subito senza decisione e il TUI mostra il suo dialogo, come oggi;
-3. se il tab è in vista **Chat**, l'app mostra la card:
-   - Consenti → `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`;
-   - Nega → `behavior: "deny"` con `message`;
-   - se l'utente torna al Terminale, o scade il tempo, l'app rilascia l'hook
-     senza decisione e il dialogo compare nel TUI.
+1. `--notify permission-request` awaits the app's answer (hook timeout raised, e.g.
+   300 s);
+2. if the tab is in **Terminal** view, or the chat isn't open, the app answers
+   immediately without a decision and the TUI shows its dialog, as today;
+3. if the tab is in **Chat** view, the app shows the card:
+   - Allow → `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`;
+   - Deny → `behavior: "deny"` with `message`;
+   - if the user returns to Terminal, or the time expires, the app releases the hook
+     without a decision and the dialog appears in the TUI.
 
-Nota: i tab interattivi di Claude Code partono con
-`--dangerously-skip-permissions` (`claude_code/mod.rs:33`). Lì le card di
-permesso compaiono di rado. Servono soprattutto ai worker con
-`--permission-mode` (`claude_code/automation.rs:12-49`).
+Note: Claude Code's interactive tabs start with `--dangerously-skip-permissions`
+(`claude_code/mod.rs:33`). There the permission cards rarely appear. They serve
+especially the workers with `--permission-mode` (`claude_code/automation.rs:12-49`).
 
 ---
 
-## 5. Vincoli dell'ambiente
+## 5. Environment constraints
 
 - **Windows**:
-  - tutto il proposto funziona su Windows: esperimenti 7.1–7.3 su Windows 11;
-  - il server OpenCode è un processo figlio dell'app, va terminato alla
-    chiusura del tab, con un job object o kill del process tree come per il PTY;
-  - le porte vanno scelte libere e legate a `127.0.0.1`.
+  - everything proposed works on Windows: experiments 7.1–7.3 on Windows 11;
+  - the OpenCode server is a child process of the app, it must be terminated on tab
+    close, with a job object or process-tree kill like for the PTY;
+  - ports must be chosen free and bound to `127.0.0.1`.
 - **WSL**:
-  - **Claude Code**: hook e transcript sono già gestiti in WSL (interop + path
-    `\\wsl.localhost\…`).
-  - **Pi**: il processo ponte `cli-companion --chat-bridge` è un exe Windows
-    avviato dall'interop, come `--notify` oggi.
-  - **OpenCode**: il server gira nella distro. L'app deve raggiungerlo:
-    - con il port forwarding `localhost` di WSL2 (attivo di default in modalità
-      NAT; **da verificare** con un bind su `127.0.0.1` della distro);
-    - oppure con la rete "mirrored".
+  - **Claude Code**: hooks and transcript are already handled in WSL (interop +
+    `\\wsl.localhost\…` path).
+  - **Pi**: the bridge process `cli-companion --chat-bridge` is a Windows exe started by
+    interop, like `--notify` today.
+  - **OpenCode**: the server runs in the distro. The app must reach it:
+    - with WSL2's `localhost` port forwarding (active by default in NAT mode; **to
+      verify** with a bind on `127.0.0.1` of the distro);
+    - or with "mirrored" networking.
 
-    In alternativa resta solo la vista Terminale (degradazione dichiarata).
-    Va in un task a parte (T6).
-- **Worker automatici**: anche i worker girano in tab PTY
-  (`automation/host.rs:298-299`, il comando viene scritto nel tab). La chat
-  quindi si apre allo stesso modo:
-  - per **Claude Code** e **Pi** non cambia nulla nel lancio;
-  - per **OpenCode** anche `automation.rs` deve passare dal server privato del
-    tab (oggi `opencode --standalone --prompt …`), con il prompt inviato via
-    `POST …/prompt` invece che sulla riga di comando. Questo elimina anche i
-    limiti di quoting del prompt.
+    Otherwise only the Terminal view remains (declared degradation). It goes in a
+    separate task (T6).
+- **Automatic workers**: the workers also run in PTY tabs (`automation/host.rs:298-299`,
+  the command is written into the tab). The chat therefore opens the same way:
+  - for **Claude Code** and **Pi** nothing changes in the launch;
+  - for **OpenCode** `automation.rs` must also go through the tab's private server (today
+    `opencode --standalone --prompt …`), with the prompt sent via `POST …/prompt`
+    instead of on the command line. This also eliminates the prompt's quoting limits.
 
-  La chat dei worker è soprattutto in lettura. Le risposte alle domande dei
-  worker continuano a passare da `automation/questions.rs`. Le card di permesso
-  dei worker Claude seguono la 4.4.
-- **Proxy Headroom**:
-  - nessun impatto per Claude Code e Pi: stesso processo, stesse variabili
-    (`headroom/launch.rs:80`, `claude_code/proxy_routing.rs`,
-    `pi_agent/proxy_routing.rs`);
-  - OpenCode oggi non ha `ProxyRouting` (`opencode/mod.rs:106`). Se lo avrà,
-    le variabili andranno date al **server**, che fa le chiamate al modello, e
-    non al TUI.
-- **Permessi di OpenCode con più client**: nell'esperimento 7.1 (punto 4) il
-  client `opencode run` ha stampato `permission requested:
-  cli-companion_get_task (*); auto-rejecting`. Le regole di permesso vivono
-  quindi nel server, e **qualunque client collegato può rispondere** a una
-  richiesta. Con TUI e chat collegati, risponde chi arriva prima. Il TUI
-  interattivo non risponde da solo (lo fa solo `run`), ma la chat deve chiudere
-  la card quando arriva `permission.replied` da un altro client.
-- **Sicurezza**:
-  - **Server OpenCode**: bind solo `127.0.0.1`, password casuale (≥ 32 byte)
-    per tab in `OPENCODE_SERVER_PASSWORD`, mai su `argv` né nei log, nessun
-    `--cors`. L'API espone `fs/read`, `experimental.fs.write`, `pty.create`:
-    chiunque abbia la password ha i poteri dell'agente, quindi la password non
-    deve mai lasciare il processo Rust (il frontend usa comandi Tauri, non
-    parla HTTP con il server).
-  - **Testo dalla chat al PTY** (Claude Code):
-    - va normalizzato e incapsulato in bracketed paste;
-    - i caratteri di controllo e le sequenze ESC vanno rimossi, altrimenti un
-      testo incollato potrebbe premere tasti nel TUI (ad esempio confermare
-      un dialogo);
-    - va limitata la lunghezza.
-  - **Rendering**: testo, output dei tool e diff sono input non fidato, da
-    mostrare come testo e markdown **senza HTML grezzo** (XSS nel webview
-    Tauri) e con i link aperti solo tramite il plugin opener, previa conferma.
-  - **Permessi**: una decisione `allow` parte solo da un clic esplicito
-    dell'utente, mai di default. `always`/`updatedPermissions` vanno mostrati
-    come scelta separata e chiara.
-  - **IPC**: i frame `chat` passano dallo stesso controllo del token dei
-    `--notify` (`pty/env.rs:53-64`). Le dimensioni vanno limitate (come
-    `STDOUT_MAX`/`TEXT_MAX` in `extension.ts`) e così il numero di `ChatItem`
-    per tab, con paginazione verso la storia vecchia.
+  The workers' chat is mostly read-only. The replies to the workers' questions continue
+  to go through `automation/questions.rs`. The Claude workers' permission cards follow
+  4.4.
+- **Headroom proxy**:
+  - no impact for Claude Code and Pi: same process, same variables
+    (`headroom/launch.rs:80`, `claude_code/proxy_routing.rs`, `pi_agent/proxy_routing.rs`);
+  - OpenCode today has no `ProxyRouting` (`opencode/mod.rs:106`). If it gets one, the
+    variables must be given to the **server**, which makes the model calls, and not to
+    the TUI.
+- **OpenCode permissions with multiple clients**: in experiment 7.1 (point 4), the
+  `opencode run` client printed `permission requested: cli-companion_get_task (*);
+  auto-rejecting`. The permission rules therefore live in the server, and **any
+  connected client can reply** to a request. With the TUI and the chat connected,
+  whoever arrives first replies. The interactive TUI doesn't reply on its own (only
+  `run` does), but the chat must close the card when `permission.replied` arrives from
+  another client.
+- **Security**:
+  - **OpenCode server**: bind only `127.0.0.1`, random password (≥ 32 bytes) per tab in
+    `OPENCODE_SERVER_PASSWORD`, never in `argv` nor in the logs, no `--cors`. The API
+    exposes `fs/read`, `experimental.fs.write`, `pty.create`: whoever has the password
+    has the agent's powers, so the password must never leave the Rust process (the
+    frontend uses Tauri commands, it doesn't speak HTTP to the server).
+  - **Text from the chat to the PTY** (Claude Code):
+    - it must be normalised and wrapped in bracketed paste;
+    - control characters and ESC sequences must be removed, otherwise pasted text could
+      press keys in the TUI (e.g. confirm a dialog);
+    - the length must be limited.
+  - **Rendering**: text, tool output, and diffs are untrusted input, to be shown as text
+    and markdown **without raw HTML** (XSS in the Tauri webview) and with links opened
+    only through the opener plugin, upon confirmation.
+  - **Permissions**: an `allow` decision starts only from an explicit user click, never
+    by default. `always`/`updatedPermissions` must be shown as a separate, clear choice.
+  - **IPC**: `chat` frames go through the same token check as `--notify` (`pty/env.rs:53-64`).
+    Sizes must be limited (like `STDOUT_MAX`/`TEXT_MAX` in `extension.ts`) and so must
+    the number of `ChatItem`s per tab, with pagination toward the older history.
 
 ---
 
-## 6. Rischi, incognite e stima
+## 6. Risks, unknowns, and estimate
 
-| Rischio | Impatto | Mitigazione |
+| Risk | Impact | Mitigation |
 | --- | --- | --- |
-| API HTTP di OpenCode "Experimental" v0.0.1: route ed eventi possono cambiare | Alto | Adapter isolato e tollerante (campi sconosciuti ignorati), versione maggiore controllata da `opencode/version.rs`, test su fixture SSE registrate, degradazione a sola vista Terminale se `/api/info` non risponde come atteso |
-| Formato del transcript di Claude Code dichiarato interno | Medio | Usare il transcript solo per arricchire (testo intermedio, ragionamento). La struttura portante viene dagli hook pubblici. Fixture per versione e fallback a `Stop.last_assistant_message` |
-| Hook `PermissionRequest` bloccante: timeout e corse tra TUI e chat | Medio | Rilascio immediato in vista Terminale, timeout esplicito, test sul gate (`ipc/gate.rs`) |
-| Ordine degli eventi di Claude (hook concorrenti + transcript in ritardo) | Medio | Chiave `tool_use_id`/`uuid` e upsert idempotenti nell'hub |
-| Il TUI di OpenCode con `--server` + password in env: provato solo con `opencode run`, non con il TUI interattivo | Medio | **Fase 0 del T1**: prova manuale nel PTY dell'app prima di scrivere l'adapter |
-| WSL + server OpenCode (raggiungibilità della porta) | Medio | Task separato (T6), degradazione dichiarata |
-| Consumo di risorse: un server OpenCode per tab | Basso | Avviato solo per i tab OpenCode, chiuso con il tab |
-| L'input della chat mentre il TUI di Claude ha un dialogo aperto | Basso | Chat in sola lettura mentre c'è un `needs-input` aperto (stato già noto in `src/lib/agents.ts`) |
+| OpenCode's "Experimental" v0.0.1 HTTP API: routes and events may change | High | Isolated, tolerant adapter (unknown fields ignored), major version checked by `opencode/version.rs`, tests on recorded SSE fixtures, degradation to Terminal view only if `/api/info` doesn't answer as expected |
+| Claude Code's transcript format declared internal | Medium | Use the transcript only to enrich (intermediate text, reasoning). The load-bearing structure comes from the public hooks. Per-version fixtures and fallback to `Stop.last_assistant_message` |
+| Blocking `PermissionRequest` hook: timeouts and races between TUI and chat | Medium | Immediate release in Terminal view, explicit timeout, tests on the gate (`ipc/gate.rs`) |
+| Claude's event order (concurrent hooks + lagging transcript) | Medium | `tool_use_id`/`uuid` key and idempotent upserts in the hub |
+| OpenCode's TUI with `--server` + password in env: tested only with `opencode run`, not with the interactive TUI | Medium | **Phase 0 of T1**: manual test in the app's PTY before writing the adapter |
+| WSL + OpenCode server (port reachability) | Medium | Separate task (T6), declared degradation |
+| Resource usage: one OpenCode server per tab | Low | Started only for OpenCode tabs, closed with the tab |
+| Chat input while Claude's TUI has a dialog open | Low | Read-only chat while a `needs-input` is open (state already known in `src/lib/agents.ts`) |
 
-**Incognite da chiudere nei task:**
-1. il comportamento esatto del TUI OpenCode collegato a un server esterno
-   (ripresa, chiusura, `--session` inesistente);
-2. il contenuto dell'hook `MessageDisplay` di Claude Code, che la doc descrive
-   come "runs while assistant message text streams". Se portasse il testo
-   eviterebbe il transcript. Da verificare nel T3;
-3. il forwarding WSL.
+**Unknowns to close in the tasks:**
+1. the exact behaviour of the OpenCode TUI connected to an external server (resume,
+   close, non-existent `--session`);
+2. the content of Claude Code's `MessageDisplay` hook, which the doc describes as "runs
+   while assistant message text streams". If it carried the text, it would avoid the
+   transcript. To verify in T3;
+3. WSL forwarding.
 
-**Stima** (giorni-sviluppatore, inclusi test e documentazione):
+**Estimate** (developer-days, tests and documentation included):
 
-| Task | Giorni |
+| Task | Days |
 | --- | --- |
-| T1 Fondamenta + OpenCode con interruttore | 5–7 |
+| T1 Foundations + OpenCode with switch | 5–7 |
 | T2 Pi | 2–3 |
-| T3 Claude Code lettura e invio | 3–4 |
-| T4 Claude Code card di permesso | 1–2 |
-| T5 Worker automatici | 2–3 |
+| T3 Claude Code reading and sending | 3–4 |
+| T4 Claude Code permission cards | 1–2 |
+| T5 Automatic workers | 2–3 |
 | T6 WSL | 1–2 |
 | T7 Review | 1 |
-| **Totale** | **15–22** |
+| **Total** | **15–22** |
 
 ---
 
-## 7. Esperimenti
+## 7. Experiments
 
-Tutti in `F:\Temp\claude\chatexp\`, fuori dal repo. Le variabili
-`CLI_COMPANION_*` della sessione di lavoro sono state tolte con `env -u` (tranne
-dove indicato).
+All in `F:\Temp\claude\chatexp\`, outside the repo. The `CLI_COMPANION_*` variables of
+the work session were removed with `env -u` (except where indicated).
 
-### 7.1 OpenCode 2.4.0: server, SSE, permessi, secondo client
+### 7.1 OpenCode 2.4.0: server, SSE, permissions, second client
 
 1. `opencode serve --port 47811 --hostname 127.0.0.1` → `Server listening on
-   http://127.0.0.1:47811` e `server password …` stampata.
-   - `/openapi.json` senza credenziali: 401.
-   - Con `Authorization: Bearer`: 401.
-   - Con Basic `opencode:<password>`: 200.
+   http://127.0.0.1:47811` and `server password …` printed.
+   - `/openapi.json` without credentials: 401.
+   - With `Authorization: Bearer`: 401.
+   - With Basic `opencode:<password>`: 200.
 
-   OpenAPI: `info.description = "Experimental HttpApi surface for selected
-   instance routes."`, `version 0.0.1`, 541 schemi.
-2. `curl -N /api/event` (SSE) in background, poi `POST /api/session` (modello
-   gratuito `opencode/big-pickle`) e `POST /api/session/{id}/prompt` con *"Create
-   a file hello.txt…"*. Eventi ricevuti, in ordine:
-   - `session.execution.started`, `session.step.*`, `session.reasoning.delta`
-     (×6), `session.tool.input.started/ended`;
+   OpenAPI: `info.description = "Experimental HttpApi surface for selected instance
+   routes."`, `version 0.0.1`, 541 schemas.
+2. `curl -N /api/event` (SSE) in the background, then `POST /api/session` (free model
+   `opencode/big-pickle`) and `POST /api/session/{id}/prompt` with *"Create a file
+   hello.txt…"*. Events received, in order:
+   - `session.execution.started`, `session.step.*`, `session.reasoning.delta` (×6),
+     `session.tool.input.started/ended`;
    - `session.tool.called` (`input: {path:"hello.txt", content:"ciao"}`),
      `session.tool.success`;
-   - `session.text.delta`, `session.text.ended` (`"OK"`),
-     `session.usage.updated`, `session.execution.succeeded`.
+   - `session.text.delta`, `session.text.ended` (`"OK"`), `session.usage.updated`,
+     `session.execution.succeeded`.
 
-   Il file è stato creato.
-3. Server riavviato con
+   The file was created.
+3. Server restarted with
    `OPENCODE_CONFIG_CONTENT='{"permissions":[{"action":"*","resource":"*","effect":"ask"},{"action":"read","resource":"*","effect":"allow"}]}'`
-   e `OPENCODE_SERVER_PASSWORD=exp-pass-123`.
-   - La password non viene più stampata e Basic con quella password → 200.
+   and `OPENCODE_SERVER_PASSWORD=exp-pass-123`.
+   - The password is no longer printed and Basic with that password → 200.
    - Prompt: *"Use the bash tool to run: echo hi > perm.txt"*.
-   - Evento `permission.asked`:
+   - `permission.asked` event:
      `{"id":"per_…","action":"shell","resources":["echo hi > perm.txt"],"save":["echo *"],"source":{"type":"tool",…}}`.
-     La richiesta compare anche in `GET /api/session/{id}/permission`.
-   - `POST …/permission/{id}/reply {"decision":"once"}` →
-     `permission.replied`, `session.tool.success`,
-     `session.execution.succeeded`; `perm.txt` contiene `hi`.
-4. `OPENCODE_SERVER_PASSWORD=… opencode run --server http://127.0.0.1:47812 -s
-   <id> --format json "Reply with just the word SECOND"` → risposta `SECOND`
-   nella **stessa sessione**. `GET /api/session/{id}/message` elenca
-   (dal più recente) i messaggi di entrambi i client.
-5. Effetto collaterale utile: in questo passo le variabili `CLI_COMPANION_*`
-   erano ereditate, e il **plugin cli-companion caricato dal server** ha
-   iniettato la sua continuazione Stop ("You ended your turn without calling
-   complete_task…"). Prova che plugin e regole vivono nel server, e che col
-   server avviato dall'app con l'ambiente del tab le notifiche continuano a
-   funzionare.
+     The request also appears in `GET /api/session/{id}/permission`.
+   - `POST …/permission/{id}/reply {"decision":"once"}` → `permission.replied`,
+     `session.tool.success`, `session.execution.succeeded`; `perm.txt` contains `hi`.
+4. `OPENCODE_SERVER_PASSWORD=… opencode run --server http://127.0.0.1:47812 -s <id>
+   --format json "Reply with just the word SECOND"` → answer `SECOND` in the **same
+   session**. `GET /api/session/{id}/message` lists (from the most recent) the messages
+   of both clients.
+5. Useful side effect: in this step the `CLI_COMPANION_*` variables were inherited, and
+   the **cli-companion plugin loaded by the server** injected its Stop continuation
+   ("You ended your turn without calling complete_task…"). Proof that the plugin and
+   rules live in the server, and that with the server started by the app with the tab's
+   environment the notifications keep working.
 
-**Limiti noti dell'adattatore** (revisione finale):
-- `GET /api/session/{id}/message` non risulta paginato: la risposta si legge
-  per intero fino a 64 MiB; oltre la chat non e' disponibile e lo dice. Una
-  risposta troncata o non JSON e' un errore (mai una storia vuota) e la
-  riconnessione, dopo 8 tentativi falliti di fila, chiude la chat col motivo.
-- Il flusso `GET /api/event` non ha un timeout di inattivita': non risulta che
-  il server mandi keep-alive, quindi un timeout spezzerebbe le sessioni ferme.
-  Un server che muore chiude il socket e la chat se ne accorge.
-- Alla (ri)connessione si rileggono `GET /api/session/{id}/permission`: le
-  richieste aperte prima del collegamento tornano come card.
-- Con `--continue`/`-c`/`--fork` nella riga di avvio il tab parte senza chat
-  (riscriverle in `--session` ne cambierebbe il senso).
+**Known adapter limits** (final review):
+- `GET /api/session/{id}/message` doesn't appear paginated: the response is read whole
+  up to 64 MiB; beyond that the chat is unavailable and says so. A truncated or non-JSON
+  response is an error (never an empty history) and the reconnection, after 8 failed
+  attempts in a row, closes the chat with the reason.
+- The `GET /api/event` stream has no inactivity timeout: the server isn't known to send
+  keep-alive, so a timeout would break idle sessions. A server that dies closes the
+  socket and the chat notices.
+- On (re)connection, `GET /api/session/{id}/permission` is reread: requests opened before
+  the connection return as cards.
+- With `--continue`/`-c`/`--fork` in the launch line the tab starts without chat
+  (rewriting them into `--session` would change their meaning).
 
-**Non provato**: il TUI interattivo `opencode --server <url>` (serve un
-terminale vero). L'help lo documenta ed è il comportamento predefinito del TUI
-verso il servizio condiviso (wiki :971-981).
+**Not tested**: the interactive TUI `opencode --server <url>` (needs a real terminal).
+The help documents it and it's the TUI's default behaviour toward the shared service
+(wiki :971-981).
 
-### 7.2 Pi 1.6.0: modo RPC
+### 7.2 Pi 1.6.0: RPC mode
 
-`printf '{"id":"1","type":"get_state"}\n{"id":"2","type":"get_commands"}\n' |
-pi --mode rpc --no-session --offline` → due `response` con `success: true`:
-- stato con modello, `thinkingLevel`, `sessionId`, `isStreaming:false`;
-- elenco comandi delle estensioni installate (`websearch`, `curator`, …).
+`printf '{"id":"1","type":"get_state"}\n{"id":"2","type":"get_commands"}\n' | pi --mode
+rpc --no-session --offline` → two `response`s with `success: true`:
+- state with model, `thinkingLevel`, `sessionId`, `isStreaming:false`;
+- command list of the installed extensions (`websearch`, `curator`, …).
 
-Nessuna chiamata al modello. Lo streaming e i tool sono documentati in
-`docs/json.md` e non sono stati provati qui per non consumare credito del
-provider.
+No call to the model. Streaming and tools are documented in `docs/json.md` and weren't
+tested here so as not to consume provider credit.
 
-### 7.3 Claude Code 2.1.335: stream-json e transcript
+### 7.3 Claude Code 2.1.335: stream-json and transcript
 
-1. `claude -p "Reply with just: hi" --model haiku --output-format stream-json
-   --verbose --include-partial-messages --permission-prompts none` → righe:
+1. `claude -p "Reply with just: hi" --model haiku --output-format stream-json --verbose
+   --include-partial-messages --permission-prompts none` → lines:
    - `system/hook_started`, `system/hook_response`;
-   - `system/init` con `claude_code_version: 2.1.335`, `capabilities`
-     (es. `interrupt_receipt_v1`, `msg_lifecycle_v1`), `messaging_socket_path`
-     (`\\.\pipe\LOCAL\cc-msg-…`, non documentato) e `permissionMode`;
+   - `system/init` with `claude_code_version: 2.1.335`, `capabilities` (e.g.
+     `interrupt_receipt_v1`, `msg_lifecycle_v1`), `messaging_socket_path`
+     (`\\.\pipe\LOCAL\cc-msg-…`, undocumented), and `permissionMode`;
    - `stream_event` (`message_start`, `content_block_delta`, …), `assistant`,
      `rate_limit_event`, `result/success`.
-2. Analisi dei 40 transcript più recenti in `~/.claude/projects`:
-   - tipi di riga: `assistant`, `user`, `api-request`, `attachment`, `mode`,
-     `permission-mode`, `session-owner`, `atis-latch`, `last-prompt`,
-     `ai-title`, `api-request-blob`, `tools-used`, `file-history-snapshot`…;
-   - `toolUseResult` di Edit con `structuredPatch`, `originalFile`,
-     `oldString`/`newString`; di Bash con `stdout`/`stderr`/`interrupted`.
+2. Analysis of the 40 most recent transcripts in `~/.claude/projects`:
+   - line types: `assistant`, `user`, `api-request`, `attachment`, `mode`,
+     `permission-mode`, `session-owner`, `atis-latch`, `last-prompt`, `ai-title`,
+     `api-request-blob`, `tools-used`, `file-history-snapshot`…;
+   - `toolUseResult` of Edit with `structuredPatch`, `originalFile`,
+     `oldString`/`newString`; of Bash with `stdout`/`stderr`/`interrupted`.
 
-   Un blocco per riga (`apiBlockIndex`), nessun delta di token.
+   One block per line (`apiBlockIndex`), no token deltas.
 
 ---
 
-## 8. Raccomandazione e piano a fasi
+## 8. Recommendation and phased plan
 
-1. **Fase 1, fondamenta + OpenCode (T1).**
-   - Modello comune, contratto `ChatBridge`, hub per tab, `Channel` verso il
-     frontend, `ChatView` e interruttore in `PaneHeader`.
-   - Primo adapter OpenCode con server privato per tab.
-   - Fine fase: interruttore funzionante, messaggi, tool con diff, card di
-     permesso con Consenti/Nega, interruzione.
-2. **Fase 2, Pi (T2).** Canale persistente `--chat-bridge`, adapter Pi,
-   messaggi in streaming, tool, invio e interruzione dalla chat.
-3. **Fase 3, Claude Code (T3, T4).**
-   - Specchio da hook più tail tollerante del transcript, invio tramite PTY,
-     interruzione con `Esc`.
-   - Poi card di permesso con hook bloccante e rilascio in vista Terminale.
-4. **Fase 4, worker e WSL (T5, T6).**
-   - Sessioni automatiche OpenCode sul server privato, chat dei worker.
-   - Raggiungibilità del server OpenCode in WSL, o degradazione esplicita.
-5. **Review finale (T7).**
+1. **Phase 1, foundations + OpenCode (T1).**
+   - Common model, `ChatBridge` contract, per-tab hub, `Channel` to the frontend,
+     `ChatView` and switch in `PaneHeader`.
+   - First OpenCode adapter with a private server per tab.
+   - End of phase: working switch, messages, tools with diff, permission cards with
+     Allow/Deny, interrupt.
+2. **Phase 2, Pi (T2).** Persistent `--chat-bridge` channel, Pi adapter, streaming
+   messages, tools, sending and interrupting from the chat.
+3. **Phase 3, Claude Code (T3, T4).**
+   - Mirror from hooks plus a tolerant transcript tail, sending via the PTY, interrupt
+     with `Esc`.
+   - Then permission cards with the blocking hook and release in Terminal view.
+4. **Phase 4, workers and WSL (T5, T6).**
+   - OpenCode automatic sessions on the private server, workers' chat.
+   - Reachability of the OpenCode server in WSL, or explicit degradation.
+5. **Final review (T7).**
 
-Ogni task aggiorna nello stesso commit `docs/wiki/integrare-un-coding-agent.md`
-(nuovo contratto e sezioni per agente) e `docs/DESIGN.MD`.
+Each task updates in the same commit `docs/wiki/integrare-un-coding-agent.md` (new
+contract and per-agent sections) and `docs/DESIGN.MD`.
 
-## Distinzione verificato / dedotto
+## Verified / deduced distinction
 
-**Verificato** (esperimenti 7.1–7.3 o codice del repo):
+**Verified** (experiments 7.1–7.3 or repo code):
 - OpenCode:
-  - API HTTP v2 con Basic auth e `OPENCODE_SERVER_PASSWORD`;
-  - eventi SSE di testo, ragionamento, tool e permesso;
-  - risposta al permesso via HTTP;
-  - secondo client sulla stessa sessione;
-  - plugin cli-companion attivo nel server.
-- Pi: modo RPC funzionante (`get_state`, `get_commands`).
-- Claude Code: tipi di evento di `stream-json`; struttura dei transcript
-  locali.
+  - v2 HTTP API with Basic auth and `OPENCODE_SERVER_PASSWORD`;
+  - SSE events of text, reasoning, tools, and permissions;
+  - permission reply via HTTP;
+  - second client on the same session;
+  - cli-companion plugin active in the server.
+- Pi: working RPC mode (`get_state`, `get_commands`).
+- Claude Code: `stream-json` event types; structure of the local transcripts.
 - Repo:
-  - assenza di un canale di risposta allow/deny (`ipc/wire.rs:139-141`);
-  - tab Claude interattivi con `--dangerously-skip-permissions`.
+  - absence of an allow/deny reply channel (`ipc/wire.rs:139-141`);
+  - interactive Claude tabs with `--dangerously-skip-permissions`.
 
-**Documentato ma non provato qui**:
-- Claude Code: decisione dell'hook `PermissionRequest`; campi di `PostToolUse`;
-  avvertenze sul transcript e sulla ripresa concorrente.
-- Pi: eventi ed API dell'estensione (`sendUserMessage`, `ctx.abort`,
-  `tool_call` bloccante); streaming in RPC.
+**Documented but not tested here**:
+- Claude Code: `PermissionRequest` hook decision; `PostToolUse` fields; warnings about
+  the transcript and concurrent resume.
+- Pi: extension events and API (`sendUserMessage`, `ctx.abort`, blocking `tool_call`);
+  streaming in RPC.
 - OpenCode: TUI `--server <url>`.
 
-**Dedotto**:
-- il contratto `ChatBridge` e il flusso degli eventi;
-- la fattibilità del ponte `--chat-bridge` in WSL (per analogia con
-  `--notify`);
-- il forwarding della porta del server OpenCode da WSL;
-- l'uso di `Esc` e del bracketed paste per Claude Code dalla chat;
-- le stime.
+**Deduced**:
+- the `ChatBridge` contract and the event flow;
+- the feasibility of the `--chat-bridge` bridge in WSL (by analogy with `--notify`);
+- the forwarding of the OpenCode server's port from WSL;
+- the use of `Esc` and bracketed paste for Claude Code from the chat;
+- the estimates.
 
 ---
 
-## Task proposti
+## Proposed tasks
 
-> Lo strumento `propose_tasks` non era disponibile in questa sessione: i task
-> vanno accodati dall'Intake. Comandi di verifica del progetto
-> (`CONTRIBUTING.md:27-35`):
-> - da `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+> The `propose_tasks` tool wasn't available in this session: the tasks must be queued by
+> Intake. Project verification commands (`CONTRIBUTING.md:27-35`):
+> - from `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
 >   `env -u WSLENV cargo test`;
-> - dalla radice: `npm run bindings` (nessun diff), `npm run lint`,
->   `npm run format:check`, `npm run typecheck`, `npm test`.
+> - from the root: `npm run bindings` (no diff), `npm run lint`, `npm run format:check`,
+>   `npm run typecheck`, `npm test`.
 >
-> Insieme a ogni task va passato questo documento
-> (`docs/analisi/chat-unificata.md`).
+> Along with each task, pass this document (`docs/analisi/chat-unificata.md`).
 
-### T1 — `chat-fondamenta-opencode`: interruttore Terminale | Chat e chat unificata su OpenCode
+### T1 — `chat-fondamenta-opencode`: Terminal | Chat switch and unified chat on OpenCode
 
-- **Dipendenze**: nessuna.
-- **Obiettivo**: nell'intestazione del pannello di un tab OpenCode compare un
-  interruttore **Terminale | Chat** che mostra la stessa sessione come TUI o
-  come chat. La chat mostra:
-  - messaggi utente e assistente con testo in streaming e ragionamento;
-  - tool call con input, stato, output e diff;
-  - permessi come card Consenti una volta / Consenti sempre / Nega;
-  - errori e usage.
+- **Dependencies**: none.
+- **Goal**: in the panel header of an OpenCode tab a **Terminal | Chat** switch appears
+  that shows the same session as a TUI or as a chat. The chat shows:
+  - user and assistant messages with streaming text and reasoning;
+  - tool calls with input, state, output, and diff;
+  - permissions as Allow once / Always allow / Deny cards;
+  - errors and usage.
 
-  Dalla chat si inviano messaggi e si interrompe l'agente.
-- **Contesto**:
-  - architettura (b) della sezione 2 e contratto della sezione 4 di questo
-    documento;
-  - contratti esistenti: `src-tauri/src/agents/contracts/capabilities.rs`
-    (pattern `SessionUsageReader`);
+  From the chat you send messages and interrupt the agent.
+- **Context**:
+  - architecture (b) of section 2 and the contract of section 4 of this document;
+  - existing contracts: `src-tauri/src/agents/contracts/capabilities.rs` (pattern
+    `SessionUsageReader`);
   - PTY: `src-tauri/src/pty/mod.rs` (`Channel` per tab);
   - frontend: `src/components/PaneHeader.tsx`, `src/components/TerminalView.tsx`,
     `src/components/workbench/TerminalGrid.tsx`, `src/lib/ptyKeeper.ts`;
-  - OpenCode: `agents/opencode/interactive_launch.rs`, `resume.rs`,
-    `plugin.ts`, wiki :932+;
-  - API verificata nell'esperimento 7.1: Basic auth `opencode:<password>`,
+  - OpenCode: `agents/opencode/interactive_launch.rs`, `resume.rs`, `plugin.ts`, wiki
+    :932+;
+  - API verified in experiment 7.1: Basic auth `opencode:<password>`,
     `OPENCODE_SERVER_PASSWORD`, `/api/event` SSE, `/api/session/{id}/prompt`,
     `/message`, `/interrupt`, `/permission/{id}/reply`, `/diff`.
-- **Lavoro**:
-  0. **Prova preliminare**: nel PTY dell'app, `opencode --server <url>
-     --session <id>` con la password in env si collega e mostra la sessione
-     creata via API. Se fallisce, fermarsi e riportare l'esito.
-  1. Modello comune `ChatItem`/`ChatEvent`/`ChatCommand` (Rust, `ts-rs`,
-     `npm run bindings`) in un modulo core neutro (es. `src-tauri/src/chat/`).
-  2. Contratto `ChatBridge` + `Capability::ChatBridge`, `declared()`,
-     `conformance.rs`.
-  3. Hub per tab: stato, upsert idempotenti, limiti di dimensione. Comandi
-     Tauri `chat_open`, `chat_send`, `chat_reply_permission`, `chat_interrupt`,
-     `chat_close` con `Channel<ChatEvent>`.
-  4. Adapter OpenCode:
-     - server privato per tab, avviato dall'app con l'ambiente del tab, legato
-       a `127.0.0.1` su porta libera, con password casuale solo in env;
-     - lancio TUI `--server … --session …` e ripresa coerente;
-     - client SSE con riconnessione;
-     - mappatura eventi → `ChatItem`;
-     - chiusura del server con il tab;
-     - controllo della versione maggiore supportata.
+- **Work**:
+  0. **Preliminary test**: in the app's PTY, `opencode --server <url> --session <id>`
+     with the password in env connects and shows the session created via API. If it
+     fails, stop and report the outcome.
+  1. Common model `ChatItem`/`ChatEvent`/`ChatCommand` (Rust, `ts-rs`, `npm run bindings`)
+     in a neutral core module (e.g. `src-tauri/src/chat/`).
+  2. `ChatBridge` contract + `Capability::ChatBridge`, `declared()`, `conformance.rs`.
+  3. Per-tab hub: state, idempotent upserts, size limits. Tauri commands `chat_open`,
+     `chat_send`, `chat_reply_permission`, `chat_interrupt`, `chat_close` with
+     `Channel<ChatEvent>`.
+  4. OpenCode adapter:
+     - private server per tab, started by the app with the tab's environment, bound to
+       `127.0.0.1` on a free port, with a random password only in env;
+     - TUI launch `--server … --session …` and consistent resume;
+     - SSE client with reconnection;
+     - event mapping → `ChatItem`;
+     - server close with the tab;
+     - check of the supported major version.
   5. Frontend:
-     - interruttore accessibile (gruppo di due pulsanti con `aria-pressed`,
-       raggiungibile da tastiera, focus visibile), mostrato solo se
-       l'integrazione dichiara `chat-bridge`;
-     - `ChatView` con stati di caricamento, errore e vuoto;
+     - accessible switch (group of two buttons with `aria-pressed`, reachable by
+       keyboard, visible focus), shown only if the integration declares `chat-bridge`;
+     - `ChatView` with loading, error, and empty states;
      - `chatKeeper`;
-     - rendering di markdown senza HTML grezzo, diff come testo;
-     - testi in italiano (non c'è i18n).
-  6. Documentazione: wiki (nuovo contratto, sezione OpenCode) e
-     `docs/DESIGN.MD`.
-- **Vincoli**:
-  - il core non nomina agenti (`agents/architecture.rs`,
-    `tests/architecture.test.mjs`);
-  - la password del server non va mai su `argv`, nei log o al frontend;
-  - il frontend non parla HTTP col server;
-  - il comportamento dei tab Claude Code e Pi resta invariato (nessun
-    interruttore);
-  - il lancio dei worker OpenCode resta invariato (T5);
-  - niente nuove dipendenze se non necessarie: per HTTP/SSE usare quelle già
-    presenti nel `Cargo.toml`, o motivarne una mantenuta e diffusa.
-- **Fatto quando**:
-  - un tab OpenCode nuovo o ripreso mostra l'interruttore;
-  - in Chat si vedono i messaggi in streaming e i tool con diff;
-  - un messaggio inviato dalla chat compare anche nel TUI, e viceversa;
-  - una card di permesso risponde e sblocca l'agente;
-  - Interrompi ferma il turno;
-  - chiudendo il tab il server termina.
-- **Verifica**:
-  - tutti i comandi di verifica sopra;
-  - test Rust dell'adapter su fixture SSE registrate (mappatura, eventi
-    sconosciuti ignorati, riconnessione);
-  - test dell'hub (upsert, limiti);
-  - test `node --test` del `chatKeeper` e della logica di stato della chat;
+     - markdown rendering without raw HTML, diff as text;
+     - texts in Italian (there's no i18n).
+  6. Documentation: wiki (new contract, OpenCode section) and `docs/DESIGN.MD`.
+- **Constraints**:
+  - the core names no agents (`agents/architecture.rs`, `tests/architecture.test.mjs`);
+  - the server's password must never be in `argv`, logs, or the frontend;
+  - the frontend doesn't speak HTTP to the server;
+  - the behaviour of Claude Code and Pi tabs stays unchanged (no switch);
+  - OpenCode workers' launch stays unchanged (T5);
+  - no new dependencies unless necessary: for HTTP/SSE use the ones already in
+    `Cargo.toml`, or justify a maintained and widespread one.
+- **Done when**:
+  - a new or resumed OpenCode tab shows the switch;
+  - in Chat the streaming messages and the tools with diff are visible;
+  - a message sent from the chat also appears in the TUI, and vice versa;
+  - a permission card replies and unblocks the agent;
+  - Interrupt stops the turn;
+  - closing the tab terminates the server.
+- **Verification**:
+  - all the verification commands above;
+  - Rust tests of the adapter on recorded SSE fixtures (mapping, unknown events
+    ignored, reconnection);
+  - hub tests (upserts, limits);
+  - `node --test` tests of the `chatKeeper` and the chat state logic;
   - `cargo test conformance`;
-  - prova manuale nell'app con un modello gratuito `opencode/*`, descritta nel
-    report.
+  - manual test in the app with a free `opencode/*` model, described in the report.
 
-### T2 — `chat-pi`: chat unificata su Pi tramite l'estensione
+### T2 — `chat-pi`: unified chat on Pi through the extension
 
-- **Dipendenze**: T1.
-- **Obiettivo**: interruttore Terminale | Chat sui tab Pi. La chat mostra:
-  - messaggi in streaming (testo e ragionamento);
-  - tool con risultati parziali e diff calcolato dagli argomenti di
-    `edit`/`write`;
-  - errori, retry, compaction e usage.
+- **Dependencies**: T1.
+- **Goal**: Terminal | Chat switch on Pi tabs. The chat shows:
+  - streaming messages (text and reasoning);
+  - tools with partial results and diff computed from the `edit`/`write` arguments;
+  - errors, retries, compaction, and usage.
 
-  Invio (`sendUserMessage`, con `deliverAs: "steer"` durante lo streaming) e
-  interruzione (`ctx.abort()`) dalla chat.
-- **Contesto**:
-  - sezioni 1.3, 3 e 4.3 di questo documento;
-  - `agents/pi_agent/extension.ts` ed `extension.rs`;
-  - doc Pi in `node_modules/@earendil-works/pi-coding-agent/docs/`:
-    `extensions.md` :613-1110 e :1651-1683, `json.md`.
-- **Lavoro**:
-  1. Modalità `cli-companion --chat-bridge <agente>`: processo ponte che
-     autentica con `CLI_COMPANION_TOKEN`, inoltra all'IPC dell'app i frame JSONL
-     ricevuti su stdin e scrive su stdout i comandi della chat per quel tab.
-  2. Nell'estensione:
-     - avvio unico del ponte, solo se `CLI_COMPANION_SESSION` è impostata;
-     - inoltro degli eventi con limiti di dimensione;
-     - esecuzione dei comandi;
-     - lettura delle righe JSON separando solo su LF (la doc Pi avverte su
+  Sending (`sendUserMessage`, with `deliverAs: "steer"` during streaming) and interrupting
+  (`ctx.abort()`) from the chat.
+- **Context**:
+  - sections 1.3, 3, and 4.3 of this document;
+  - `agents/pi_agent/extension.ts` and `extension.rs`;
+  - Pi docs in `node_modules/@earendil-works/pi-coding-agent/docs/`: `extensions.md`
+    :613-1110 and :1651-1683, `json.md`.
+- **Work**:
+  1. `cli-companion --chat-bridge <agent>` mode: a bridge process that authenticates with
+     `CLI_COMPANION_TOKEN`, forwards to the app's IPC the JSONL frames received on stdin,
+     and writes the chat's commands for that tab to stdout.
+  2. In the extension:
+     - single start of the bridge, only if `CLI_COMPANION_SESSION` is set;
+     - event forwarding with size limits;
+     - command execution;
+     - reading the JSON lines splitting only on LF (the Pi doc warns about
        U+2028/U+2029).
-  3. Adapter Pi in `pi_agent/` (`decode_frame`, `ChatSession`) e
-     `Some(self)` in `capabilities()`.
-  4. Documentazione: sezione Pi della wiki.
-- **Vincoli**:
-  - nessun socket aperto da Node verso `127.0.0.1` (deve funzionare in WSL);
-  - l'estensione resta inerte fuori da un tab cli-companion;
-  - nessun cambio al lancio;
-  - comportamento attuale delle notifiche invariato.
-- **Fatto quando**: un tab Pi mostra la stessa sessione in Terminale e in Chat,
-  con invio e interruzione dalla chat e messaggi visibili in entrambe le viste.
-- **Verifica**:
-  - comandi di verifica;
-  - test Rust del ponte (token, limiti, frame malformati) e della mappatura su
-    fixture di eventi Pi;
-  - test di `extension.rs`: il `.ts` generato contiene l'avvio del ponte;
-  - prova manuale descritta nel report.
+  3. Pi adapter in `pi_agent/` (`decode_frame`, `ChatSession`) and `Some(self)` in
+     `capabilities()`.
+  4. Documentation: Pi section of the wiki.
+- **Constraints**:
+  - no socket opened by Node toward `127.0.0.1` (must work in WSL);
+  - the extension stays inert outside a cli-companion tab;
+  - no change to the launch;
+  - current notifications behaviour unchanged.
+- **Done when**: a Pi tab shows the same session in Terminal and in Chat, with sending
+  and interrupting from the chat and messages visible in both views.
+- **Verification**:
+  - verification commands;
+  - Rust tests of the bridge (token, limits, malformed frames) and of the mapping on Pi
+    event fixtures;
+  - `extension.rs` tests: the generated `.ts` contains the bridge start;
+  - manual test described in the report.
 
-### T3 — `chat-claude-specchio`: chat unificata su Claude Code (lettura e invio)
+### T3 — `chat-claude-specchio`: unified chat on Claude Code (reading and sending)
 
-- **Dipendenze**: T1.
-- **Obiettivo**: interruttore Terminale | Chat sui tab Claude Code. La chat
-  mostra:
-  - prompt utente;
-  - tool call con input e output strutturati e diff da `structuredPatch`;
-  - testo e ragionamento dell'assistente;
+- **Dependencies**: T1.
+- **Goal**: Terminal | Chat switch on Claude Code tabs. The chat shows:
+  - user prompt;
+  - tool calls with structured input and output and diff from `structuredPatch`;
+  - assistant text and reasoning;
   - todo (`TaskCreated`/`TaskCompleted`/`TodoWrite`);
-  - errori.
+  - errors.
 
-  Invio di messaggi (testo nel PTY) e interruzione (`Esc` nel PTY) dalla chat.
-- **Contesto**:
-  - sezioni 1.1, 3, 4.1 e 4.3 di questo documento;
-  - `agents/claude_code/plugin.rs` (hook in forma exec);
-  - `agents/claude_code/session_usage.rs` (lettura transcript e path WSL);
-  - `automation/questions.rs:154-179` (scrittura nel PTY);
+  Sending messages (text in the PTY) and interrupting (`Esc` in the PTY) from the chat.
+- **Context**:
+  - sections 1.1, 3, 4.1, and 4.3 of this document;
+  - `agents/claude_code/plugin.rs` (exec-form hooks);
+  - `agents/claude_code/session_usage.rs` (transcript reading and WSL paths);
+  - `automation/questions.rs:154-179` (writing into the PTY);
   - `agents/claude_code/input_profile.rs`;
-  - doc hook <https://code.claude.com/docs/en/hooks>, doc sessioni (formato del
-    transcript interno).
-- **Lavoro**:
-  1. Nuovi hook `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
-     `PostToolUseFailure`, `TaskCreated`, `TaskCompleted` → frame `chat`.
-     `Stop` porta anche `last_assistant_message`.
-  2. Adapter con tail del transcript **tollerante**:
-     - solo righe `user`/`assistant` note;
-     - campi sconosciuti ignorati;
-     - nessun errore se il formato cambia, solo degradazione al testo finale
-       del turno.
-  3. Invio:
-     - testo normalizzato (via i caratteri di controllo e le sequenze ESC) in
-       bracketed paste, poi Invio;
-     - limite di lunghezza;
-     - chat in sola lettura mentre il tab è in `needs-input`.
-  4. Verificare il contenuto dell'hook `MessageDisplay`. Se porta il testo,
-     usarlo al posto del transcript per il testo e documentarlo.
-  5. Documentazione: sezione Claude Code della wiki.
-- **Vincoli**:
-  - nessuna dipendenza da `messaging_socket_path` o da altre interfacce non
-    documentate;
-  - gli hook esistenti mantengono il loro comportamento;
-  - timeout degli hook di sola notifica invariato (10 s).
-- **Fatto quando**:
-  - una sessione interattiva mostra in Chat prompt, tool con diff, risposte e
-    todo;
-  - un messaggio scritto in chat arriva al TUI;
-  - Interrompi ferma il turno;
-  - con un transcript di formato sconosciuto la chat mostra comunque prompt,
-    tool e testo finale.
-- **Verifica**:
-  - comandi di verifica;
-  - test della mappatura su fixture di hook e di transcript (anche con righe
-    sconosciute e malformate);
-  - test della sanificazione del testo verso il PTY (ESC, controlli, unicode,
-    lunghezza);
-  - test di `plugin.rs` sugli hook generati;
-  - prova manuale descritta nel report.
+  - hooks doc <https://code.claude.com/docs/en/hooks>, sessions doc (internal transcript
+    format).
+- **Work**:
+  1. New hooks `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`,
+     `TaskCreated`, `TaskCompleted` → `chat` frame. `Stop` also carries
+     `last_assistant_message`.
+  2. Adapter with a **tolerant** transcript tail:
+     - only known `user`/`assistant` lines;
+     - unknown fields ignored;
+     - no error if the format changes, only degradation to the turn's final text.
+  3. Sending:
+     - normalised text (control characters and ESC sequences removed) in bracketed
+       paste, then Enter;
+     - length limit;
+     - read-only chat while the tab is in `needs-input`.
+  4. Verify the content of the `MessageDisplay` hook. If it carries the text, use it
+     instead of the transcript for the text and document it.
+  5. Documentation: Claude Code section of the wiki.
+- **Constraints**:
+  - no dependency on `messaging_socket_path` or other undocumented interfaces;
+  - the existing hooks keep their behaviour;
+  - notification-only hook timeout unchanged (10 s).
+- **Done when**:
+  - an interactive session shows in Chat the prompt, tools with diff, answers, and todo;
+  - a message written in chat reaches the TUI;
+  - Interrupt stops the turn;
+  - with a transcript of an unknown format the chat still shows prompt, tools, and final
+    text.
+- **Verification**:
+  - verification commands;
+  - mapping tests on hook and transcript fixtures (also with unknown and malformed
+    lines);
+  - tests of the text sanitisation toward the PTY (ESC, control characters, unicode,
+    length);
+  - `plugin.rs` tests on the generated hooks;
+  - manual test described in the report.
 
-### T4 — `chat-claude-permessi`: card di permesso di Claude Code dalla chat
+### T4 — `chat-claude-permessi`: Claude Code permission cards from the chat
 
-- **Dipendenze**: T3.
-- **Obiettivo**: le richieste di permesso di Claude Code compaiono in Chat come
-  card Consenti / Nega e la risposta arriva all'agente tramite l'hook
-  `PermissionRequest`. In vista Terminale tutto resta come oggi.
-- **Contesto**:
-  - sezione 4.4 di questo documento;
-  - `ipc/wire.rs:139-141` (`NotifyReply`), `ipc/client.rs:23`
-    (`REPLY_TIMEOUT`), `ipc/gate.rs`, `plugin.rs:23` e :66;
+- **Dependencies**: T3.
+- **Goal**: Claude Code's permission requests appear in Chat as Allow / Deny cards and
+  the reply reaches the agent through the `PermissionRequest` hook. In Terminal view
+  everything stays as today.
+- **Context**:
+  - section 4.4 of this document;
+  - `ipc/wire.rs:139-141` (`NotifyReply`), `ipc/client.rs:23` (`REPLY_TIMEOUT`),
+    `ipc/gate.rs`, `plugin.rs:23` and :66;
   - doc "PermissionRequest decision control".
-- **Lavoro**:
-  1. `NotifyReply` con un campo neutro di decisione di permesso.
-     `--notify permission-request` scrive su stdout il JSON
-     `hookSpecificOutput` quando c'è una decisione.
-  2. Timeout dedicato (hook e client), lungo solo per questo evento.
-  3. Nell'hub: in vista Terminale, o con la chat chiusa, risposta immediata
-     senza decisione. In vista Chat, card in attesa; al cambio vista o alla
-     scadenza, rilascio senza decisione.
-  4. Nega con `message`. Nessun `updatedPermissions` in questa prima versione.
-  5. Aggiornare `ipc/gate.rs` perché `needs-input` e card non si duplichino.
-- **Vincoli**:
-  - `allow` solo da clic esplicito;
-  - nessuna decisione automatica;
-  - gli hook di sola notifica restano a 10 s.
-- **Fatto quando**:
-  - con un worker in `--permission-mode default`, la richiesta compare come
-    card e Consenti/Nega sblocca o nega il tool;
-  - in vista Terminale compare il dialogo del TUI senza attese.
-- **Verifica**:
-  - comandi di verifica;
-  - test del client con risposta con e senza decisione e con timeout;
-  - test dell'hub sul rilascio al cambio vista;
-  - test di serializzazione del JSON di decisione;
-  - prova manuale descritta nel report.
+- **Work**:
+  1. `NotifyReply` with a neutral permission decision field. `--notify permission-request`
+     writes the `hookSpecificOutput` JSON to stdout when there's a decision.
+  2. Dedicated timeout (hook and client), long only for this event.
+  3. In the hub: in Terminal view, or with the chat closed, immediate reply without a
+     decision. In Chat view, a pending card; on view change or expiry, release without a
+     decision.
+  4. Deny with `message`. No `updatedPermissions` in this first version.
+  5. Update `ipc/gate.rs` so `needs-input` and cards don't duplicate.
+- **Constraints**:
+  - `allow` only from an explicit click;
+  - no automatic decision;
+  - notification-only hooks stay at 10 s.
+- **Done when**:
+  - with a worker in `--permission-mode default`, the request appears as a card and
+    Allow/Deny unblocks or denies the tool;
+  - in Terminal view the TUI's dialog appears without waiting.
+- **Verification**:
+  - verification commands;
+  - client tests with a reply with and without a decision and with a timeout;
+  - hub tests on release at view change;
+  - serialization tests of the decision JSON;
+  - manual test described in the report.
 
-### T5 — `chat-worker`: chat per le sessioni dei worker automatici
+### T5 — `chat-worker`: chat for the automatic workers' sessions
 
-- **Dipendenze**: T1, T2, T3.
-- **Obiettivo**: anche i tab dei worker automatici hanno l'interruttore
-  Terminale | Chat. I worker OpenCode girano sul server privato del tab e
-  ricevono il prompt via API.
-- **Contesto**:
-  - sezione 5 (worker) di questo documento;
+- **Dependencies**: T1, T2, T3.
+- **Goal**: the automatic workers' tabs also have the Terminal | Chat switch. OpenCode
+  workers run on the tab's private server and receive the prompt via API.
+- **Context**:
+  - section 5 (workers) of this document;
   - `agents/opencode/automation.rs`, `mode_rules.rs`;
   - `automation/host.rs:267-299`, `automation/questions.rs`.
-- **Lavoro**:
-  1. `Automation` di OpenCode via `ChatBridge::prepare_launch`, con regole di
-     permesso in `OPENCODE_CONFIG_CONTENT` passate al server e prompt in
-     `POST …/prompt`.
-  2. Verifica che Claude Code e Pi non richiedano modifiche.
-  3. Chat dei worker: le domande `ask_user` restano gestite da
-     `automation/questions.rs`.
-  4. Documentazione nella wiki.
-- **Vincoli**:
-  - nessun cambio al flusso di consegna dei worker (`get_task`/`complete_task`);
-  - la continuazione Stop del plugin continua a funzionare, perché il plugin
-    vive nel server (esperimento 7.1, punto 5).
-- **Fatto quando**:
-  - un task in coda eseguito da OpenCode, Claude Code o Pi mostra la chat;
-  - i worker OpenCode completano con la stessa affidabilità di prima.
-- **Verifica**:
-  - comandi di verifica;
-  - test di `opencode/automation.rs` aggiornati (regole nell'ambiente del
-    server, prompt nel corpo HTTP e non su `argv`);
-  - prova manuale con un task reale per agente.
+- **Work**:
+  1. OpenCode's `Automation` via `ChatBridge::prepare_launch`, with permission rules in
+     `OPENCODE_CONFIG_CONTENT` passed to the server and the prompt in `POST …/prompt`.
+  2. Verify that Claude Code and Pi require no changes.
+  3. Workers' chat: the `ask_user` questions stay handled by `automation/questions.rs`.
+  4. Documentation in the wiki.
+- **Constraints**:
+  - no change to the workers' delivery flow (`get_task`/`complete_task`);
+  - the plugin's Stop continuation keeps working, because the plugin lives in the server
+    (experiment 7.1, point 5).
+- **Done when**:
+  - a queued task run by OpenCode, Claude Code, or Pi shows the chat;
+  - the OpenCode workers complete with the same reliability as before.
+- **Verification**:
+  - verification commands;
+  - updated `opencode/automation.rs` tests (rules in the server's environment, prompt in
+    the HTTP body and not on `argv`);
+  - manual test with a real task per agent.
 
-### T6 — `chat-wsl`: chat unificata con gli agenti in WSL
+### T6 — `chat-wsl`: unified chat with the agents in WSL
 
-- **Dipendenze**: T1, T2, T3.
-- **Obiettivo**: la chat funziona anche quando l'agente gira in una distro
-  WSL. Per OpenCode, se il server non è raggiungibile, la vista Chat è
-  disabilitata con un messaggio chiaro.
-- **Contesto**:
-  - sezione 5 (WSL) di questo documento;
+- **Dependencies**: T1, T2, T3.
+- **Goal**: the chat also works when the agent runs in a WSL distro. For OpenCode, if
+  the server isn't reachable, the Chat view is disabled with a clear message.
+- **Context**:
+  - section 5 (WSL) of this document;
   - `pty/spawn.rs:67-90`, `pty/env.rs:53-64` (`WSLENV`);
   - `platform::wsl_to_windows_path`.
-- **Lavoro**:
-  1. Server OpenCode avviato nella distro e raggiunto via forwarding
-     `localhost` (NAT) o rete mirrored. Raggiungibilità verificata con
-     `/api/info` prima di mostrare la Chat.
-  2. Verifica del ponte Pi e degli hook e transcript Claude in WSL.
-  3. Documentazione dei limiti nella wiki.
-- **Vincoli**: nessun bind su `0.0.0.0`; la password non passa sulla riga di
-  comando di `wsl.exe` (usare `WSLENV`).
-- **Fatto quando**: in una distro WSL con gli agenti installati la Chat
-  funziona per i tre agenti, oppure è disabilitata con motivazione per
-  OpenCode senza forwarding.
-- **Verifica**:
-  - comandi di verifica;
-  - test unitari della costruzione del comando e dell'ambiente WSL;
-  - prova manuale in WSL descritta nel report.
+- **Work**:
+  1. OpenCode server started in the distro and reached via `localhost` forwarding (NAT)
+     or mirrored networking. Reachability verified with `/api/info` before showing the
+     Chat.
+  2. Verification of the Pi bridge and of the Claude hooks and transcript in WSL.
+  3. Documentation of the limits in the wiki.
+- **Constraints**: no bind on `0.0.0.0`; the password doesn't pass on the `wsl.exe`
+  command line (use `WSLENV`).
+- **Done when**: in a WSL distro with the agents installed the Chat works for the three
+  agents, or is disabled with a reason for OpenCode without forwarding.
+- **Verification**:
+  - verification commands;
+  - unit tests of the command and WSL environment construction;
+  - manual test in WSL described in the report.
 
-### T7 — `chat-review`: review finale della chat unificata
+### T7 — `chat-review`: final review of the unified chat
 
-- **Dipendenze**: T1, T2, T3, T4, T5, T6.
-- **Obiettivo**: revisione indipendente dell'intera funzionalità prima del
-  rilascio.
-- **Contesto**: questo documento; i diff dei task T1–T6.
-- **Lavoro**:
-  1. Verificare che il core non nomini agenti.
-  2. Verificare la sicurezza:
-     - password del server OpenCode mai esposta;
-     - sanificazione del testo verso il PTY;
-     - rendering senza HTML grezzo;
-     - permessi solo da clic esplicito;
-     - token sui frame `chat`.
-  3. Verificare la robustezza ai cambi di formato (fixture con campi
-     sconosciuti), le prestazioni (limiti di elementi e di dimensione,
-     nessun re-render per ogni delta) e l'accessibilità dell'interruttore e
-     delle card.
-  4. Verificare che documentazione e wiki siano allineate.
-  5. Correggere i difetti trovati o aprirli come follow-up.
-- **Fatto quando**: tutti i comandi di verifica passano sul codice finale e
-  le eventuali correzioni sono incluse.
-- **Verifica**: tutti i comandi di verifica, più una prova manuale end-to-end
-  dei tre agenti (Terminale ↔ Chat, invio, interruzione, permesso).
+- **Dependencies**: T1, T2, T3, T4, T5, T6.
+- **Goal**: independent review of the whole feature before release.
+- **Context**: this document; the diffs of tasks T1–T6.
+- **Work**:
+  1. Verify that the core names no agents.
+  2. Verify security:
+     - OpenCode server password never exposed;
+     - text sanitisation toward the PTY;
+     - rendering without raw HTML;
+     - permissions only from an explicit click;
+     - token on `chat` frames.
+  3. Verify robustness to format changes (fixtures with unknown fields), performance
+     (element and size limits, no re-render per delta), and the accessibility of the
+     switch and the cards.
+  4. Verify that the documentation and the wiki are aligned.
+  5. Fix the found defects or open them as follow-ups.
+- **Done when**: all the verification commands pass on the final code and any fixes are
+  included.
+- **Verification**: all the verification commands, plus a manual end-to-end test of the
+  three agents (Terminal ↔ Chat, sending, interrupt, permission).

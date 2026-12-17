@@ -12,12 +12,12 @@ import { MENU_ITEM } from "./styles";
 const GROUP_LABEL = "px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-faint";
 
 /** Voci dei menu di avvio (⋯ del workspace e "Nuova sessione"): agenti, ruoli e avvii personalizzati. */
-export default function LaunchItems({ ws }: { ws: Workspace }) {
+export default function LaunchItems({ ws, includeRoles = true }: { ws: Workspace; includeRoles?: boolean }) {
   const builtins = useStore(configStore, (s) => s.builtinLaunches);
   const botLaunches = useStore(configStore, (s) => botLaunchesFor(s, ws));
   const integrations = useStore(configStore, (s) => s.integrations);
   const defId = useStore(configStore, (s) => defaultLaunchFor(s, ws)?.id);
-  const menu = buildLaunchMenu(builtins, integrations, ws, botLaunches);
+  const menu = buildLaunchMenu(builtins, integrations, ws, includeRoles ? botLaunches : []);
 
   const defaultTag = (id: string) =>
     id === defId && (

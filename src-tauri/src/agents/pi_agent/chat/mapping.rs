@@ -14,6 +14,8 @@ use std::collections::{HashMap, VecDeque};
 const MAX_TOOLS: usize = 512;
 /// Byte di testo tenuti per un blocco in streaming (l'hub ha comunque il suo tetto).
 const MAX_STREAM_BYTES: usize = 256 * 1024;
+/// Messaggi scritti dalla chat e non ancora tornati dall'estensione.
+const MAX_SENT: usize = 8;
 /// Byte di un id di Pi (lascia posto ai prefissi entro `MAX_ID_BYTES` della chat).
 const ID_MAX_BYTES: usize = 100;
 /// Output di uno strumento rimasto in corso quando il turno e' stato interrotto.
@@ -161,7 +163,7 @@ impl History {
                 self.items.remove(at);
                 self.index = self.items.iter().enumerate().map(|(at, item)| (item.id().to_string(), at)).collect();
             }
-            ChatEvent::Snapshot { .. } | ChatEvent::Closed { .. } => {}
+            ChatEvent::Snapshot { .. } | ChatEvent::UsageUpdated { .. } | ChatEvent::Closed { .. } => {}
         }
     }
 }
@@ -190,10 +192,35 @@ pub(super) struct Mirror {
     usage: Option<ChatUsage>,
     /// L'ultima risposta del turno e' finita con un errore.
     failed: bool,
+    /// Messaggi scritti dalla chat e non ancora tornati dall'estensione
+    /// (id provvisorio, testo): l'eco li sostituisce senza duplicarli.
+    sent: VecDeque<(String, String)>,
+    /// Per gli id provvisori dei messaggi della chat.
+    seq: u64,
     history: Option<History>,
 }
 
 impl Mirror {
+    /// Un messaggio scritto nella chat compare subito, con un id provvisorio
+    /// che l'eco dell'estensione (stesso testo) sostituira'.
+    pub fn sent_from_chat(&mut self, text: &str) -> (String, Vec<ChatEvent>) {
+        self.seq += 1;
+        let id = format!("user:local:{}", self.seq);
+        self.sent.push_back((id.clone(), text.to_string()));
+        if self.sent.len() > MAX_SENT {
+            self.sent.pop_front();
+        }
+        let item =
+            ChatItem::User { id: id.clone(), text: text.to_string(), origin: ChatOrigin::Chat, truncated: false };
+        (id, vec![upsert(item)])
+    }
+
+    /// L'id provvisorio del messaggio della chat a cui l'eco corrisponde, se c'e'.
+    fn matching_sent_id(&mut self, text: &str) -> Option<String> {
+        let at = self.sent.iter().position(|(_, sent)| sent.trim() == text.trim())?;
+        self.sent.remove(at).map(|(id, _)| id)
+    }
+
     pub fn apply(&mut self, frame: PiFrame) -> Vec<ChatEvent> {
         match frame {
             PiFrame::HistBegin => {
@@ -250,6 +277,7 @@ impl Mirror {
         self.question = None;
         self.usage = None;
         self.failed = false;
+        self.sent.clear();
         self.history = Some(History::default());
     }
 
@@ -274,7 +302,8 @@ impl Mirror {
                     return Vec::new();
                 }
                 let origin = origin_of(origin.as_deref());
-                vec![upsert(ChatItem::User { id: format!("user:{ts}"), text, origin, truncated: false })]
+                let id = self.matching_sent_id(&text).unwrap_or_else(|| format!("user:{ts}"));
+                vec![upsert(ChatItem::User { id, text, origin, truncated: false })]
             }
             Msg::Assistant { ts, blocks, stop, error, usage } => match phase {
                 Phase::Start => self.partial(ts, blocks),

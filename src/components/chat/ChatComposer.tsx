@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClipboardEvent, KeyboardEvent } from "react";
-import { ArrowUp, AtSign, Check, ChevronDown, FileUp, ImagePlus, Plus, ShieldCheck, Slash, Square } from "lucide-react";
+import {
+  ArrowUp,
+  AtSign,
+  Brain,
+  Check,
+  ChevronDown,
+  FileUp,
+  ImagePlus,
+  Plus,
+  ShieldCheck,
+  Slash,
+  Square,
+} from "lucide-react";
 import { interruptChat, sendChatMessage, setChatEffort, setChatMode, setChatModel } from "../../app/actions/chat";
 import { formatSize, sendPayload } from "../../lib/chatAttachments";
 import {
@@ -15,16 +27,19 @@ import {
 } from "../../lib/chatComposer";
 import type { ChatControls, ChatFeatures } from "../../lib/tauri";
 import type { PermissionMode } from "../../bindings/PermissionMode";
+import type { ChatSessionUsage } from "../../bindings/ChatSessionUsage";
 import { cn } from "../../lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import ChatAttachmentView from "./ChatAttachmentView";
+import ChatUsageIndicator from "./ChatUsageIndicator";
 import type { useComposerDraft } from "./useComposerDraft";
 
 type Draft = ReturnType<typeof useComposerDraft>;
@@ -47,6 +62,8 @@ interface Props {
   placeholder: string;
   /** Modalita' della sessione, se nota. */
   mode: PermissionMode | null;
+  prelaunch?: boolean;
+  usage?: ChatSessionUsage | null;
 }
 
 const ROUND =
@@ -57,9 +74,9 @@ const MENU_ITEM = "flex items-center gap-2 text-[12.5px]";
 
 /**
  * Composer della chat: campo che cresce, + per allegare, modalita', modello e
- * ragionamento (attivi solo se l'agente li cambia a sessione aperta: altrimenti
- * disattivati con il motivo), Invia o Stop. Invio invia, Maiusc+Invio va a capo,
- * Esc ferma l'agente.
+ * ragionamento, Invia o Stop. Modello e ragionamento si scelgono nella bozza
+ * o quando l'agente li può cambiare a sessione aperta. Invio invia,
+ * Maiusc+Invio va a capo, Esc ferma l'agente.
  */
 export default function ChatComposer({
   tabId,
@@ -74,6 +91,8 @@ export default function ChatComposer({
   focused,
   placeholder,
   mode,
+  prelaunch = false,
+  usage,
 }: Props) {
   const { draft: value, setText, addFiles, pickFiles, pasteScreenshot, remove, clearSent, update } = draft;
   const [sending, setSending] = useState(false);
@@ -107,7 +126,7 @@ export default function ChatComposer({
     setSending(true);
     const sent = await sendChatMessage(tabId, payload.text, payload.ids);
     setSending(false);
-    if (sent) clearSent(payload.ids);
+    if (sent) clearSent(value.text, payload.ids);
   };
 
   const insert = (prefix: string, atStart: boolean) => {
@@ -137,35 +156,46 @@ export default function ChatComposer({
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(e.clipboardData?.files ?? []);
-    if (files.length === 0) return;
+    if (sending || files.length === 0) return;
     e.preventDefault();
     addFiles(files);
   };
 
-  const modeInfo = mode ? modeOption(mode) : null;
-  const modeCtl = controlState(controls?.mode, "Cosa può fare l'agente senza chiedere", state.blockedReason);
-  const modelCtl = controlState(controls?.model, "Modello", state.blockedReason);
-  const effortCtl = controlState(controls?.effort, "Ragionamento", state.blockedReason);
-  const modelMenuDisabled = modelCtl.disabled && effortCtl.disabled;
-  const modelTitle = modelMenuDisabled
-    ? [modelCtl.title, effortCtl.title].filter((t, i, a) => a.indexOf(t) === i).join("\n")
-    : "Modello e ragionamento";
+  const activeMode = value.mode ?? mode;
+  const modeInfo = activeMode ? modeOption(activeMode) : null;
+  const controlBlocked = sending ? "Invio del messaggio in corso" : state.blockedReason;
+  const modeCtl = controlState(
+    prelaunch ? { live: false, reason: "Disponibile dopo l'avvio della sessione" } : controls?.mode,
+    "Cosa può fare l'agente senza chiedere",
+    controlBlocked,
+  );
+  const modelCtl = controlState(
+    prelaunch && controls?.models.length ? { live: true, reason: null } : controls?.model,
+    "Modello",
+    controlBlocked,
+  );
 
   // Solo i livelli del modello scelto; il predefinito del modello si vede anche se non e' stato scelto.
   const efforts = effortChoices(controls, value.model);
   const shownEffort = supportedEffort(efforts, value.effort) ?? efforts.defaultLevel;
+  const effortCtl = controlState(
+    prelaunch && efforts.levels.length ? { live: true, reason: null } : controls?.effort,
+    "Ragionamento",
+    controlBlocked,
+  );
+  const selectedEffortLabel = shownEffort ? effortLabel(shownEffort) : "Predefinito";
 
   const chooseModel = async (model: string) => {
-    if (!(await setChatModel(tabId, model))) return;
+    if (!prelaunch && !(await setChatModel(tabId, model))) return;
     // Il livello scelto resta solo se il nuovo modello lo supporta.
     const kept = supportedEffort(effortChoices(controls, model), value.effort);
     update((d) => ({ ...d, model, effort: kept }));
   };
   const chooseEffort = async (effort: string) => {
-    if (await setChatEffort(tabId, effort)) update((d) => ({ ...d, effort }));
+    if (prelaunch || (await setChatEffort(tabId, effort))) update((d) => ({ ...d, effort }));
   };
   const chooseMode = async (next: PermissionMode) => {
-    await setChatMode(tabId, next);
+    if (await setChatMode(tabId, next)) update((d) => ({ ...d, mode: next }));
   };
 
   return (
@@ -182,7 +212,7 @@ export default function ChatComposer({
               previewUrl={a.previewUrl}
               uploading={a.status === "uploading"}
               error={a.error}
-              onRemove={() => remove(a.key)}
+              onRemove={sending ? undefined : () => remove(a.key)}
             />
           ))}
         </div>
@@ -207,7 +237,7 @@ export default function ChatComposer({
             <button
               type="button"
               className={ROUND}
-              disabled={state.readOnly}
+              disabled={state.readOnly || sending}
               aria-label="Allega file, immagini o contesto"
               title="Allega"
             >
@@ -262,7 +292,7 @@ export default function ChatComposer({
               >
                 <span className={cn("flex items-center gap-1.5", o.full && "text-status-attention")}>
                   {o.label}
-                  {mode === o.mode && <Check className="h-3.5 w-3.5" aria-label="attuale" />}
+                  {activeMode === o.mode && <Check className="h-3.5 w-3.5" aria-label="attuale" />}
                 </span>
                 <small className="text-[11px] text-faint">{o.description}</small>
               </DropdownMenuItem>
@@ -271,12 +301,12 @@ export default function ChatComposer({
         </DropdownMenu>
 
         <span className="flex-1" />
+        <ChatUsageIndicator tabId={tabId} usage={usage} />
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className={PILL} disabled={modelMenuDisabled} title={modelTitle}>
+            <button type="button" className={PILL} disabled={modelCtl.disabled} title={modelCtl.title}>
               <span className="truncate">{modelLabel(controls?.models ?? [], value.model)}</span>
-              {shownEffort && <span className="text-faint max-sm:hidden">{effortLabel(shownEffort)}</span>}
               <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
@@ -300,46 +330,50 @@ export default function ChatComposer({
               <p className="px-2 pb-1 text-[11px] text-faint">Modello predefinito di {agentName}</p>
             )}
             {modelCtl.disabled && <p className="px-2 pb-1 text-[11px] text-faint">{modelCtl.title}</p>}
-            {efforts.levels.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-[0.07em] text-faint">
-                  Ragionamento
-                </DropdownMenuLabel>
-                <div role="group" aria-label="Ragionamento" className="flex flex-wrap gap-0.5 px-1.5 pb-1.5">
-                  {efforts.levels.map((level) => (
-                    <button
-                      key={level.id}
-                      type="button"
-                      disabled={effortCtl.disabled}
-                      title={
-                        effortCtl.disabled
-                          ? effortCtl.title
-                          : [
-                              effortLabel(level.id),
-                              level.id === efforts.defaultLevel ? "predefinito del modello" : null,
-                              level.description,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")
-                      }
-                      aria-pressed={shownEffort === level.id}
-                      onClick={() => void chooseEffort(level.id)}
-                      className={cn(
-                        "h-6 min-w-[3.5rem] flex-1 rounded-[5px] px-1 text-[11.5px] text-faint hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 disabled:hover:text-faint",
-                        shownEffort === level.id && "bg-surface-2 text-foreground",
-                        level.id === efforts.defaultLevel && "underline decoration-dotted underline-offset-4",
-                      )}
-                    >
-                      {effortLabel(level.id)}
-                    </button>
-                  ))}
-                </div>
-                {effortCtl.disabled && <p className="px-2 pb-1 text-[11px] text-faint">{effortCtl.title}</p>}
-              </>
-            )}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {efforts.levels.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className={cn(PILL, "shrink-0")}
+                disabled={effortCtl.disabled}
+                aria-label={`Ragionamento: ${selectedEffortLabel}`}
+                title={effortCtl.title}
+              >
+                <Brain className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
+                {selectedEffortLabel}
+                <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end" className="max-h-[60vh] w-56 overflow-y-auto">
+              <DropdownMenuLabel className="text-[11px] font-medium uppercase tracking-[0.07em] text-faint">
+                Ragionamento
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                aria-label="Livello di ragionamento"
+                value={shownEffort ?? ""}
+                onValueChange={(effort) => void chooseEffort(effort)}
+              >
+                {efforts.levels.map((level) => (
+                  <DropdownMenuRadioItem
+                    key={level.id}
+                    value={level.id}
+                    title={level.description ?? undefined}
+                    className="gap-2 text-[12.5px]"
+                  >
+                    {effortLabel(level.id)}
+                    {level.id === efforts.defaultLevel && (
+                      <span className="ml-auto text-[11px] text-faint">Predefinito</span>
+                    )}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
 
         {state.showStop ? (
           <button

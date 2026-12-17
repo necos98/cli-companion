@@ -22,8 +22,8 @@ pub use hub::ChatHub;
 pub use launch::*;
 pub use limits::{MAX_ID_BYTES, MAX_ITEMS, MAX_TODO_ITEMS};
 pub use model::{
-    ChatCommand, ChatEvent, ChatFeatures, ChatItem, ChatOrigin, ChatUsage, FileDiff, NoticeLevel, PermissionDecision,
-    PermissionState, TodoEntry, TodoStatus, ToolStatus, TurnOutcome,
+    ChatCommand, ChatEvent, ChatFeatures, ChatItem, ChatOrigin, ChatSessionUsage, ChatUsage, FileDiff, NoticeLevel,
+    PermissionDecision, PermissionState, TodoEntry, TodoStatus, ToolStatus, TurnOutcome,
 };
 pub use normalize::cut;
 pub use outgoing::OutgoingMessage;

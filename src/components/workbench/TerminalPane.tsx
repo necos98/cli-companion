@@ -105,7 +105,9 @@ function TerminalPane({ tabId }: Props) {
     [showUsage, sessionUsage, ended],
   );
 
-  const agentId = tab ? tabAgentId({ agent, startCommand: tab.startCommand }, profiles) : null;
+  const agentId = tab?.pendingLaunch
+    ? (tab.agentId ?? null)
+    : tabAgentId({ agent, startCommand: tab?.startCommand }, profiles);
   // Senza la capability (o senza agente riconosciuto) la vista e' sempre il terminale.
   const chatAgentId = chatAvailable(profiles, agentId) ? agentId : null;
   const agentName = profiles.find((p) => p.agent_id === agentId)?.agent_name ?? null;
@@ -180,6 +182,8 @@ function TerminalPane({ tabId }: Props) {
         tabId={tabId}
         workspaceId={tab.workspaceId}
         initialCommand={tab.startCommand}
+        pendingLaunch={tab.pendingLaunch}
+        starting={tab.starting}
         imagePasteSeq={imagePasteSeq}
         restore={tab.restored}
         rect={pane?.rect ?? null}

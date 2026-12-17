@@ -11,31 +11,38 @@ use ts_rs::TS;
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
 pub enum Effort {
+    Off,
+    Minimal,
     Low,
     Medium,
     High,
     XHigh,
     Max,
+    Ultra,
+    Persistent,
 }
 
 impl Effort {
-    /// Tutti i livelli, dal piu' basso.
+    /// I livelli comuni, dal piu' basso.
     pub const ALL: [Effort; 5] = [Effort::Low, Effort::Medium, Effort::High, Effort::XHigh, Effort::Max];
 
     /// Testo sul filo e nelle righe di comando: lo stesso di serde.
     pub fn as_str(self) -> &'static str {
         match self {
+            Effort::Off => "off",
+            Effort::Minimal => "minimal",
             Effort::Low => "low",
             Effort::Medium => "medium",
             Effort::High => "high",
             Effort::XHigh => "xhigh",
             Effort::Max => "max",
+            Effort::Ultra => "ultra",
+            Effort::Persistent => "persistent",
         }
     }
 }
 
-/// Un livello di ragionamento che l'agente offre (nel suo vocabolario, che puo'
-/// essere piu' ampio di `Effort`: `off`, `minimal`, `ultra`...).
+/// Un livello di ragionamento che l'agente offre nel suo vocabolario.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct EffortOption {
@@ -74,7 +81,7 @@ mod tests {
 
     #[test]
     fn effort_text_matches_serde_for_every_level() {
-        for effort in Effort::ALL {
+        for effort in [Effort::Off, Effort::Minimal, Effort::Ultra, Effort::Persistent].into_iter().chain(Effort::ALL) {
             assert_eq!(serde_json::to_value(effort).unwrap(), effort.as_str());
             let parsed: Effort = serde_json::from_value(effort.as_str().into()).unwrap();
             assert_eq!(parsed, effort);
@@ -83,7 +90,7 @@ mod tests {
 
     #[test]
     fn effort_rejects_values_outside_the_enum() {
-        for bad in ["", "LOW", "ultra", "high --x", "x-high"] {
+        for bad in ["", "LOW", "unknown", "high --x", "x-high"] {
             assert!(serde_json::from_value::<Effort>(bad.into()).is_err(), "{bad:?}");
         }
     }

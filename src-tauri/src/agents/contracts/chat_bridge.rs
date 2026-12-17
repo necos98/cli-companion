@@ -185,6 +185,11 @@ pub trait ChatSession: Send + Sync {
     /// Lo stato attuale della conversazione.
     fn snapshot(&self) -> Result<Vec<ChatItem>, String>;
 
+    /// Whether a newly launched session can accept the first message.
+    fn ready_to_send(&self) -> bool {
+        true
+    }
+
     /// Esegue un comando dell'utente.
     fn send(&self, command: ChatCommand) -> Result<(), String>;
 
@@ -220,6 +225,11 @@ pub trait ChatSession: Send + Sync {
     /// diverso da quello degli hook; non deve bloccare a lungo. Un frame
     /// incomprensibile si ignora.
     fn on_frame(&self, frame: &Value);
+
+    /// Un hook del tab ha indicato il transcript della sessione: l'adattatore
+    /// puo' rileggerlo se la chat si e' aperta prima di conoscerlo (es. un tab
+    /// ripristinato che riparte con `--resume`). Di base non fa nulla.
+    fn on_transcript(&self, _path: &str) {}
 
     /// Chiude la sorgente. Idempotente.
     fn close(&self);

@@ -1,71 +1,70 @@
 # Tasks Manager (v0.12)
 
-Ogni workspace ha una **coda di task**. Non c'è più un orchestratore: ci sono tre
-attori che non parlano tra loro, più il Project Manager facoltativo.
+Every workspace has a **task queue**. There is no longer an orchestrator: there are three actors
+that don't talk to each other, plus the optional Project Manager.
 
-| Attore | Cosa fa |
+| Actor | What it does |
 |---|---|
-| **Task Intake** (Bot `intake`, LLM) | Ci parla l'utente. Esplora il repository, scrive una specifica completa e la **propone** (`propose_tasks`). L'utente accetta o scarta dalla UI. Non riceve eventi e non viene mai svegliato. |
-| **Project Manager** (Bot `project-manager`, LLM, facoltativo) | Solo con il Progetto acceso (vedi [PROJECT.MD](PROJECT.MD)). Ci parla l'utente per il lungo periodo: quadro della situazione, smistamento dell'inbox, roadmap, milestone, obiettivi e decisioni, che **propone** (`propose_project_changes`); scompone gli obiettivi pronti in task con lo stesso metodo dell'Intake e li **propone** con `goal` (`propose_tasks`). Come l'Intake, non riceve eventi e non viene mai svegliato. |
-| **App** | Scheduler deterministico: avvia i task "Da fare" in ordine, rispetta dipendenze, slot, fasce orarie e modalità di consegna; prepara e pulisce i worktree; raccoglie l'esito. Non decide mai niente. |
-| **Worker** (LLM) | `get_task`, lavora, **consegna da solo** secondo la modalità del workspace (commit, push, PR, merge), poi `complete_task`. Se ha bisogno dell'utente chiede nel suo terminale. |
+| **Task Intake** (Bot `intake`, LLM) | The user talks to it. It explores the repository, writes a complete spec, and **proposes** it (`propose_tasks`). The user accepts or discards it from the UI. It receives no events and is never woken. |
+| **Project Manager** (Bot `project-manager`, LLM, optional) | Only with the Project enabled (see [PROJECT.MD](PROJECT.MD)). The user talks to it for the long term: picture of the situation, inbox triage, roadmap, milestones, goals, and decisions, which it **proposes** (`propose_project_changes`); it breaks ready goals into tasks with the same method as Intake and **proposes** them with `goal` (`propose_tasks`). Like Intake, it receives no events and is never woken. |
+| **App** | Deterministic scheduler: starts the "To do" tasks in order, respecting dependencies, slots, time windows, and delivery mode; prepares and cleans up worktrees; collects the outcome. It never decides anything. |
+| **Worker** (LLM) | `get_task`, works, **delivers on its own** according to the workspace mode (commit, push, PR, merge), then `complete_task`. If it needs the user it asks in its terminal. |
 
-Principio: semplicità. Niente owner, niente coda di eventi, niente risveglio,
-niente integrazione esterna. Un task finito è già consegnato.
+Principle: simplicity. No owners, no event queue, no waking, no external integration. A finished task
+is already delivered.
 
-Dove sta il codice: il modello, il ciclo di vita, lo scheduler e la vista sono nel modulo puro `board/`; lo
-stato dei worker, l'esecuzione degli effetti (git, worktree, E2E, salvataggio) e le RPC dei tool MCP sono in
-`automation/`; le impostazioni di consegna e dei repository in `workspaces/`. La mappa dei moduli e i flussi
-(avvio, hook → evento, task dalla proposta alla consegna) sono in [DESIGN.MD](DESIGN.MD).
+Where the code lives: the model, lifecycle, scheduler, and view are in the pure `board/` module;
+worker state, effect execution (git, worktrees, E2E, saving), and the MCP tools' RPC are in
+`automation/`; delivery and repository settings are in `workspaces/`. The module map and flows
+(startup, hook → event, task from proposal to delivery) are in [DESIGN.MD](DESIGN.MD).
 
-Riferimento visivo approvato (mockup): artifact "Tasks Manager mockup" (viste terminali + pannello, Kanban, Lista, Globale); i sorgenti del mockup non sono nel repository.
+Approved visual reference (mockup): artifact "Tasks Manager mockup" (terminal views + panel, Kanban,
+List, Global); the mockup sources aren't in the repository.
 
-Lingua: tutto ciò che legge il modello (skill del plugin, descrizioni dei tool MCP,
-errori RPC, istruzioni del worker, promemoria dello Stop hook, prompt di avvio) è
-**in inglese**. Interfaccia e documentazione restano in italiano. Il testo dei task
-(titolo e specifica) è nella lingua della conversazione con l'Intake.
+Language: everything the model reads (plugin skills, MCP tool descriptions, RPC errors, worker
+instructions, Stop hook reminders, launch prompts) is **in English**. UI and documentation remain in
+Italian. A task's text (title and spec) is in the language of the conversation with Intake.
 
-## Cosa è stato rimosso (rispetto alla v0.11)
+## What was removed (compared to v0.11)
 
-- Orchestratore: ruolo `Orchestrator`, owner della board, code di eventi, `get_events`,
-  risveglio (`Wake`, `Type`), orchestratore on demand e automatico, badge ORCH,
-  voce rapida "Orchestratore", skill `orchestrate`, comando `automation_orchestrator_open`,
-  `start_board_orchestrator`.
-- Tool ad-hoc: `spawn_session`, `list_sessions`, `send_message`, `close_session`, `whoami`,
+- Orchestrator: `Orchestrator` role, board owner, event queues, `get_events`, waking (`Wake`, `Type`),
+  on-demand and automatic orchestrator, ORCH badge, "Orchestrator" quick launch, `orchestrate` skill,
+  `automation_orchestrator_open` command, `start_board_orchestrator`.
+- Ad-hoc tools: `spawn_session`, `list_sessions`, `send_message`, `close_session`, `whoami`,
   `list_agents`.
-- Workflow: `workflow.md`, skill/wizard `workflow`, `get_workflow`, `save_workflow`, pagina
-  Impostazioni → Workflow, comandi `workflow_get`/`workflow_save`.
-- Richieste: `ask_user`, casella Richieste (`RequestsPanel`), comandi
-  `answer_user_request`, `decide_user_request`, `dismiss_user_request`. `propose_settings`
-  esisteva già nella v0.11 come richiesta; oggi è tornato con un'altra forma (vedi "Proposte di
-  impostazioni").
+- Workflow: `workflow.md`, `workflow` skill/wizard, `get_workflow`, `save_workflow`, Settings →
+  Workflow page, `workflow_get`/`workflow_save` commands.
+- Requests: `ask_user`, the Requests box (`RequestsPanel`), `answer_user_request`,
+  `decide_user_request`, `dismiss_user_request` commands. `propose_settings` already existed in
+  v0.11 as a request; today it's back in another form (see "Settings proposals").
 - Board: `submit_plan`, `get_board`, `set_task_status`, `set_board`, integration branch,
-  `base_branch`/`base_branches` della board, `integrations`, `owner`, `requests`, colonne
-  `review`/`blocked`/`cancelled`/`backlog`, `touches`, `isolation`, `held`, `external`,
-  `orchestrator_note`, `priority`, `permission_mode` per task, eventi `plan_completed`,
+  `base_branch`/`base_branches` of the board, `integrations`, `owner`, `requests`, the
+  `review`/`blocked`/`cancelled`/`backlog` columns, `touches`, `isolation`, `held`, `external`,
+  `orchestrator_note`, `priority`, per-task `permission_mode`, events `plan_completed`,
   `user_action`, `start_failed`.
 - Worker: `report_fact`, `request_help`.
-- Workspace: `auto_orchestrate` (sostituito da `use_schedule`), `worktree_setup`
-  (migrato negli hook del repo, vedi sotto).
+- Workspace: `auto_orchestrate` (replaced by `use_schedule`), `worktree_setup` (migrated into the repo
+  hooks, see below).
 
-Restano: worktree e hook per repository (`RepoConfig`), campo `repo` per task (multi-repo),
-permessi/regole/modello dei worker, Workspace rules, fasce orarie (solo come gate),
-impedisci standby, notifiche di fine lavoro dei terminali normali.
+Remaining: worktrees and per-repository hooks (`RepoConfig`), per-task `repo` field (multi-repo),
+worker permissions/rules/model, Workspace rules, time windows (gate only), prevent standby, end-of-work
+notifications for normal terminals.
 
-## Modello dati
+## Data model
 
-File: `<app_data>/boards/<workspace_id>.json` nella busta `{ "schema_version", "data" }` (vedi "File su disco: schema, migrazione e recupero"), scrittura atomica, salvataggio
-coalescente (max 1/s per board) come oggi. Il blocco sotto è il contenuto di `data`. Serde `snake_case`; i campi sconosciuti dei file
-vecchi si ignorano (niente `deny_unknown_fields`).
+File: `<app_data>/boards/<workspace_id>.json` in the `{ "schema_version", "data" }` envelope (see
+"Files on disk: schema, migration, and recovery"), atomic write, coalesced saving (max 1/s per board)
+as today. The block below is the content of `data`. Serde `snake_case`; unknown fields of old files
+are ignored (no `deny_unknown_fields`).
 
 ```jsonc
 {
   "workspace_id": "ws-...",
-  "max_parallel": 3,      // 1..=16: worker in parallelo (vale solo in modalità parallela)
-  "paused": false,        // coda in pausa: nessun nuovo avvio
+  "max_parallel": 3,      // 1..=16: parallel workers (applies only in parallel mode)
+  "paused": false,        // queue paused: no new starts
   "updated_at": 0,
-  "tasks": [ /* Task, l'ordine dell'array È l'ordine della coda del progetto; la coda globale segue `rank` */ ],
-  "proposals": [ /* Proposal pendenti */ ]
+  "tasks": [ /* Task, array order determines the project queue, rank determines the global queue */ ],
+  "proposals": [ /* pending Proposal */ ]
 }
 ```
 
@@ -73,84 +72,84 @@ Task:
 
 ```jsonc
 {
-  "id": "delivery-modes",   // ^[a-z0-9][a-z0-9-]{0,39}$, unico nella board
-  "title": "Modalità di consegna",       // 1..=80
-  "task": "...",            // specifica per il worker, 1..=100000
-  "depends_on": ["task-schema"],         // id esistenti, niente cicli, max 50
-  "kind": "work",           // work | review | plan (default work, vedi "Task di review" e "Task di pianificazione"); una review richiede almeno una dipendenza; plan lo crea solo l'app
-  "e2e": false,             // true = deve superare gli E2E del repository; omesso se false (vedi "Test E2E")
-  "origin": "review-x",     // solo le correzioni messe in coda da un revisore: id della review (omesso se assente; la UI mostra "Correzione di <titolo>")
-  "no_git": false,          // true = la cartella del task non è un repository git: modalità libera (vedi "Cartelle senza git"); omesso se false; deciso a creazione/accettazione, riletto all'avvio
-  "repo": null,             // cartella relativa alla root; null = la root (multi-repo)
-  "agent": "claude-code",   // sempre valorizzato: risolto alla creazione (agente del task, poi del workspace, poi il predefinito globale) e non cambia con i predefiniti
-  "model": null,            // null = modello dei worker del workspace
-  "bot": "general",         // Bot che esegue il task (omesso nei task vecchi, che si comportano come prima); agent, model, effort e skill qui sotto sono lo snapshot preso all'accettazione
-  "effort": null,           // sforzo del Bot, omesso se assente; all'avvio va in AutomationRequest.effort: un livello non supportato dall'agente è ignorato con una nota sul task
-  "skill": null,            // SkillRef del Bot, omessa se assente; il worker la carica per prima (vedi get_task)
-  "rank": 2048,             // posto nella coda globale (più basso = prima), omesso se non ancora assegnato; vedi "Coda globale"
+  "id": "delivery-modes",   // ^[a-z0-9][a-z0-9-]{0,39}$, unique in the board
+  "title": "Delivery modes",             // 1..=80
+  "task": "...",            // spec for the worker, 1..=100000
+  "depends_on": ["task-schema"],         // existing ids, no cycles, max 50
+  "kind": "work",           // work | review | plan (default work, see "Review tasks" and "Planning tasks"); a review requires at least one dependency; plan is created only by the app
+  "e2e": false,             // true = must pass the repository's E2E tests; omitted if false (see "E2E tests")
+  "origin": "review-x",     // only fixes queued by a reviewer: id of the review (omitted if absent; the UI shows "Fix of <title>")
+  "no_git": false,          // true = the task's folder isn't a git repository: free mode (see "Folders without git"); omitted if false; decided at creation/acceptance, reread at start
+  "repo": null,             // folder relative to the root; null = the root (multi-repo)
+  "agent": "claude-code",   // always set: resolved at creation (task agent, then workspace, then global default) and doesn't change with defaults
+  "model": null,            // null = the workspace's worker model
+  "bot": "general",         // Bot running the task (omitted in old tasks, which behave as before); agent, model, effort, and skill below are the snapshot taken at acceptance
+  "effort": null,           // Bot effort, omitted if absent; at start it goes into AutomationRequest.effort: a level unsupported by the agent is ignored with a note on the task
+  "skill": null,            // the Bot's SkillRef, omitted if absent; the worker loads it first (see get_task)
+  "rank": 2048,             // optional global position, lower ranks first
   "status": "queued",       // queued | standby | running | done | failed
-  "fail_reason": null,      // solo se failed, omesso se assente: worker_failed | worker_exited | stopped | interrupted | start_failed (scritto dalla transizione che porta il task a failed; si azzera con "Riprova"; i task falliti prima che esistesse restano senza: motivo sconosciuto, la UI non mostra nulla)
-  "worker_status": null,    // starting | running | background | needs_input | idle | awaiting_answer | delivering | ... (vedi "Fasi del worker")
-  "session": null,          // tab del worker corrente
-  "questions": [],          // TaskQuestion: storico delle domande del worker all'utente (ask_user), omesso se vuoto; ultime 20 (le più vecchie cadono), non si azzera con i tentativi
+  "fail_reason": null,      // only if failed, omitted if absent: worker_failed | worker_exited | stopped | interrupted | start_failed (written by the transition that takes the task to failed; cleared by "Retry"; tasks failed before it existed stay without: unknown reason, the UI shows nothing)
+  "worker_status": null,    // starting | running | background | needs_input | idle | awaiting_answer | delivering | ... (see "Worker phases")
+  "session": null,          // the current worker's tab
+  "questions": [],          // TaskQuestion: history of the worker's questions to the user (ask_user), omitted if empty; last 20 (the oldest fall out), not cleared by attempts
   "attempts": 0,
-  "previous_attempt": null, // { summary?, note? } del tentativo fallito, dopo "Riprova"; lo legge get_task
-  "worktree": null,         // { path, branch, base, setup_done } solo in modalità parallela
-  "last_report": null,      // ultimo report breve (200)
-  "note": null,             // nota dell'app: errore di avvio, "interrupted: ...", "stopped by the user", ...
+  "previous_attempt": null, // { summary?, note? } of the failed attempt, after "Retry"; read by get_task
+  "worktree": null,         // { path, branch, base, setup_done } only in parallel mode
+  "last_report": null,      // last brief report (200)
+  "note": null,             // app note: start error, "interrupted: ...", "stopped by the user", ...
   "report": null,           // TaskReport
-  "e2e_run": null,          // E2eRun: ultima esecuzione E2E del tentativo (omesso se assente); azzerata a ogni nuovo tentativo
+  "e2e_run": null,          // E2eRun: last E2E run of the attempt (omitted if absent); cleared at every new attempt
   "created_at": 0, "updated_at": 0, "started_at": null, "finished_at": null
 }
 ```
 
-TaskQuestion (da `ask_user`; i campi opzionali sono omessi se assenti):
+TaskQuestion (from `ask_user`; optional fields omitted if absent):
 
 ```jsonc
 {
-  "id": "q-<tentativo>-<n>", // n = posizione (da 1) fra le domande di quel tentativo
-  "attempt": 1,             // `attempts` del task quando è stata fatta
-  "text": "...",            // 1..=2000 caratteri (QUESTION_MAX)
-  "options": ["..."],       // risposte suggerite: max 5 (OPTIONS_MAX), 1..=80 caratteri (OPTION_MAX), su una riga, uniche
+  "id": "q-<attempt>-<n>", // n = position (from 1) among that attempt's questions
+  "attempt": 1,             // the task's `attempts` when it was asked
+  "text": "...",            // 1..=2000 characters (QUESTION_MAX)
+  "options": ["..."],       // suggested answers: max 5 (OPTIONS_MAX), 1..=80 characters (OPTION_MAX), on one line, unique
   "asked_at": 0,
-  "answered_at": 0,         // presente = chiusa
-  "answer": "..."           // testo consegnato dall'app fino alla 0.31 (max 4000, ANSWER_MAX); dalla 0.32 la risposta si dà nel terminale e il campo è assente
+  "answered_at": 0,         // present = closed
+  "answer": "..."           // text delivered by the app until 0.31 (max 4000, ANSWER_MAX); from 0.32 the answer is given in the terminal and the field is absent
 }
 ```
 
-Le costanti stanno in `board/question.rs` e sono le stesse dello schema del tool MCP. Si tengono le ultime
-20 domande per task (`QUESTIONS_KEPT`). Ne esiste al più una in attesa (senza `answered_at`).
+The constants live in `board/question.rs` and are the same as the MCP tool schema. The last 20
+questions per task are kept (`QUESTIONS_KEPT`). At most one is pending (without `answered_at`).
 
-TaskReport (da `complete_task`):
+TaskReport (from `complete_task`):
 
 ```jsonc
 {
   "status": "completed",    // completed | failed
   "summary": "...",
-  "commit": "abc1234",      // opzionale
-  "pr_url": "https://...",  // opzionale (modalità PR)
+  "commit": "abc1234",      // optional
+  "pr_url": "https://...",  // optional (PR mode)
   "files_changed": [], "tests": [{ "command", "result": "passed|failed|not_run", "details" }],
   "follow_ups": [],
-  "diffstat": "...",        // calcolato dall'app quando c'è un worktree
-  "verdict": "passed",      // solo review completate: passed | issues (omesso se assente)
-  "findings": [],           // solo review: problemi (con issues) o suggerimenti (con passed); omesso se vuoto
-  "e2e": null               // E2eRun: ultima esecuzione E2E al momento di complete_task (qualunque kind); omesso se assente
+  "diffstat": "...",        // computed by the app when there's a worktree
+  "verdict": "passed",      // only completed reviews: passed | issues (omitted if absent)
+  "findings": [],           // only reviews: problems (with issues) or suggestions (with passed); omitted if empty
+  "e2e": null               // E2eRun: last E2E run at complete_task time (any kind); omitted if absent
 }
 ```
 
-E2eRun (stesso tipo in `Task.e2e_run` e `TaskReport.e2e`; i campi opzionali sono omessi se assenti):
+E2eRun (the same type in `Task.e2e_run` and `TaskReport.e2e`; optional fields omitted if absent):
 
 ```jsonc
 {
   "run_id": "e2e-<millis>-<n>",
   "status": "running",      // running | passed | failed | error
   "started_at": 0, "finished_at": 0, "duration_ms": 0,
-  "junit": "out/junit.xml", // percorso del report configurato
-  "code": { "commit": "...", "tree": "...", "changes": "..." }, // impronta all'avvio (vedi "Test E2E")
-  "totals": { "tests": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0 }, // flaky solo se il report lo espone
-  "failed_tests": [{ "name": "...", "file": "...", "message": "..." }], // file opzionale; max 20
-  "error": "...",           // max 1000 caratteri: avvio fallito, timeout, annullata, report non valido, exit != 0 con report pulito
-  "output_tail": "..."      // ultimi 4000 caratteri dell'output: solo se il comando è partito e finito ma il report manca/è illeggibile/non valido/senza test, o exit != 0 con report pulito
+  "junit": "out/junit.xml", // path of the configured report
+  "code": { "commit": "...", "tree": "...", "changes": "..." }, // fingerprint at start (see "E2E tests")
+  "totals": { "tests": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0 }, // flaky only if the report exposes it
+  "failed_tests": [{ "name": "...", "file": "...", "message": "..." }], // file optional; max 20
+  "error": "...",           // max 1000 characters: start failed, timeout, cancelled, invalid report, exit != 0 with a clean report
+  "output_tail": "..."      // last 4000 characters of output: only if the command started and finished but the report is missing/unreadable/invalid/without tests, or exit != 0 with a clean report
 }
 ```
 
@@ -159,1318 +158,1319 @@ Proposal:
 ```jsonc
 {
   "id": "p-<millis>-<n>",
-  "source_tab": "tab-...",  // tab dell'Intake che l'ha proposta
+  "source_tab": "tab-...",  // tab of the Intake that proposed it
   "created_at": 0,
-  "source_task": "review-x", // opzionale: task di review o di pianificazione il cui worker l'ha proposta
-                             // (omesso se assente); in quel caso source_tab è il tab di quel worker
+  "source_task": "review-x", // optional: review or planning task whose worker proposed it
+                             // (omitted if absent); in that case source_tab is that worker's tab
   "tasks": [ /* TaskSpec: id, title, task, depends_on, repo, agent?, model, kind, e2e */ ]
 }
 ```
 
-Limiti: 200 task per board, 20 task per proposta, 20 proposte pendenti per board. Il limite di 200 conta solo i task ancora da concludere (`queued`, `standby` e `running`): i task `done` e `failed` restano come storico e non contano.
+Limits: 200 tasks per board, 20 tasks per proposal, 20 pending proposals per board. The 200 limit
+counts unfinished tasks (`queued`, `standby` and `running`): `done` and `failed` tasks stay as
+history and don't count.
 
-### Agente e modello di un task
+### A task's agent and model
 
-- **`agent`** è l'id di un'integrazione (vedi README, “Integrazioni dei coding agent”, e DESIGN.MD, “Integrazioni:
-  stato, risolutore e prontezza”). Alla creazione (proposta accettata, creazione manuale, `propose_tasks`) l'app lo
-  risolve con `resolve_agent(task, workspace, globale)` per l'uso *worker*: deve essere registrato, abilitato e
-  dichiarare l'automazione. Una `TaskSpec` senza `agent` prende quello del workspace (`Workspace.agent`), poi il
-  predefinito globale. Una volta scritto non segue più i predefiniti. I file creati prima dell'introduzione del campo
-  lo ricevono al caricamento (`Board::sanitize`: il predefinito globale).
-- **`model`** è un nome del catalogo di *quell'* agente (per Claude Code un alias o un id, per OpenCode `provider/modello`, es. `opencode/gpt-5.5`): lo valida l'agente del task (`ModelCatalog::is_valid`, dentro la forma generica `valid_model_shape` che già ammette `/` e `:` nel parsing delle specifiche e nello schema MCP,
-  senza catalogo vale la sola forma). Un modello che l'agente non accetta è rifiutato: `invalid model for <nome>: <modello>`. Cambiando agente con `update_task` si ricontrolla anche il modello. Chi non lo
-  indica (`null`) usa il modello dei worker del workspace per quell'agente (`worker_agents[<agente>].model`), poi il
-  predefinito dell'agente (`None` = l'app non passa nessun modello).
-- **Bot.** Ogni task proposto da Intake, planner e reviewer nomina un Bot (`bot`, obbligatorio in `propose_tasks`).
-  All'accettazione (`Board::check_specs`) il Bot si risolve (`bots::resolve`) e agente, modello, effort e skill si
-  copiano nel task: uno snapshot, quindi cambiare o cancellare il Bot non tocca i task in coda. `model` della
-  specifica, se c'è, scavalca quello del Bot; `agent`, se c'è, deve coincidere con quello del Bot (errore
-  altrimenti). Un Bot sconosciuto o disabilitato, o la cui skill l'agente non può caricare, è rifiutato. Le
-  creazioni dall'UI (`task_create`, `task_update`) e il `plan` di `create_plan_task` non richiedono il Bot. I task senza `bot`
-  (anche quelli già nei file) si comportano esattamente come prima, senza migrazione.
-- **Tipi di task dei Bot.** `AgentBot.kinds: TaskKind[]` (`bots.json` v3, ordine `work`, `review`, `plan`, senza
-  doppioni) sono i tipi di task automatici che il Bot può eseguire; `[]` = Bot solo interattivo (tab e avvii), mai per
-  un task. Il comportamento del ruolo viene sempre e solo da `kind`: `kinds` decide soltanto quali Bot si possono
-  scegliere. Predefiniti: `general` `[work]`, `reviewer` "Reviewer" `[review]`, `planner` "Planner" `[plan]` (fascia
-  `strong`, effort `high`, nessuna skill), `quick-answer` "Quick Answer" `[plan]` (fascia `standard`, effort `low`,
-  skill `code-answer`), `bug-fixer` "Bug Fixer" `[work]` (fascia `strong`, effort `high`, skill `bug-fix`),
-  `researcher` "Researcher" `[plan]`, `test-writer` "Test Writer", `docs-writer` "Docs Writer" e `refactorer`
-  "Refactorer" `[work]`, `git-operator` "Git Operator" e `release` "Release" `[work]` (spenti di serie), `intake`, `setup`, `skill-wizard`, `project-manager` `[]` (tabella completa in "Skill del plugin e Bot"); il ripristino di un predefinito rimette
-  anche i suoi `kinds`, e l'utente può allargare quelli di General. La migrazione 2→3 dà `[work, review, plan]` ai Bot
-  derivati e a quelli dell'utente (`custom-*`), aggiunge Reviewer e Planner una volta sola (un Bot cancellato non
-  ricompare, un nome già preso diventa "Reviewer 2"...); le migrazioni 3→4 e 4→5 aggiungono Quick Answer e Bug Fixer e
-  rendono esclusivi i `task` di General e Planner, la 5→6 aggiunge Researcher, Test Writer, Docs Writer e Refactorer, la 6→7 Git Operator e Release, spenti. Il controllo, senza ripieghi, vale in
-  `Board::check_specs` (proposte, accettazione, task dall'UI con Bot), in `update_task` quando il
-  patch cambia il Bot o il `kind` (con solo `kind` lo snapshot resta, si verifica il Bot del task) e quindi anche nella
-  verifica di `request_task_update` prima della card: "task '<id>': bot <nome> cannot run <kind> tasks: choose a bot
-  whose kinds include <kind> (see get_workspace_settings.bots)". I task già in coda o finiti non si rivalidano.
-- **Avvio con effort e skill.** `AutomationRequest.effort` riceve l'effort del task; se l'agente non lo supporta
-  `automation_command` lo scarta e l'avviso finisce nella nota del task. Con una skill l'invocazione viene
-  dal contratto dell'agente (`PluginSkills`/`UserSkills::skill_name`); se l'agente non può fornirla l'avvio fallisce
-  con una nota. Una skill utente che non esiste più blocca l'avvio (`the skill <nome> of bot <bot> no longer
-  exists: choose it again in the bots settings or change the task's bot`): nessun ripiego silenzioso.
-- **Motivo di attesa.** Un task `queued` il cui agente non è pronto nel target del workspace non è mai candidato
-  (anche con tutte le dipendenze `done`): non fallisce, non occupa uno slot e parte da solo appena l'agente è `ready`.
-  Il motivo è `agent_unavailable: { agent, reason }` nella vista (`TaskView`, e nelle righe di `list_tasks`), con `reason` =
-  `not-found` (agente non rilevato nel target), `not-installed` (pacchetto mancante), `outdated` (pacchetto da
-  aggiornare) o `disabled` (integrazione disabilitata). Il campo manca se l'agente è pronto, se la prontezza si sta
-  ancora controllando o se il task non è `queued`. Diverso da `waiting_on`, che elenca le dipendenze non ancora `done`.
-- Un task con l'agente disabilitato resta modificabile (titolo, specifica, dipendenze); l'agente si ricontrolla solo se
-  il patch contiene `agent` o `model`.
+- **`agent`** is an integration id (see README, "Coding-agent integrations", and DESIGN.MD,
+  "Integrations: state, resolver, and readiness"). At creation (accepted proposal, manual creation,
+  `propose_tasks`) the app resolves it with `resolve_agent(task, workspace, global)` for the *worker*
+  use: it must be registered, enabled, and declare automation. A `TaskSpec` without `agent` takes the
+  workspace's (`Workspace.agent`), then the global default. Once written it no longer follows the
+  defaults. Files created before the field was introduced receive it on load (`Board::sanitize`: the
+  global default).
+- **`model`** is a name from *that* agent's catalogue (for Claude Code an alias or an id, for
+  OpenCode `provider/model`, e.g. `opencode/gpt-5.5`): the task's agent validates it
+  (`ModelCatalog::is_valid`, within the generic `valid_model_shape` that already admits `/` and `:`
+  in spec parsing and the MCP schema, without a catalogue only the shape applies). A model the agent
+  doesn't accept is refused: `invalid model for <name>: <model>`. Changing the agent with
+  `update_task` rechecks the model too. Those who don't indicate it (`null`) use the workspace's
+  worker model for that agent (`worker_agents[<agent>].model`), then the agent's default (`None` =
+  the app passes no model).
+- **Bot.** Every task proposed by Intake, planner, and reviewer names a Bot (`bot`, required in
+  `propose_tasks`). At acceptance (`Board::check_specs`) the Bot is resolved (`bots::resolve`) and
+  agent, model, effort, and skill are copied into the task: a snapshot, so changing or deleting the
+  Bot doesn't touch the queued tasks. The spec's `model`, if present, overrides the Bot's; `agent`, if
+  present, must match the Bot's (error otherwise). An unknown or disabled Bot, or one whose skill the
+  agent can't load, is refused. UI creations (`task_create`, `task_update`) and the `plan` of
+  `create_plan_task` don't require the Bot. Tasks without `bot` (including those already in files)
+  behave exactly as before, with no migration.
+- **Bot task kinds.** `AgentBot.kinds: TaskKind[]` (`bots.json` v3, order `work`, `review`, `plan`,
+  no duplicates) are the automatic task kinds the Bot can run; `[]` = interactive-only Bot (tabs and
+  launches), never for a task. The role's behaviour always comes only from `kind`: `kinds` only
+  decides which Bots can be chosen. Defaults: `general` `[work]`, `reviewer` "Reviewer" `[review]`,
+  `planner` "Planner" `[plan]` (`strong` tier, `high` effort, no skill), `quick-answer` "Quick
+  Answer" `[plan]` (`standard` tier, `low` effort, skill `code-answer`), `bug-fixer` "Bug Fixer"
+  `[work]` (`strong` tier, `high` effort, skill `bug-fix`), `researcher` "Researcher" `[plan]`,
+  `test-writer` "Test Writer", `docs-writer` "Docs Writer", and `refactorer` "Refactorer" `[work]`,
+  `git-operator` "Git Operator" and `release` "Release" `[work]` (off by default), `intake`, `setup`,
+  `skill-wizard`, `project-manager` `[]` (full table in "Plugin skills and Bots"); restoring a default
+  also resets its `kinds`, and the user can widen General's. Migration 2→3 gives `[work, review,
+  plan]` to derived and user Bots (`custom-*`), adds Reviewer and Planner once (a deleted Bot doesn't
+  come back, a taken name becomes "Reviewer 2"…); migrations 3→4 and 4→5 add Quick Answer and Bug
+  Fixer and make General's and Planner's `task` exclusive, 5→6 adds Researcher, Test Writer, Docs
+  Writer, and Refactorer, 6→7 adds Git Operator and Release, off. The check, with no fallbacks,
+  applies in `Board::check_specs` (proposals, acceptance, UI tasks with a Bot), in `update_task` when
+  the patch changes the Bot or the `kind` (with only `kind` the snapshot stays, the task's Bot is
+  checked), and therefore also in the verification of `request_task_update` before the card: "task
+  '<id>': bot <name> cannot run <kind> tasks: choose a bot whose kinds include <kind> (see
+  get_workspace_settings.bots)". Queued or finished tasks aren't revalidated.
+- **Starting with effort and skill.** `AutomationRequest.effort` receives the task's effort; if the
+  agent doesn't support it, `automation_command` discards it and the warning ends up in the task's
+  note. With a skill the invocation comes from the agent's contract (`PluginSkills`/`UserSkills::
+  skill_name`); if the agent can't provide it, the start fails with a note. A user skill that no
+  longer exists blocks the start (`the skill <name> of bot <bot> no longer exists: choose it again in
+  the bots settings or change the task's bot`): no silent fallback.
+- **Wait reason.** A `queued` task whose agent isn't ready in the workspace target is never a
+  candidate (even with all dependencies `done`): it doesn't fail, takes no slot, and starts on its
+  own as soon as the agent is `ready`. The reason is `agent_unavailable: { agent, reason }` in the
+  view (`TaskView`, and in the `list_tasks` rows), with `reason` = `not-found` (agent not detected in
+  the target), `not-installed` (package missing), `outdated` (package to update), or `disabled`
+  (integration disabled). The field is absent if the agent is ready, if readiness is still being
+  checked, or if the task isn't `queued`. Different from `waiting_on`, which lists the dependencies
+  not yet `done`.
+- A task with a disabled agent stays editable (title, spec, dependencies); the agent is rechecked
+  only if the patch contains `agent` or `model`.
 
-### Stati e UI
+### States and UI
 
-| status | UI | note |
+| status | UI | notes |
 |---|---|---|
-| `queued` | **Da fare** | parte quando: coda non in pausa, fascia aperta (se il workspace la usa), tutte le dipendenze `done`, slot libero. Con dipendenze non `done` la vista espone `waiting_on`; se una di esse (anche indirettamente) è `failed` espone anche `blocked_by`. |
-| `standby` | **Stand-by** (neutro come Da fare, segno: anello vuoto e pausa; nella Bacheca sta in "Da fare") | pronto ma trattenuto dall'utente: lo scheduler non lo avvia mai, nemmeno con slot liberi, finché l'utente non lo **rilascia** (torna `queued` in fondo alla coda, come un "Riprova"). Ci si entra con "Metti in stand-by" (da `queued`), "Accetta in stand-by" (una proposta, anche in parte) o "Riprova in stand-by" (da `failed`). Si modifica e si elimina come un `queued`, non si riordina; conta nel limite dei task non conclusi. I dipendenti lo aspettano (`waiting_on`; la UI scrive "attende X, in stand-by"); `waiting_on` e `blocked_by` valgono anche per lui. Solo l'utente mette in stand-by e rilascia (comandi Tauri e UI): gli agenti vedono lo stato ma non hanno strumenti per cambiarlo e l'Intake non propone task in stand-by. |
-| `running` | **In corso** | con `worker_status` `needs_input` o `idle` la vista espone `attention: true` → badge "Richiede attenzione". Con `worker_status` `awaiting_answer` il worker aspetta la risposta a una sua domanda: è "in attesa dell'utente" ma **non** `attention` (nessun badge, il Task panel e il Tasks Manager lo mostrano "In attesa di risposta"). |
-| `done` | **Fatto** | consegnato. Terminale. Sblocca i dipendenti. |
-| `failed` | **Fallito** | `fail_reason` dice perché in modo strutturato (vedi sotto), `note`/`report.summary` il dettaglio. "Riprova" lo rimette in coda e azzera `fail_reason`. |
+| `standby` | **Standby** | Held until the user releases it. Dependents wait for it. It counts toward the board limit and never starts automatically. |
+| `queued` | **To do** | starts when: queue not paused, window open (if the workspace uses it), all dependencies `done`, free slot. With dependencies not `done` the view exposes `waiting_on`; if one of them (even indirectly) is `failed` it also exposes `blocked_by`. |
+| `running` | **In progress** | with `worker_status` `needs_input` or `idle` the view exposes `attention: true` → "Needs attention" badge. With `worker_status` `awaiting_answer` the worker is waiting for the answer to a question: it's "waiting for the user" but **not** `attention` (no badge, the Task panel and the Tasks Manager show it as "Awaiting an answer"). |
+| `done` | **Done** | delivered. Terminal. Unblocks dependents. |
+| `failed` | **Failed** | `fail_reason` says why in a structured way (see below), `note`/`report.summary` the detail. "Retry" puts it back in the queue and clears `fail_reason`. |
 
-Lo stand-by nell'interfaccia: nella **Coda** ha una sezione sua, "In stand-by", sotto "Dopo" (fuori dalla
-numerazione, con ciò che aspetta oltre al rilascio e "Rilascia"; `standbyRows` in `lib/taskQueue.ts`); nella
-**Bacheca** sta in fondo a "Da fare" con il segno Stand-by e non si trascina; il **dettaglio** ha "Metti in stand-by"
-(da fare), "Rilascia" (stand-by) e "Riprova in stand-by" (fallito). In **In attesa di te** la voce di un fallito ha
-anche "Riprova in stand-by" e le proposte "Accetta in stand-by". La **Home** lo conta nel piede della scheda del
-workspace ("· N in stand-by") e la barra **Adesso** dice "N in stand-by" se la coda ha solo task trattenuti. Un task
-in stand-by non è una voce di "In attesa di te": l'ha deciso l'utente, non c'è nulla da decidere. Nell'avviso che
-precede la disattivazione di un agente i task in stand-by hanno una riga loro.
+`fail_reason` is written by the transition that takes the task to `failed` (`Outcome::Failed` of
+`TaskEvent::Finish`):
 
-Il `fail_reason` lo scrive la transizione che porta il task a `failed` (`Outcome::Failed` di `TaskEvent::Finish`):
-
-| `fail_reason` | Transizione | UI |
+| `fail_reason` | Transition | UI |
 |---|---|---|
-| `worker_failed` | `complete_task` con `status: "failed"` (o `blocked`) | "Il worker ha rinunciato" |
-| `worker_exited` | tab chiuso o agente uscito senza report (anche: il worker non ha mai chiamato `get_task`) | "Worker uscito senza esito" |
-| `stopped` | l'utente preme Ferma | "Fermato dall'utente" |
-| `interrupted` | riavvio dell'app con il task in corso | "App riavviata" |
-| `start_failed` | git, setup, precondizione, skill non più esistente, avvio che non finisce in tempo | "Avvio fallito" |
+| `worker_failed` | `complete_task` with `status: "failed"` (or `blocked`) | "The worker gave up" |
+| `worker_exited` | tab closed or agent exited without a report (also: the worker never called `get_task`) | "Worker exited without a result" |
+| `stopped` | the user presses Stop | "Stopped by the user" |
+| `interrupted` | app restart with the task in progress | "App restarted" |
+| `start_failed` | git, setup, precondition, skill no longer existing, start not finishing in time | "Start failed" |
 
-Serve a chi legge la coda (utente e agenti) per capire se ha senso riprovare. È indipendente da `FailCause`
-(che governa solo la riapertura di un task la cui sessione è finita, `Reopen`). Sul filo è `snake_case`,
-nel file della board è un campo piatto omesso se assente; un `Reopen` lo toglie, perché il task torna `running`.
-Nessuna migrazione lo deduce dalle note dei task già falliti.
+It's for whoever reads the queue (user and agents) to understand whether retrying makes sense. It's
+independent from `FailCause` (which only governs reopening a task whose session ended, `Reopen`). On
+the wire it's `snake_case`, in the board file it's a flat field omitted if absent; a `Reopen` removes
+it, because the task returns to `running`. No migration deduces it from the notes of already-failed
+tasks.
 
-Gli stati stanno in un'enum (`TaskState`, `board/state.rs`) che porta i dati validi solo in quello
-stato, e si cambiano soltanto con una transizione (`TaskEvent` applicato da `Task::apply`,
-`board/lifecycle.rs`): nessun altro codice scrive stato, tentativi, nota e ultimo report. `running` ha due
-fasi: **in preparazione** (l'app crea worktree ed esegue il setup, il task ha `worker_status: starting`
-e nessuna `session`; un battito di vita lo tiene d'occhio il guardiano degli avvii) e **col worker vivo**
-(`session` = il tab, `worker_status` dagli hook). Un evento che riguarda un tentativo o una sessione
-che non sono più quelli del task è rifiutato (`Stale`) e non cambia niente.
+The states live in an enum (`TaskState`, `board/state.rs`) carrying the data valid only in that
+state, and are changed only with a transition (`TaskEvent` applied by `Task::apply`,
+`board/lifecycle.rs`): no other code writes state, attempts, note, or last report. `running` has two
+phases: **preparing** (the app creates the worktree and runs setup, the task has `worker_status:
+starting` and no `session`; a heartbeat keeps an eye on it via the start watchdog) and **worker
+alive** (`session` = the tab, `worker_status` from the hooks). An event concerning an attempt or a
+session that's no longer the task's is refused (`Stale`) and changes nothing.
 
-### Fasi del worker
+### Worker phases
 
-La coda mostra la fase di un task `running` con una lista sola: **Prepara · Lavora · Verifica · Consegna**.
-Le fasi non sono stati del task (`TaskStatus` resta `queued | standby | running | done | failed`, `board.json` e i tool MCP non
-cambiano forma): la vista per il frontend (`TaskView`) espone `phase`, derivata e mai salvata
-(`preparing | working | verifying | delivering`, assente fuori da `running`; `board/phase.rs`). `to_json`, cioè il
-JSON di `get_task_details` e `update_task`, la toglie.
+The queue shows the phase of a `running` task with a single list: **Prepare · Work · Verify ·
+Deliver**. The phases aren't task states (`TaskStatus` stays `queued | standby | running | done | failed`,
+`board.json` and the MCP tools don't change shape): the frontend view (`TaskView`) exposes `phase`,
+derived and never saved (`preparing | working | verifying | delivering`, absent outside `running`;
+`board/phase.rs`). `to_json`, i.e. the JSON of `get_task_details` and `update_task`, removes it.
 
-| phase | quando |
+| phase | when |
 |---|---|
-| `preparing` | `RunPhase::Preparing`: l'app crea worktree ed esegue il setup (`worker_status: starting`, nessuna `session`) |
-| `verifying` | un'esecuzione E2E del task è in corso (`e2e_run.status: running`): c'è solo se il worker lancia `run_e2e` |
-| `delivering` | `worker_status: delivering`, oppure task `work` marcato E2E con l'ultima esecuzione `passed` |
-| `working` | ogni altro caso con il worker vivo |
+| `preparing` | `RunPhase::Preparing`: the app creates the worktree and runs setup (`worker_status: starting`, no `session`) |
+| `verifying` | an E2E run of the task is in progress (`e2e_run.status: running`): only if the worker calls `run_e2e` |
+| `delivering` | `worker_status: delivering`, or a `work` task flagged E2E with the last run `passed` |
+| `working` | every other case with the worker alive |
 
-`worker_status: delivering` (`WorkerActivity::Delivering`) dice che il lavoro è verificato e il worker consegna
-(commit, push, PR, merge) prima di `complete_task`. La consegna la esegue **il worker**, non l'app: l'app la vede
-solo quando lo dice un segnale che conosce. Oggi è l'esecuzione E2E passata di un task `work` con `e2e: true`
-(`WorkerSignal::DeliveryStarted`, da `Registry::finish_e2e`): i passi di consegna mettono gli E2E subito prima del
-push. Un nuovo `run_e2e` (dopo un rebase) la interrompe (`DeliveryEnded`: torna `running`). Si entra in consegna solo
-da `starting`, `running` o `background`; un permesso o una domanda a metà consegna portano `worker_status` a
-`needs_input`/`awaiting_answer` come sempre, mentre `phase` resta `delivering` finché l'ultima esecuzione è `passed`.
-Per i task senza E2E l'app non ha un segnale e la fase resta `working` fino alla fine. "Aspetta te"
-(`attention` o `question`) è un segno sopra la fase, non una fase; `delivering` non è `attention`.
+`worker_status: delivering` (`WorkerActivity::Delivering`) says the work is verified and the worker
+delivers (commit, push, PR, merge) before `complete_task`. Delivery is done by **the worker**, not
+the app: the app sees it only when a signal it knows says so. Today that's the passed E2E run of a
+`work` task with `e2e: true` (`WorkerSignal::DeliveryStarted`, from `Registry::finish_e2e`): the
+delivery steps put E2E right before the push. A new `run_e2e` (after a rebase) interrupts it
+(`DeliveryEnded`: back to `running`). Delivery is entered only from `starting`, `running`, or
+`background`; a permission or a question mid-delivery takes `worker_status` to
+`needs_input`/`awaiting_answer` as always, while `phase` stays `delivering` as long as the last run
+is `passed`. For tasks without E2E the app has no signal and the phase stays `working` until the end.
+"Waiting for you" (`attention` or `question`) is a mark on top of the phase, not a phase; `delivering`
+isn't `attention`.
 
-`BoardView` = board + per task: `waiting_on: string[]` (dipendenze non `done`, solo per
-`queued` e `standby`), `blocked_by: string[]` (solo per `queued` e `standby`: i task `failed` da cui dipende, direttamente o no; mai su disco; vuoto se non è bloccato), `attention: bool`, `question?: TaskQuestion` (la domanda in attesa di risposta, se c'è; la UI la mostra nel dettaglio del task, "Domanda del worker"), `allowed_actions`, `can_edit`, `can_reorder` e `cascade` (vedi "Azioni consentite"); + `rev` monotona (come oggi), `schedule_blocked: bool` (fascia
-chiusa per un workspace che usa le fasce), `delivery` del workspace (comodità per la UI) e `limits: { max_parallel: { min, max } }`
-(gli estremi di `max_parallel`, gli stessi che validano `board_set` e `set_board`: la UI li legge da qui).
+`BoardView` = board + per task: `waiting_on: string[]` (dependencies not `done`, only for `queued` and `standby`),
+`blocked_by: string[]` (only for `queued` and `standby`: the `failed` tasks it depends on, directly or not; never on
+disk; empty if not blocked), `attention: bool`, `question?: TaskQuestion` (the pending question, if
+any; the UI shows it in the task detail, "Worker question"), `allowed_actions`, `can_edit`,
+`can_reorder`, and `cascade` (see "Allowed actions"); + `rev` monotonic (as today), `schedule_blocked:
+bool` (window closed for a workspace that uses windows), the workspace's `delivery` (convenience for
+the UI), and `limits: { max_parallel: { min, max } }` (the `max_parallel` bounds, the same ones that
+validate `board_set` and `set_board`: the UI reads them from here).
 
-### Badge dei task
+### Task badges
 
-Le card e le righe mostrano pochi badge; ognuno deriva da un campo del task e, dove indicato, cambia cosa fa il
-worker o cosa si può scegliere. Compaiono in `KanbanCard`, `ListRow`, `TaskDetail`, `TaskNode`, `PanelQueue`,
-`PanelRunningCard` e `ProposalCard`.
+Cards and rows show few badges; each derives from a task field and, where indicated, changes what the
+worker does or what can be chosen. They appear in `KanbanCard`, `ListRow`, `TaskDetail`, `TaskNode`,
+`PanelQueue`, `PanelRunningCard`, and `ProposalCard`.
 
-| Badge | Origine del dato | Effetto |
+| Badge | Data source | Effect |
 |---|---|---|
-| **Review** | `kind: review` | Ruolo Reviewer: `get_task` con `reviewed_tasks`, nessuna consegna, verdetto e `findings` obbligatori; `propose_tasks` (senza approvazione: le correzioni entrano subito in coda), `list_tasks`, `get_task_details` e `get_workspace_settings` ma niente `ask_user`; almeno una dipendenza (i task rivisti); notifica `ReviewDone`. Serve un Bot con `review` fra i `kinds` (`Reviewer`) |
-| **Pianificazione** | `kind: plan`, solo task creati dall'app (`create_plan_task`) | Ruolo Planner: worktree isolato sempre, non occupa il repository nello scheduler, niente setup, consegna, commit né E2E; `list_tasks`, `get_workspace_settings` e `ask_user`; notifica `PlanWithoutProposal` se chiude senza proposta. Il `kind` è riservato all'app. Serve un Bot con `plan` (`Planner`) |
-| **Correzione di <review>** | `origin` del task (id della review; la UI ne cerca il titolo nella board, altrimenti mostra l'id) | Solo informativo: il task è una correzione messa in coda da un revisore (Kanban, Lista, dettaglio) |
-| **Verificato** / **Problemi trovati** | verdetto del report di una review `done` | Solo informativo: i `findings` si leggono nel dettaglio |
-| **E2E richiesto** / esito | `e2e` del task e ultima esecuzione (`e2e_run` o `report.e2e`) | "E2E richiesto" finché il task marcato non ha mai eseguito gli E2E, poi l'esito (vedi "Test E2E") |
-| **Bot** (nome) | `bot` del task (snapshot all'accettazione); assente nei task vecchi | Dice chi esegue il task; il selettore del Bot offre solo i Bot abilitati con quel `kind` |
-| **Agente** | `agent` del task (snapshot dal Bot, o dal workspace nei task senza Bot) | Agente che lancia il worker; con un Bot non si sceglie a parte |
-| **Richiede attenzione** | `attention` della vista (task `running`) | Il worker aspetta l'utente: è uno stato, non un tipo |
-| **attende X** / **attende N task** | `waiting_on` della vista (dipendenze non `done`) | Il task `queued` parte quando sono tutte `done`; se una è in stand-by si aggiunge ", in stand-by" (o ", N in stand-by"): non partirà finché l'utente non la rilascia |
-| **Stand-by** | `status` `standby` | Segno neutro con la pausa (`StandbyBadge`): Bacheca (colonna "Da fare", dopo la coda che parte, card non trascinabile), sezione "In stand-by" della Coda con "Rilascia", pillola di stato del dettaglio |
-| **bloccato da X** / **bloccato da N task** | `blocked_by` della vista (task `failed` da cui dipende, anche indirettamente) | Il task `queued` non partirà finché non si riprova o si segna come fatto il fallito; sostituisce "attende …" (pannello Task, Kanban, Lista, nodo del grafo; il dettaglio ha la sezione "Bloccato") |
-| **Motivo** del fallimento | `fail_reason` del task `failed` | "Fermato dall'utente", "App riavviata", "Avvio fallito", "Il worker ha rinunciato", "Worker uscito senza esito"; assente nei task falliti prima del campo |
-| Repository | `repo` del task | Repository in cui lavora (assente = root) |
+| **Review** | `kind: review` | Reviewer role: `get_task` with `reviewed_tasks`, no delivery, verdict and `findings` required; `propose_tasks` (without approval: fixes enter the queue right away), `list_tasks`, `get_task_details`, and `get_workspace_settings` but no `ask_user`; at least one dependency (the reviewed tasks); `ReviewDone` notification. Needs a Bot with `review` among its `kinds` (`Reviewer`) |
+| **Planning** | `kind: plan`, only tasks created by the app (`create_plan_task`) | Planner role: isolated worktree always, doesn't occupy the repository in the scheduler, no setup, delivery, commit, or E2E; `list_tasks`, `get_workspace_settings`, and `ask_user`; `PlanWithoutProposal` notification if it ends without a proposal. The `kind` is reserved to the app. Needs a Bot with `plan` (`Planner`) |
+| **Fix of <review>** | the task's `origin` (the review's id; the UI looks up its title in the board, otherwise shows the id) | Informational only: the task is a fix queued by a reviewer (Kanban, List, detail) |
+| **Verified** / **Problems found** | verdict of a `done` review's report | Informational only: the `findings` are read in the detail |
+| **E2E required** / outcome | the task's `e2e` and the last run (`e2e_run` or `report.e2e`) | "E2E required" until the flagged task has never run E2E, then the outcome (see "E2E tests") |
+| **Bot** (name) | the task's `bot` (snapshot at acceptance); absent in old tasks | Says who runs the task; the Bot selector offers only enabled Bots with that `kind` |
+| **Agent** | the task's `agent` (snapshot from the Bot, or from the workspace in tasks without a Bot) | Agent that launches the worker; with a Bot it isn't chosen separately |
+| **Needs attention** | the view's `attention` (`running` task) | The worker waits for the user: it's a state, not a kind |
+| **waiting for X** / **waiting for N tasks** | the view's `waiting_on` (dependencies not `done`) | The `queued` task starts when they're all `done` |
+| **blocked by X** / **blocked by N tasks** | the view's `blocked_by` (a `failed` task it depends on, even indirectly) | The `queued` task won't start until the failed one is retried or marked done; replaces "waiting for …" (Task panel, Kanban, List, graph node; the detail has the "Blocked" section) |
+| Failure **reason** | `fail_reason` of the `failed` task | "Stopped by the user", "App restarted", "Start failed", "The worker gave up", "Worker exited without a result"; absent in tasks failed before the field |
+| Repository | the task's `repo` | Repository it works in (absent = root) |
 
-Tipo e Bot: `work` → `General` (o un Bot con `work`), `review` → `Reviewer`, `plan` → `Planner`. Nei form,
-cambiando il tipo il Bot scelto resta se lo esegue, altrimenti passa al default del tipo con un avviso in linea.
+Kind and Bot: `work` → `General` (or a Bot with `work`), `review` → `Reviewer`, `plan` → `Planner`.
+In the forms, changing the kind keeps the chosen Bot if it runs it, otherwise it moves to the kind's
+default with an inline warning.
 
-### Azioni consentite (`allowed_actions`, `can_edit`, `can_reorder`, `cascade`)
+### Allowed actions (`allowed_actions`, `can_edit`, `can_reorder`, `cascade`)
 
-Cosa si può fare a un task dipende solo dal suo stato; la tabella è una sola (`permits` in
-`board/lifecycle/actions.rs`) e la leggono le guardie delle operazioni, i messaggi di errore e la
-vista. `TaskAction` è l'azione di `task_action`, `snake_case` sul filo: `retry`, `retry_standby`,
-`mark_done`, `stop`, `release`, `standby`, `delete`, `delete_cascade`, `to_top`.
+What can be done to a task depends only on its state; the table is a single one (`permits` in
+`board/lifecycle/actions.rs`) and the operation guards, the error messages, and the view read it.
+`TaskAction` is the action of `task_action`, `snake_case` on the wire: `retry`, `retry_standby`, `standby`, `release`, `mark_done`, `stop`,
+`delete`, `delete_cascade`, `to_top`.
 
-| status | azioni | modifica (`can_edit`) | riordino (`can_reorder`) |
+| status | actions | edit (`can_edit`) | reorder (`can_reorder`) |
 |---|---|---|---|
-| `queued` | `to_top`, `standby`, `delete`, `delete_cascade` | sì | sì |
-| `standby` | `release`, `delete`, `delete_cascade` | sì | no (al rilascio va comunque in fondo) |
+| `standby` | `release`, `delete`, `delete_cascade` | yes | no |
+| `queued` | `standby`, `to_top`, `delete`, `delete_cascade` | yes | yes |
 | `running` | `stop` | no | no |
-| `done` | nessuna | no | no |
-| `failed` | `retry`, `retry_standby`, `mark_done`, `delete`, `delete_cascade` | sì | no |
+| `done` | none | no | no |
+| `failed` | `retry`, `retry_standby`, `mark_done`, `delete`, `delete_cascade` | yes | no |
 
-Un'azione rifiutata dice in quali stati è permessa: `task 'a' is running: only queued, standby or failed tasks can be updated`.
+Every task in the view carries, after the task fields, `waiting_on` and `attention` plus:
 
-Ogni task della vista porta, dopo i campi del task, `waiting_on` e `attention` più:
+- `allowed_actions: TaskAction[]`: the table, narrowed by the board context to what would succeed
+  right now (`delete` only if no non-`done` task depends on it; `delete_cascade` only if there are
+  dependents and no task to remove is `running`). The UI can show the buttons from this list instead
+  of re-deriving them from the state: the frontend has no transition table of its own;
+- `can_edit: bool`: the task can be modified (`task_update`);
+- `can_reorder: bool`: the task can be reordered (`task_move`); the UI uses it for drag-and-drop;
+- `cascade: { dependents: string[], running: string[] }`: what "Delete all" would remove.
+  `dependents` are the non-`done` tasks that depend on the task, directly or not (the task excluded);
+  `running` are the `running` ones among the task and its dependents. Empty for states that can't be
+  deleted. The same computation (`board/cascade.rs`, a reverse-dependency index built once per view)
+  serves `delete_cascade`, so the view and the action can't diverge;
+- `blocked_by: string[]`: for a `queued` or `standby` task, the `failed` tasks it depends on, directly or not (in
+  queue order, never on disk). The same reverse-dependency index computes it: for each `failed`, its
+  `queued` and `standby` dependents. A `done` task in between breaks the chain (it stays as is). Different from
+  `waiting_on`, which stays the list of dependencies not `done`; a task whose dependency is only
+  `queued` or `running` isn't blocked.
 
-- `allowed_actions: TaskAction[]`: la tabella, ristretta dal contesto della board a ciò che
-  riuscirebbe adesso (`delete` solo se nessun task non `done` ne dipende; `delete_cascade` solo se ci
-  sono dipendenti e nessun task da togliere è `running`). La UI può mostrare i pulsanti da questa
-  lista invece di riderivarla dallo stato: il frontend non ha una propria tabella delle transizioni;
-- `can_edit: bool`: il task si può modificare (`task_update`);
-- `can_reorder: bool`: il task si può riordinare (`task_move`); la UI lo usa per il trascinamento;
-- `cascade: { dependents: string[], running: string[] }`: cosa toglierebbe "Elimina tutti".
-  `dependents` sono i task non `done` che dipendono dal task, direttamente o no (il task escluso);
-  `running` i `running` fra il task e i suoi dipendenti. Vuoto per gli stati che non si possono
-  eliminare. Lo stesso calcolo (`board/cascade.rs`, un indice delle dipendenze inverse costruito
-  una volta per vista) serve a `delete_cascade`, quindi vista e azione non possono divergere;
-- `blocked_by: string[]`: per un task `queued` o `standby`, i task `failed` da cui dipende, direttamente o no (in ordine di
-  coda, mai su disco). Lo calcola lo stesso indice delle dipendenze inverse: per ogni `failed`, i suoi
-  dipendenti `queued` o `standby`. Un task `done` nel mezzo spezza la catena (resta com'è). Diverso da `waiting_on`, che
-  resta l'elenco delle dipendenze non `done`; un task con la dipendenza solo `queued` o `running` non è bloccato.
+### Files on disk: schema, migration, and recovery
 
-### File su disco: schema, migrazione e recupero
-
-Il file `<app_data>/boards/<workspace_id>.json` usa la busta comune a tutti i file dell'app
-(modulo `store`):
+The file `<app_data>/boards/<workspace_id>.json` uses the app-wide envelope (the `store` module):
 
 ```jsonc
-{ "schema_version": 6, "data": { /* la board, come in "Modello dati" */ } }
+{ "schema_version": 6, "data": { /* the board, as in "Data model" */ } }
 ```
 
-La versione corrente è il numero dei passi di migrazione (`BOARD_MIGRATIONS` in
-`board/persist.rs`); oggi è **6**. Un file senza busta è la versione 0: il formato scritto
-dall'app fino alla v0.12 e quello della v0.11 (stessi campi, più stati e campi eliminati).
-Il passo 1 → 2 (`board/legacy_settings.rs`) sposta i campi dei worker delle proposte di impostazioni
-in `worker_agents`; il passo 2 → 3 (`v2_to_v3`, `board/legacy_goals.rs`) aggiunge `goals: []` ai file della v0.26 e il passo 3 → 4
-(`v3_to_v4`, stesso file) toglie ogni traccia dei goal, funzione poi eliminata: via la lista `goals`, via i task `kind: "deliver"`
-(e i loro id da `depends_on` di task e proposte), via `goal`/`round` dai task e `goal`/`goal_id`/`auto_fix_hold` dalle proposte. Gli
-altri task del goal restano task sciolti, con il loro stato. I vecchi file d'archivio `*.goals.*` su disco si ignorano; i worktree
-rimasti dai task `deliver` eliminati restano su disco, non più gestiti. Il passo 4 → 5 (`v4_to_v5`, `board/persist.rs`)
-introduce lo stato `standby`: un file v4 non ne ha e passa invariato. Il passo serve solo ad alzare la versione, così
-un'app più vecchia riconosce il file come più recente e lo mette da parte (`Rejection::Newer`, copia di backup e
-avviso) invece di fallire sullo stato che non conosce. Il passo 5 → 6 (`v5_to_v6`, stesso file) introduce il rango
-nella coda globale (`rank`): anche lui lascia il file invariato, perché l'ordine dei task di più board dipende dall'ordine
-dei progetti nella sidebar, che un passo su un solo file non conosce. I task in attesa senza rango lo ricevono al
-caricamento di tutte le board (`Registry::rank_unranked`, chiamato da `automation::load_boards` con l'ordine di
-`workspaces.json`): in fondo alla coda, nell'ordine della sidebar e poi in quello dell'array; le board che cambiano si
-salvano al primo giro del timer, che le segna tutte (prima di `frontend_ready` lo scheduler non parte). Alzare la versione evita che un'app più vecchia riscriva il file perdendo i ranghi.
+The current version is the number of migration steps (`BOARD_MIGRATIONS` in `board/persist.rs`);
+today it's **6**. A file without an envelope is version 0: the format written by the app up to v0.12
+and that of v0.11 (same fields, plus removed states and fields). Step 1 → 2
+(`board/legacy_settings.rs`) moves the worker fields of settings proposals into `worker_agents`; step
+2 → 3 (`v2_to_v3`, `board/legacy_goals.rs`) adds `goals: []` to v0.26 files, and step 3 → 4
+(`v3_to_v4`, same file) removes every trace of goals, a feature later deleted: the `goals` list, the
+`kind: "deliver"` tasks (and their ids from the `depends_on` of tasks and proposals), `goal`/`round`
+from tasks and `goal`/`goal_id`/`auto_fix_hold` from proposals. The other tasks of the goal remain
+loose tasks, with their state. The old archive files `*.goals.*` on disk are ignored; the leftover
+worktrees of the removed `deliver` tasks stay on disk, no longer managed.
 
-**Migrazione (`v0_to_v1`, `board/legacy.rs`).** Funzione pura sul JSON del file, senza orologio e
-senza stato dell'app; sul formato della v0.12 non cambia nulla. Per i file della v0.11:
+Steps 4 → 5 (standby) and 5 → 6 (global rank) bump the version without rewriting task data.
+After loading all boards, `Registry::rank_unranked` appends unranked waiting tasks in sidebar
+order, then array order. The first timer pass saves the changes. Older apps set newer boards
+aside to avoid discarding ranks or misreading standby tasks.
 
-- `queued` (anche `held`) → `queued`; `done` (anche `external`) → `done`; `running` resta `running`;
-- `review` → `failed` con nota `completed but not integrated (board v0.11): retry to let the worker deliver it`;
+**Migration (`v0_to_v1`, `board/legacy.rs`).** A pure function on the file's JSON, without a clock
+and without app state; on v0.12's format it changes nothing. For v0.11 files:
+
+- `queued` (also `held`) → `queued`; `done` (also `external`) → `done`; `running` stays `running`;
+- `review` → `failed` with the note `completed but not integrated (board v0.11): retry to let the
+  worker deliver it`;
 - `blocked`, `failed` → `failed`;
-- `cancelled` → rimosso (e tolto dai `depends_on` degli altri);
+- `cancelled` → removed (and taken out of the others' `depends_on`);
 - `report.status` `blocked` → `failed`;
-- `session` e `worker_status` dei task non `running` → assenti (i tab dei worker non si ripristinano);
-- `kind` assente (task e `TaskSpec` delle proposte) → `work`; `source_task`, `verdict` e `findings` assenti → nessuno;
-- i campi rimossi si ignorano; `requests`, `owner`, `integrations` & co. spariscono al prossimo salvataggio.
+- `session` and `worker_status` of non-`running` tasks → absent (worker tabs aren't restored);
+- `kind` absent (tasks and proposals' `TaskSpec`) → `work`; `source_task`, `verdict`, and `findings`
+  absent → none;
+- removed fields are ignored; `requests`, `owner`, `integrations` & co. disappear at the next save.
 
-Un task `failed` per migrazione senza `finished_at` lo prende da `updated_at`. Dopo la migrazione
-si applicano le invarianti sui valori (`Board::sanitize`): `max_parallel` fra 1 e 16, un `agent`
-per ogni task (il predefinito se manca); `workspace_id` vuoto rende il file inutilizzabile.
+A task `failed` by migration without `finished_at` takes it from `updated_at`. After the migration the
+value invariants are applied (`Board::sanitize`): `max_parallel` between 1 and 16, an `agent` per task
+(the default if missing); an empty `workspace_id` makes the file unusable.
 
-**Recupero dopo il riavvio (`Board::recover_after_restart`, `board/recovery.rs`).** Distinto dalle
-migrazioni e applicato a ogni caricamento, anche di un file già alla versione corrente: nessun
-worker sopravvive all'app, quindi ogni task `running` (in preparazione o con il worker) diventa
-`failed` con nota `interrupted: the app was restarted` e `finished_at` = adesso, e ogni
-esecuzione E2E ancora `running` (quella del task e la copia nel report) diventa `error`
-con lo stesso testo. Ritorna quanti task ha recuperato; rieseguirlo non cambia nulla.
+**Recovery after restart (`Board::recover_after_restart`, `board/recovery.rs`).** Distinct from
+migrations and applied on every load, even of an already current-version file: no worker survives the
+app, so every `running` task (preparing or with a worker) becomes `failed` with the note
+`interrupted: the app was restarted` and `finished_at` = now, and every still-`running` E2E run (the
+task's and the copy in the report) becomes `error` with the same text. Returns how many tasks it
+recovered; running it again changes nothing.
 
-**Errori di lettura.** Li gestisce lo `store`, per workspace: un file corrotto, non migrabile o
-scritto da una versione dell'app più recente non viene mai cancellato ne' sovrascritto, ma
-rinominato `<workspace_id>.json.bak-<AAAAMMGG-OOMMSSmmm>` (si tengono gli ultimi 5); la board
-riparte vuota e il frontend riceve un `store-warning` (comando `store_warnings`). Un file che non
-si riesce nemmeno a leggere resta dov'è e i salvataggi di quella board sono rifiutati (con un
-errore nel log) finché non si riavvia l'app. Il vecchio `<id>.json.bak` non esiste più.
+**Read errors.** Handled by `store`, per workspace: a corrupt, non-migratable, or newer-version file
+is never deleted nor overwritten, but renamed `<workspace_id>.json.bak-<YYYYMMDD-HHMMSSmmm>` (the last
+5 are kept); the board restarts empty and the frontend receives a `store-warning` (`store_warnings`
+command). A file that can't even be read stays where it is and that board's saves are refused (with a
+log error) until the app restarts. The old `<id>.json.bak` no longer exists.
 
-### Archivio dei task conclusi
+### Archive of concluded tasks
 
-La board tiene al massimo `MAX_FINISHED_KEPT` = 200 task conclusi (`done` e `failed`): a ogni
-pubblicazione (`flush_one`) i più vecchi per `finished_at` oltre i 200 più recenti escono dalla
-board (`Board::take_archivable`, `board/archive.rs`). Restano, anche oltre il tetto, i task con
-un `worktree` (ancora da ripulire o da riusare con "Riprova"), quelli da cui dipende un task non `done` o una
-proposta pendente; i riferimenti ai task usciti spariscono dai `depends_on` di quelli rimasti.
+The board holds at most `MAX_FINISHED_KEPT` = 200 concluded tasks (`done` and `failed`): at every
+publication (`flush_one`) the oldest by `finished_at` beyond the 200 most recent leave the board
+(`Board::take_archivable`, `board/archive.rs`). Those with a `worktree` (still to clean up or reuse
+with "Retry"), those a non-`done` task or a pending proposal depends on, stay even beyond the cap;
+references to exited tasks disappear from the `depends_on` of those remaining.
 
-I task usciti finiscono in `<app_data>/boards/archive/<workspace_id>.jsonl`, una riga JSON per
-task in coda al file (la cartella e il file si creano alla prima volta):
+Exited tasks end up in `<app_data>/boards/archive/<workspace_id>.jsonl`, one JSON line per task
+appended to the file (the folder and file are created the first time):
 
 ```jsonc
-{"schema_version":1,"data":{ /* il task, come in "Modello dati" */ }}
+{"schema_version":1,"data":{ /* the task, as in "Data model" */ }}
 ```
 
-L'archivio viene scritto prima del salvataggio della board senza quei task (`Effect::Archive`
-prima di `Effect::Publish`, applicato da `Host::archive_tasks`): se l'app cade in mezzo, i task
-restano nel file della board e, per una riga, anche nell'archivio. Se la scrittura dell'archivio
-fallisce, l'errore va nel log con gli id dei task e i task **non si perdono**: tornano in fondo alla
-board in memoria e nel file che il `Publish` successivo salva (la vista inviata al frontend resta
-quella senza di loro), e la prossima modifica vera li archivia di nuovo
-(`Registry::restore_unarchived`). L'archivio non si legge più dall'app; si cancella insieme alla
-board (`delete_board`, rimozione del workspace).
+The archive is written before the save of the board without those tasks (`Effect::Archive` before
+`Effect::Publish`, applied by `Host::archive_tasks`): if the app crashes in between, the tasks stay
+in the board file and, for one line, also in the archive. If the archive write fails, the error goes
+to the log with the task ids and the tasks **aren't lost**: they return to the bottom of the board in
+memory and in the file that the next `Publish` saves (the view sent to the frontend stays the one
+without them), and the next real change archives them again (`Registry::restore_unarchived`). The
+archive is no longer read by the app; it's deleted together with the board (`delete_board`, workspace
+removal).
 
-## Consegna (impostazione del workspace)
+## Delivery (workspace setting)
 
-Nuovo campo del Workspace `delivery` (`#[serde(default)]`), comando Tauri
-`set_delivery(id, delivery) -> Workspace`:
+New workspaces copy delivery and worker permission defaults from Settings → App → Workspaces.
+Factory defaults are `commit` and `accept-edits`. Later changes leave existing workspaces intact.
+
+New `Workspace` field `delivery` (`#[serde(default)]`), Tauri command `set_delivery(id, delivery) ->
+Workspace`:
 
 ```jsonc
 {
   "mode": "commit",        // "pr" | "local_merge" | "push" | "commit"   (default "commit")
-  "parallel": false,       // solo per "pr" e "local_merge"
-  "merge_method": "squash" // solo per "pr": "squash" | "merge" | "rebase"
+  "parallel": false,       // only for "pr" and "local_merge"
+  "merge_method": "squash" // only for "pr": "squash" | "merge" | "rebase"
 }
 ```
 
-Un workspace appena aggiunto riceve una copia della consegna e del tetto dei permessi dei worker
-(`worker_permission`) impostati in Impostazioni › App › Workspace, gruppo “Nuovi workspace” (di fabbrica
-`"commit"` e `"accept-edits"`); poi si cambiano solo nel workspace, e cambiare i predefiniti non tocca quelli già
-aggiunti (vedi DESIGN.MD, "`workspaces/`").
-
-| Modalità | parallel = true | parallel = false |
+| Mode | parallel = true | parallel = false |
 |---|---|---|
-| `pr` — branch + push + PR + merge (`gh`) | worktree per task, fino a `max_parallel` | branch nel checkout del repo, 1 worker per repo |
-| `local_merge` — branch + rebase + fast-forward della base locale | worktree per task, fino a `max_parallel` | branch nel checkout del repo, 1 worker per repo |
-| `push` — commit sul branch corrente + `pull --rebase` + push | — | checkout del repo, 1 worker per repo |
-| `commit` — solo commit sul branch corrente | — | checkout del repo, 1 worker per repo |
+| `pr` — branch + push + PR + merge (`gh`) | worktree per task, up to `max_parallel` | branch in the repo checkout, 1 worker per repo |
+| `local_merge` — branch + rebase + fast-forward of the local base | worktree per task, up to `max_parallel` | branch in the repo checkout, 1 worker per repo |
+| `push` — commit on the current branch + `pull --rebase` + push | — | repo checkout, 1 worker per repo |
+| `commit` — only commit on the current branch | — | repo checkout, 1 worker per repo |
 
-"Checkout del repo" = `<root>` o `<root>/<repo>`. La modalità vale per tutti i repo del
-workspace. Cambiarla non tocca i task già `running`.
+"Repo checkout" = `<root>` or `<root>/<repo>`. The mode applies to all the workspace's repos.
+Changing it doesn't touch already-`running` tasks.
 
-### Branch base
+### Base branch
 
-Per le modalità con branch: `repos[repo].base_branch` → (solo `pr`) default di `origin`
-(`git symbolic-ref --short refs/remotes/origin/HEAD`, senza `origin/`) → branch corrente del
-checkout del repo, risolto **all'avvio** del task. Per `push`/`commit`: il branch corrente.
+For the modes with a branch: `repos[repo].base_branch` → (only `pr`) `origin`'s default (`git
+symbolic-ref --short refs/remotes/origin/HEAD`, without `origin/`) → the repo checkout's current
+branch, resolved **at task start**. For `push`/`commit`: the current branch.
 
-### Worktree (solo modalità parallele)
+### Worktree (parallel modes only)
 
-Come oggi: `<repoDir>/.worktrees/<task-id>`, branch `task/<task-id>`, `.worktrees/` in
-`info/exclude`, hook del repo (`copy_ignored`, `setup`) dopo la creazione, `setup_done`,
-riuso al retry, guardiano dei 5 minuti, timeout git 120 s, WSL via `wsl.exe -e`.
-- Gli **hook** `setup` e `cleanup` girano con il runner dei processi dell'app (`automation/process.rs`,
-  lo stesso degli E2E): dell'output si tengono solo gli ultimi 64 KiB per stream e, allo scadere
-  del timeout, si uccide l'intero albero di processi (vedi "Test E2E", Annullamento).
-- Le **review** (`kind: "review"`) ricevono il worktree dalla base come ogni task (`task/<id>`);
-  la pulizia a `done` funziona anche senza commit sul branch (worktree rimosso, branch cancellato).
-- I **task di pianificazione** (`kind: "plan"`) hanno un worktree `task/<id>` dalla base **in ogni
-  modalità**, anche in quelle senza worktree (vedi "Task di pianificazione"): niente hook `setup`
-  (leggono solo il codice), niente precondizione `local_merge` sul checkout, stessa pulizia a `done`.
-  Eccezione: i piani e i task in una cartella senza git (modalità libera, vedi "Cartelle senza git"):
-  nessun worktree, nessun branch, niente da ripulire.
-- `pr`: prima della creazione `git fetch origin <base>` (cache 60 s, come oggi) e worktree da
-  `origin/<base>` se esiste, altrimenti dal `<base>` locale.
-- `local_merge`: worktree dal `<base>` locale. **Precondizione** all'avvio: il checkout del
-  repo deve essere sul branch `<base>` (serve al fast-forward); altrimenti il task fallisce
-  all'avvio con nota `local_merge needs <repoDir> checked out on <base> (now on <x>)`.
-- Pulizia quando il task diventa `done`: comandi `cleanup` del repo, `git worktree remove`
-  (`--force` se `remove_force`), poi `git branch -D task/<id>` per `pr` (il merge è squash/
-  rebase lato server: la consegna è confermata dal worker) e `git branch -d task/<id>` per
-  `local_merge`. Gli errori diventano avvisi nella `note`, mai bloccanti. Un task `failed`
-  conserva worktree e branch per il retry.
-  Un worktree rimasto da una versione con i goal, su un branch `goal/<id>`, si rimuove ma il branch non si cancella mai
-  (può contenere lavoro mai consegnato): resta un avviso nel log.
-- **Riallineamento delle worktree**: la pulizia alla chiusura del tab dipende da un flag in
-  memoria, quindi un crash o la chiusura dell'app nel suo ritardo la perdono. All'avvio (primo
-  giro del timer, dopo il ripristino delle board) e poi ogni 5 minuti l'app confronta le board con
-  `git worktree list --porcelain` di ogni repository dei workspace non archiviati con consegna a
-  worktree, e ripulisce:
-  - i task `done` che hanno ancora un worktree e il cui tab non è aperto (come alla chiusura del tab);
-  - le worktree `task/<id>` in `<repo>/.worktrees/<id>` che nessun task della board conosce (task
-    eliminato, pulizia persa): sempre un avviso nel log; si rimuovono solo se non hanno modifiche
-    non committate (mai `--force` d'ufficio, nemmeno con `remove_force`) e il loro branch si
-    cancella sempre con `-d`, anche in `pr`: nessuno ha confermato la consegna. Se non si riesce a
-    leggerne lo stato restano dove sono.
-  - Alla rimozione di un workspace i worktree di tutti i suoi task vengono ripuliti (con la copia
-    del workspace presa prima della rimozione: lo store non lo ha più).
-- Tutti i comandi git (e gli script `sh` in WSL) passano dal runner dei processi: output limitato
-  e, al timeout, uccisione dell'intero albero (in WSL anche i processi Linux, marcati con
-  `CLI_COMPANION_RUN`).
+As today: `<repoDir>/.worktrees/<task-id>`, branch `task/<task-id>`, `.worktrees/` in
+`info/exclude`, repo hooks (`copy_ignored`, `setup`) after creation, `setup_done`, reuse on retry, a
+5-minute watchdog, 120 s git timeout, WSL via `wsl.exe -e`.
+- The **hooks** `setup` and `cleanup` run with the app's process runner (`automation/process.rs`, the
+  same as E2E): of the output only the last 64 KiB per stream are kept and, on timeout, the whole
+  process tree is killed (see "E2E tests", Cancellation).
+- **Reviews** (`kind: "review"`) receive the worktree from the base like any task (`task/<id>`);
+  cleanup on `done` also works without commits on the branch (worktree removed, branch deleted).
+- **Planning tasks** (`kind: "plan"`) have a `task/<id>` worktree from the base **in every mode**,
+  even in those without worktrees (see "Planning tasks"): no `setup` hook (they only read code), no
+  `local_merge` precondition on the checkout, same cleanup on `done`. Exception: plans and tasks in a
+  folder without git (free mode, see "Folders without git"): no worktree, no branch, nothing to clean.
+- `pr`: before creation `git fetch origin <base>` (60 s cache, as today) and worktree from
+  `origin/<base>` if it exists, otherwise from the local `<base>`.
+- `local_merge`: worktree from the local `<base>`. **Precondition** at start: the repo checkout must
+  be on branch `<base>` (needed for the fast-forward); otherwise the task fails at start with the note
+  `local_merge needs <repoDir> checked out on <base> (now on <x>)`.
+- Cleanup when the task becomes `done`: the repo's `cleanup` commands, `git worktree remove` (`--force`
+  if `remove_force`), then `git branch -D task/<id>` for `pr` (the merge is squash/rebase server-side:
+  delivery is confirmed by the worker) and `git branch -d task/<id>` for `local_merge`. Errors become
+  warnings in the `note`, never blocking. A `failed` task keeps worktree and branch for retry.
+  A worktree left over from a version with goals, on a `goal/<id>` branch, is removed but the branch is
+  never deleted (it may hold never-delivered work): it remains a log warning.
+- **Worktree realignment**: cleanup at tab close depends on an in-memory flag, so a crash or app close
+  during its delay loses it. At startup (first timer round, after the boards are restored) and then
+  every 5 minutes the app compares the boards with `git worktree list --porcelain` of each
+  non-archived workspace's repositories with worktree delivery, and cleans up:
+  - `done` tasks that still have a worktree and whose tab isn't open (as at tab close);
+  - the `task/<id>` worktrees in `<repo>/.worktrees/<id>` that no board task knows (deleted task, lost
+    cleanup): always a log warning; they're removed only if they have no uncommitted changes (never
+    `--force` as a matter of course, even with `remove_force`) and their branch is always deleted with
+    `-d`, even in `pr`: nobody confirmed delivery. If their state can't be read they stay where they
+    are.
+  - On workspace removal, the worktrees of all its tasks are cleaned up (with the workspace copy taken
+    before removal: the store no longer has it).
+- All git commands (and `sh` scripts in WSL) go through the process runner: limited output and, on
+  timeout, killing the whole tree (in WSL also the Linux processes, marked with `CLI_COMPANION_RUN`).
 
-### Modalità in place
+### In-place mode
 
-Nessun worktree: il worker lavora nel checkout del repo. Prima dell'avvio l'app non modifica
-nulla (niente fetch, niente worktree); nelle modalità con branch legge soltanto la base
-(`base_branch` del repo, default di `origin` per `pr`, branch corrente) per scriverla nelle
-istruzioni. In `pr`/`local_merge` seriali il worker crea il branch
-`task/<id>` da `<base>`, consegna, torna su `<base>`, aggiorna e cancella il branch locale.
+No worktree: the worker works in the repo checkout. Before starting the app modifies nothing (no
+fetch, no worktree); in the modes with a branch it only reads the base (`base_branch` of the repo,
+`origin`'s default for `pr`, the current branch) to write it into the instructions. In serial
+`pr`/`local_merge` the worker creates the `task/<id>` branch from `<base>`, delivers, returns to
+`<base>`, updates, and deletes the local branch.
 
-### Istruzioni di consegna (testo in inglese, generato dall'app)
+### Delivery instructions (text in English, generated by the app)
 
-`get_task` restituisce `instructions` (comuni) + `environment` (cartella, branch, base,
-modalità) + `delivery` (i passi della modalità). Contenuto minimo per modalità:
+`get_task` returns `instructions` (common) + `environment` (folder, branch, base, mode) + `delivery`
+(the mode's steps). Minimum content per mode:
 
-- **Comuni** (con `dependencies` in `get_task`, anche la riga che le cita): work only inside `<dir>`; never touch other folders; commit only files you
-  changed, never stash/reset/discard changes you did not make; do not push or merge unless
-  the delivery steps say so; run the verification the task asks for before delivering; when
-  delivery succeeded call `complete_task` with `status: "completed"` (with `commit`, and
-  `pr_url` in PR mode); if you cannot complete or deliver (conflict you cannot resolve,
-  tests failing, missing tool or auth) call `complete_task` with `status: "failed"` and the
-  reason; if you need a decision from the user, ask the question in plain text and end your
-  turn: the user answers in your terminal. Workspace rules accodate come oggi.
-- **pr, parallel** (worktree su `task/<id>` da `<base>`): commit; `git fetch origin`;
-  `git rebase origin/<base>` (risolvi i conflitti, ripeti la verifica); `git push -u origin
-  task/<id>` (`--force-with-lease` dopo un rebase); `gh pr create --base <base> --head
-  task/<id> --title <title> --body <summary>` (se esiste già, riusala); `gh pr merge <url>
-  --<merge_method>` (se il repo richiede check o review usa `--auto` e attendi lo stato
-  `MERGED` con `gh pr view <url> --json state`; se il merge non è possibile → `failed`
-  con il link della PR); se la base è avanzata ripeti rebase + push; poi `git push origin
-  --delete task/<id>` (ignora l'errore se già cancellato). Non fare checkout di altri branch:
-  il worktree resta su `task/<id>`.
-- **pr, in place**: verifica che il checkout sia pulito per i file che toccherai; `git fetch
-  origin`; `git switch -c task/<id> origin/<base>` (o `<base>` senza remote); lavoro; stessi
-  passi PR; alla fine `git switch <base> && git pull --ff-only` e `git branch -D task/<id>`.
-- **local_merge, parallel**: commit; `git rebase <base>`; ripeti la verifica; `git -C
-  <repoDir> merge --ff-only task/<id>`; se fallisce perché `<base>` è avanzata, rebase e
-  riprova; se il checkout principale ha modifiche che lo impediscono → `failed`.
-- **local_merge, in place**: `git switch -c task/<id> <base>`; lavoro; commit; `git switch
-  <base>`; `git merge --ff-only task/<id>` (se non è fast-forward: `git rebase <base>
-  task/<id>` e riprova); `git branch -d task/<id>`.
-- **push**: commit sul branch corrente; `git pull --rebase`; ripeti la verifica se ha portato
-  modifiche; `git push`.
-- **commit**: commit sul branch corrente. Niente push.
+- **Common** (with `dependencies` in `get_task`, also the line citing them): work only inside `<dir>`;
+  never touch other folders; commit only files you changed, never stash/reset/discard changes you did
+  not make; do not push or merge unless the delivery steps say so; run the verification the task asks
+  for before delivering; when delivery succeeded call `complete_task` with `status: "completed"` (with
+  `commit`, and `pr_url` in PR mode); if you cannot complete or deliver (conflict you cannot resolve,
+  tests failing, missing tool or auth) call `complete_task` with `status: "failed"` and the reason; if
+  you need a decision from the user, ask the question in plain text and end your turn: the user
+  answers in your terminal. Workspace rules appended as today.
+- **pr, parallel** (worktree on `task/<id>` from `<base>`): commit; `git fetch origin`; `git rebase
+  origin/<base>` (resolve conflicts, repeat verification); `git push -u origin task/<id>`
+  (`--force-with-lease` after a rebase); `gh pr create --base <base> --head task/<id> --title <title>
+  --body <summary>` (if it already exists, reuse it); `gh pr merge <url> --<merge_method>` (if the repo
+  requires checks or review use `--auto` and wait for the `MERGED` state with `gh pr view <url> --json
+  state`; if the merge isn't possible → `failed` with the PR link); if the base advanced repeat rebase
+  + push; then `git push origin --delete task/<id>` (ignore the error if already deleted). Don't check
+  out other branches: the worktree stays on `task/<id>`.
+- **pr, in place**: verify the checkout is clean for the files you'll touch; `git fetch origin`; `git
+  switch -c task/<id> origin/<base>` (or `<base>` without a remote); work; same PR steps; at the end
+  `git switch <base> && git pull --ff-only` and `git branch -D task/<id>`.
+- **local_merge, parallel**: commit; `git rebase <base>`; repeat verification; `git -C <repoDir>
+  merge --ff-only task/<id>`; if it fails because `<base>` advanced, rebase and retry; if the main
+  checkout has modifications that prevent it → `failed`.
+- **local_merge, in place**: `git switch -c task/<id> <base>`; work; commit; `git switch <base>`;
+  `git merge --ff-only task/<id>` (if not a fast-forward: `git rebase <base> task/<id>` and retry);
+  `git branch -d task/<id>`.
+- **push**: commit on the current branch; `git pull --rebase`; repeat verification if it brought
+  changes; `git push`.
+- **commit**: commit on the current branch. No push.
 
-**Istruzioni del reviewer.** Per i task `review` `get_task` non restituisce né le istruzioni del
-worker né `delivery` (nessun passo di consegna: il reviewer non committa, non pusha, non
-fa merge): restituisce le istruzioni di `src-tauri/src/board/prompts/reviewer_instructions.md`
-(incluso con `include_str!`, in inglese), seguite dallo standard di ingegneria con cui giudica i
-diff (la frase `REVIEWER_STANDARD_INTRO` e le regole numerate, senza il preambolo del worker; vedi
-"Standard di ingegneria"), più `environment` normale e le regole del workspace accodate come al
-solito. Vedi "Task di review".
+**Reviewer instructions.** For `review` tasks `get_task` returns neither the worker instructions nor
+`delivery` (no delivery steps: the reviewer doesn't commit, push, or merge): it returns the
+instructions of `src-tauri/src/board/prompts/reviewer_instructions.md` (included with `include_str!`,
+in English), followed by the engineering standard with which it judges the diff (the sentence
+`REVIEWER_STANDARD_INTRO` and the numbered rules, without the worker preamble; see "Engineering
+standard"), plus the normal `environment` and the workspace rules appended as usual. See "Review
+tasks".
 
-**Istruzioni del pianificatore.** Per i task `plan` `get_task` non restituisce `delivery` né lo
-standard di ingegneria: restituisce le istruzioni di `src-tauri/src/board/prompts/planner_instructions.md`
-(inglese, derivate dalla skill Task Intake), un `environment` proprio (`planner_environment`: senza
-modalità di consegna, con il worktree di sola lettura) e le regole del workspace. Vedi "Task di pianificazione"
-(e "Pianificazione in una cartella senza git" per la sezione in più di `planner_root.md`).
+**Planner instructions.** For `plan` tasks `get_task` returns neither `delivery` nor the engineering
+standard: it returns the instructions of `src-tauri/src/board/prompts/planner_instructions.md`
+(English, derived from the Task Intake skill), its own `environment` (`planner_environment`: without
+delivery mode, with the read-only worktree), and the workspace rules. See "Planning tasks" (and
+"Planning in a folder without git" for the extra section of `planner_root.md`).
 
-**Task marcati E2E** (`e2e: true`, `work`). Il testo cambia solo per loro; per gli altri è
-identico a prima. Il passo `E2E_STEP` (`board/texts.rs`) dice di lanciare `run_e2e`, poi
-`get_e2e_result` con `wait_seconds: 25` finché lo stato non è più `running`, che conta solo
-l'esecuzione dell'app (lanciare il comando a mano no) e di proseguire solo con `passed`
-(altrimenti correggere, committare, ripetere verifica e passo, oppure `complete_task failed`).
-Posizione del passo:
+**E2E-flagged tasks** (`e2e: true`, `work`). The text changes only for them; for the others it's
+identical to before. The `E2E_STEP` step (`board/texts.rs`) says to call `run_e2e`, then
+`get_e2e_result` with `wait_seconds: 25` until the state is no longer `running`, that only the app's
+run counts (running the command by hand doesn't), and to continue only with `passed` (otherwise fix,
+commit, repeat verification and step, or `complete_task failed`). Step position:
 
-- `pr` (parallel e in place): dopo il rebase su `origin/<base>` e prima di `git push`.
-- `local_merge` parallel: dopo `git rebase <base>`, prima del `merge --ff-only`.
-- `local_merge` in place: dopo il commit del lavoro, prima di `git switch <base>`.
-- `push`: dopo `git pull --rebase` (e la ripetizione della verifica), prima di `git push`.
-- `commit`: dopo il commit, ultimo passo.
+- `pr` (parallel and in place): after the rebase onto `origin/<base>` and before `git push`.
+- `local_merge` parallel: after `git rebase <base>`, before `merge --ff-only`.
+- `local_merge` in place: after committing the work, before `git switch <base>`.
+- `push`: after `git pull --rebase` (and repeating verification), before `git push`.
+- `commit`: after the commit, last step.
 
-Prima della chiamata finale a `complete_task` c'è la riga `E2E_GATE`: `completed` è accettato
-solo se l'ultima esecuzione è passata sul codice attuale (stesso albero e stesse modifiche non
-committate); dopo un rebase, merge o commit successivo va rifatto il passo; `failed` è sempre
-accettato. In `environment` una riga `- E2E tests: required for this task...` riporta comando,
-report JUnit e timeout (solo se il repository ha ancora la configurazione).
+Before the final `complete_task` call is the `E2E_GATE` line: `completed` is accepted only if the
+last run passed on the current code (same tree and same uncommitted changes); after a later rebase,
+merge, or commit the step must be redone; `failed` is always accepted. In `environment` a line `- E2E
+tests: required for this task...` reports command, JUnit report, and timeout (only if the repository
+still has the configuration).
 
-Al retry di un task fallito `get_task` aggiunge `previous_attempt` (summary del report e
-nota), così il worker riparte da dove si era fermato (stesso branch/worktree).
+On retry of a failed task `get_task` adds `previous_attempt` (report summary and note), so the worker
+restarts from where it stopped (same branch/worktree).
 
-**Standard di ingegneria.** Ogni worker riceve, dopo le istruzioni comuni e prima delle regole
-del workspace, lo standard `WORKER_GUARDRAILS` (`board/texts/standard.rs`, in inglese): il preambolo rivolto
-al worker di `src-tauri/src/board/prompts/worker_standard_preamble.md`, una riga vuota e le regole
-numerate di `src-tauri/src/board/prompts/engineering_standard.md` (entrambi inclusi con
-`include_str!`). Le regole sono **un'unica fonte** con due varianti: nel file il testo che vale solo
-per i task in coda sta fra `<queue>` e `</queue>`, quello che vale solo in un tab interattivo fra
-`<interactive>` e `</interactive>`, il resto vale per entrambe; i marcatori non arrivano mai al
-modello, una regola che resta vuota sparisce e le regole si rinumerano. La variante dei task in coda
-(`ENGINEERING_STANDARD`, 13 regole) la ricevono il worker e il reviewer, introdotta per lui da una
-frase propria (i worker dei task rivisti dovevano seguire lo standard, i diff si giudicano su di esso;
-le regole che parlano di consegna, `follow_ups`, report o `failed` descrivono doveri del worker da
-controllare, non da eseguire). La **variante interattiva** (`INTERACTIVE_STANDARD`, stesso preambolo,
-12 regole) è per i Bot con `work` avviati in un tab: niente regola degli scenari E2E della specifica,
-i problemi estranei si segnalano all'utente invece che in `follow_ups`, l'autorevisione precede la
-fine del lavoro invece della consegna e, se la verifica non passa, si dice all'utente cosa fallisce
-invece di chiudere il task come `failed`; non cita mai `complete_task`, `follow_ups` né la consegna.
-L'app la scrive (`bots/engineering_standard.rs`, scrittura atomica, solo se è cambiata) in
-`<cartella dati>/bot-instructions/engineering-standard.md` a ogni avvio e ripristino di un tab Bot, e
-la consegna come `InteractiveRequest::instructions_file` nel formato di path del target (Windows o
-`/mnt/...` per WSL, rifiutato se non è sicuro fra doppi apici nelle shell): Claude Code la aggiunge
-al prompt di sistema con `--append-system-prompt-file "<file>"` (anche in `restore_command`), OpenCode
-con la chiave `instructions` di `OPENCODE_CONFIG_CONTENT` (anche in `restore_env`). Un agente che non
-dichiara `applies_instructions` avvia comunque il Bot, senza lo standard e con l'avviso `<agente> does
-not support system instructions: the engineering standard is not applied`; un file che non si è potuto
-scrivere dà l'avviso `the engineering standard could not be prepared (...): not applied` (al
-ripristino un avviso in italiano). Un tab salvato prima di questa versione non ha il flag nel comando
-di ripristino di Claude Code: riparte senza lo standard finché non si riapre il Bot. Le regole: rispetto del progetto e dei pattern del framework, SOLID e codice
-pulito, niente file "god", sicurezza come bloccante (non un follow-up), prestazioni per
-progettazione, errori e casi limite, **concorrenza** (solo se la modifica tocca stato condiviso,
-file, lock, thread o task asincroni: niente race né deadlock, niente I/O sotto lock, scritture
-atomiche con file temporaneo e rename, operazioni ritentate idempotenti), **test utili** come
-parte della modifica (falliscono se il comportamento si rompe, asseriscono esiti osservabili,
-deterministici e indipendenti), **scenari E2E** (se la specifica ha una sezione E2E scenarios ogni scenario diventa un test della suite E2E del progetto, con locator rivolti all'utente, esiti osservabili, niente attese fisse e test indipendenti; la suite si esegue prima della consegna), **UI** (solo se la modifica
-tocca un'interfaccia: tastiera e nome accessibile per ogni elemento interattivo, focus visibile e
-gestito nei dialog, testi tradotti col meccanismo del progetto, stati di caricamento, errore e
-vuoto), **documentazione allineata** nella stessa modifica (i commenti spiegano il perché),
-rigore sul perimetro e **autorevisione severa** del proprio diff prima di consegnare, con un
-**report onesto**: cosa è stato verificato e come, cosa no e perché, mai un controllo dichiarato
-passato se non è stato eseguito sul codice finale. Le regole del workspace aggiungono
-specifiche del progetto e non allentano mai le regole di sicurezza.
+**Engineering standard.** Every worker receives, after the common instructions and before the
+workspace rules, the standard `WORKER_GUARDRAILS` (`board/texts/standard.rs`, in English): the
+worker-facing preamble of `src-tauri/src/board/prompts/worker_standard_preamble.md`, a blank line,
+and the numbered rules of `src-tauri/src/board/prompts/engineering_standard.md` (both included with
+`include_str!`). The rules are **a single source** with two variants: in the file the text that
+applies only to queued tasks sits between `<queue>` and `</queue>`, what applies only to an
+interactive tab between `<interactive>` and `</interactive>`, the rest applies to both; the markers
+never reach the model, a rule that's left empty disappears, and the rules renumber. The queued-task
+variant (`ENGINEERING_STANDARD`, 13 rules) is received by the worker and the reviewer, introduced to
+the latter by its own sentence (the reviewed tasks' workers had to follow the standard, the diff is
+judged on it; the rules about delivery, `follow_ups`, report, or `failed` describe worker duties to
+check, not to perform). The **interactive variant** (`INTERACTIVE_STANDARD`, same preamble, 12 rules)
+is for Bots with `work` launched in a tab: no rule about the spec's E2E scenarios, extraneous problems
+are reported to the user instead of in `follow_ups`, self-review precedes the end of work instead of
+delivery, and if verification doesn't pass, the user is told what fails instead of closing the task
+as `failed`; it never cites `complete_task`, `follow_ups`, or delivery. The app writes it
+(`bots/engineering_standard.rs`, atomic write, only if changed) to `<data folder>/bot-instructions/
+engineering-standard.md` at every startup and restore of a Bot tab, and delivery as
+`InteractiveRequest::instructions_file` in the target's path format (Windows or `/mnt/...` for WSL,
+refused if it isn't safe among double quotes in shells): Claude Code adds it to the system prompt
+with `--append-system-prompt-file "<file>"` (also in `restore_command`), OpenCode with the
+`instructions` key of `OPENCODE_CONFIG_CONTENT` (also in `restore_env`). An agent that doesn't declare
+`applies_instructions` starts the Bot anyway, without the standard and with the warning `<agent> does
+not support system instructions: the engineering standard is not applied`; a file that couldn't be
+written gives the warning `the engineering standard could not be prepared (...): not applied` (on
+restore, an Italian warning). A tab saved before this version doesn't have the flag in Claude Code's
+restore command: it restarts without the standard until the Bot is reopened. The rules: respect for
+the project and the framework's patterns, SOLID and clean code, no "god" files, security as blocking
+(not a follow-up), performance by design, errors and edge cases, **concurrency** (only if the change
+touches shared state, files, locks, threads, or async tasks: no races or deadlocks, no I/O under lock,
+atomic writes with a temp file and rename, idempotent retried operations), **useful tests** as part of
+the change (they fail if the behaviour breaks, assert observable outcomes, deterministic and
+independent), **E2E scenarios** (if the spec has an E2E scenarios section every scenario becomes a
+test of the project's E2E suite, with user-facing locators, observable outcomes, no fixed waits, and
+independent tests; the suite runs before delivery), **UI** (only if the change touches an interface:
+keyboard and accessible name for every interactive element, visible focus handled in dialogs, texts
+translated with the project's mechanism, loading, error, and empty states), **documentation aligned**
+in the same change (comments explain the why), strictness on scope, and **harsh self-review** of one's
+diff before delivering, with an **honest report**: what was verified and how, what wasn't and why,
+never a check declared passed if it wasn't run on the final code. The workspace rules add project
+specifics and never loosen the security rules.
 
 ## Scheduler
 
-Due modalità, scelte in Impostazioni → App → Orari → "Modalità della coda" (`Schedule::queue_mode`, vedi "Coda globale"):
-**per progetto** (predefinita) e **globale**. Per progetto, funzione pura (`board::schedule`) dopo ogni modifica, su ogni
-board cambiata:
+In per-project mode (the default), each changed board runs the pure scheduler. Standby tasks are never candidates.
 
-1. Niente se la board è `paused`, se il workspace è archiviato o se usa le fasce (`use_schedule`) e la
-   fascia è chiusa.
-2. Candidati: `queued` con tutte le dipendenze `done`, nell'ordine dell'array. Un task `standby` non è
-   mai candidato (nemmeno con slot liberi) e i suoi dipendenti aspettano, perché non è `done`.
-   Un task il cui agente non è pronto nel target del workspace (non trovato, pacchetto mancante o
-   vecchio, integrazione disabilitata) non è candidato e non occupa uno slot: non fallisce, resta
-   `queued` e parte da solo appena l'agente è `Ready`. La vista espone `agent_unavailable: { agent,
-   reason }` (reason = `not-found`, `not-installed`, `outdated`, `disabled`; assente se l'agente è
-   pronto o la prontezza si sta ancora controllando). La prontezza è l'ultima nota (rinnovata ogni
-   15 s in background, mai sotto il lock del registro) e si rivaluta a ogni giro del timer e a ogni
-   cambio; `get_workspace_settings` la riporta per agente in `agents[].readiness`.
-3. Slot: due task della stessa cartella senza git (`no_git`, vedi "Cartelle senza git") non girano
-   mai insieme, nemmeno in modalità parallela. In modalità parallela (`pr`/`local_merge` con `parallel`) fino a `max_parallel`
-   running nella board; altrimenti **1 running per repository** (chiave `repo`), comunque
-   entro `max_parallel`. Un task `plan`, che gira sempre nel suo worktree, non occupa il repository.
-4. Ogni scelto passa a `running` (`worker_status = starting`, `attempts += 1`,
-   `started_at`), l'avvio vero (git + spawn) gira fuori dal lock su un thread separato.
+1. Nothing if the board is `paused`, if the workspace is archived, or if it uses windows
+   (`use_schedule`) and the window is closed.
+2. Candidates: `queued` with all dependencies `done`, in array order. A task whose agent isn't ready
+   in the workspace target (not found, package missing or old, integration disabled) isn't a candidate
+   and takes no slot: it doesn't fail, stays `queued`, and starts on its own as soon as the agent is
+   `Ready`. The view exposes `agent_unavailable: { agent, reason }` (reason = `not-found`,
+   `not-installed`, `outdated`, `disabled`; absent if the agent is ready or readiness is still being
+   checked). Readiness is the last note (renewed every 15 s in the background, never under the
+   registry lock) and is re-evaluated at every timer round and every change; `get_workspace_settings`
+   reports it per agent in `agents[].readiness`.
+3. Slots: two tasks of the same folder without git (`no_git`, see "Folders without git") never run
+   together, even in parallel mode. In parallel mode (`pr`/`local_merge` with `parallel`) up to
+   `max_parallel` running in the board; otherwise **1 running per repository** (key `repo`), in any
+   case within `max_parallel`. A `plan` task, which always runs in its worktree, doesn't occupy the
+   repository.
+4. Each chosen one moves to `running` (`worker_status = starting`, `attempts += 1`, `started_at`); the
+   real start (git + spawn) runs outside the lock on a separate thread.
 
-**Avvio del worker e agente.** Il comando del worker lo costruisce `WorkerAutomation::command` dell'agente
-del task e ritorna un `AutomationLaunch { command, env }`: il comando va digitato nel tab, le variabili `env`
-le imposta il backend sul processo del tab prima che la shell parta (per Claude Code non ce ne sono; OpenCode
-vi passa modello, agente di partenza e regole di permesso, con modelli `provider/modello`). Il modello è
-quello del task, poi del workspace per l'agente, poi il predefinito dell'agente, ed è sempre validato
-dall'agente del task.
+**Worker start and agent.** The worker command is built by the task's agent's
+`WorkerAutomation::command` and returns an `AutomationLaunch { command, env }`: the command is typed
+into the tab, the `env` variables are set by the backend on the tab's process before the shell starts
+(for Claude Code there are none; OpenCode passes model, starting agent, and permission rules through
+it, with `provider/model` models). The model is the task's, then the workspace's for the agent, then
+the agent's default, and is always validated by the task's agent.
 
-Nessun evento `plan_completed`: la UI mostra lo stato.
+No `plan_completed` event: the UI shows the state.
 
-### Coda globale
+### Global queue
 
-Con `queue_mode: "global"` i task in coda di **tutti** i progetti formano un'unica coda, eseguita nell'ordine che
-l'utente sceglie, con un **limite globale** di task in corso (`global_max_parallel`, 1..=16, predefinito 1). È una
-preferenza dell'app (`schedule.json`), non del workspace.
+Settings → App → Hours selects `queue_mode` and `global_max_parallel` (1–16, default 1).
+In global mode, `board::schedule_global` runs across all boards after changes. It chooses ready
+queued tasks by rank, skipping archived, paused or unavailable projects, closed time windows,
+busy repositories, occupied no-git folders, unavailable agents and boards at capacity. Dependencies
+remain local. Running tasks count toward both limits and continue across mode or limit changes.
+Changing the settings triggers a fresh scheduling pass.
 
-- **Ordine: il rango.** Ogni task ha un `rank` (intero, più basso = prima) nel file della sua board. La coda globale è
-  l'insieme dei task `queued` e `standby` di tutte le board ordinati per rango (a parità, o senza rango, in fondo:
-  l'ordine delle board e poi quello dell'array; `board::waiting_queue`). Gli id dei task sono unici solo in una board:
-  un riferimento globale è sempre `(workspace_id, task_id)` (`TaskRef`). Il rango si assegna **sempre**, anche con la
-  coda per progetto, così all'attivazione della modalità Globale l'ordine c'è già: un task nuovo (creato o accettato,
-  anche in stand-by), riprovato o rilasciato non ha rango e il registro gli dà quello in fondo prima di schedulare
-  (`Registry::rank_dirty`). I ranghi hanno un passo largo (`RANK_STEP` = 1024): un riordino prende un valore fra i due
-  vicini e solo quando lo spazio finisce si rinumera tutta la coda (`board::place`), salvando le board cambiate.
-- **Azioni di riordino (in ogni modalità).** "In cima" (`task_action` `to_top`) = in cima alla coda globale; `task_move`
-  (prima di X della stessa board, o in fondo) = subito prima di X, o in fondo, anche nella coda globale; `queue_move`
-  (sezione "Coda globale" della Home) mette un task subito prima di un task in coda di un altro progetto, e l'array della sua board lo
-  segue (`Board::follow_rank`: davanti al primo altro `queued` con rango maggiore). L'array della board si aggiorna
-  sempre come prima. "Riprova" e "Rilascia" vanno in fondo alla coda globale. Le correzioni di un revisore prendono il
-  rango subito prima del primo task in coda dello stesso progetto (lo stesso posto che hanno nell'array).
-- **Scheduler globale** (`board::schedule_global`, puro; l'effetto in `automation/boards/global.rs`): a ogni modifica
-  di una qualsiasi board (fine di un task, task nuovo, rilascio, riordino, gate delle fasce o degli agenti, cambio di
-  impostazione) una passata unica su tutte le board. Candidati: i `queued` con le dipendenze `done`, per rango. Si prende
-  il primo che può partire saltando quelli fermi per la loro board — in pausa, workspace archiviato o rimosso, fuori
-  fascia (`use_schedule`), `max_parallel` della board raggiunto, repository occupato o cartella `no_git` in uso, agente
-  non pronto: le stesse regole della coda per progetto (`scheduler::Lane`) — finché i task in corso di tutte le board,
-  anche quelli partiti prima del cambio di modalità, sono meno del limite globale. Un progetto bloccato non ferma gli
-  altri. I task in stand-by non partono; `depends_on` resta interno a un progetto: un task messo sopra la sua
-  dipendenza aspetta.
-- **Cambio di modalità o di limite**: nessun task in corso si interrompe; `schedule_set` rifà subito il giro di tutte le
-  board (`force`), quindi con un limite più alto partono subito i task successivi.
-- `list_tasks` e gli altri tool MCP restano per workspace; nessun tool nuovo.
-- **Impostazione** (App → Orari, `HoursPage`): "Modalità della coda" ("Per progetto" o "Globale", con la spiegazione
-  della scelta) e "Task in corso in tutto" (il limite globale, modificabile solo con la coda globale; estremi da
-  `ScheduleState.global_max_parallel_limits`). La modalità si salva al cambio, il limite all'uscita dal campo; un
-  limite non valido non si salva e, tornando a "Per progetto", il campo riprende l'ultimo valore salvato
-  (`withQueueMode`): il backend lo rifiuta in qualunque modalità.
-- **UI: sezione "Coda globale" della Home** (`shell/GlobalQueue.tsx`, logica in `lib/globalQueue.ts`), visibile solo con
-  la coda globale: la Home è la vista di tutti i workspace, ed è lì che si sceglie l'ordine fra loro. Titolo "Coda
-  globale · N/M in corso · K in coda" (M = il limite globale) e la lista unica dei task in coda e in stand-by dei
-  workspace non archiviati, nell'ordine della coda globale. Ogni riga: posizione, `#id` e titolo, workspace e cosa
-  aspetta (stand-by, "attende X"/"bloccato da X", agente non pronto, coda del workspace in pausa, fuori fascia oraria);
-  un clic apre il task nella sezione Task del suo workspace; al passaggio del mouse o col fuoco "In cima" (`to_top`,
-  assente sul primo task in coda). Si trascinano solo i task in coda (`queue_move`); rilasciati sopra uno stand-by vanno
-  davanti al task in coda che segue. Da tastiera, col fuoco su una riga in coda, **Alt+↑** / **Alt+↓** la spostano di
-  una posizione (stesso comando e stesse regole: gli stand-by si saltano, agli estremi non succede nulla); il fuoco la
-  segue e una regione `aria-live` annuncia "Task X (workspace) spostato in posizione N di M". Gli stand-by stanno al
-  loro posto con la pausa, non si spostano e non hanno "In cima". Nella Coda di un workspace, sopra "Dopo", un avviso
-  dice che vale la coda globale e porta alla Home; il riordino lì resta (`task_move`) e sposta anche il rango.
+- `TaskRef` pairs workspace and task IDs. `board::waiting_queue` sorts queued and standby tasks
+  by rank, breaking ties by board and array order. Ranks are maintained in both modes.
+  `Registry::rank_dirty` appends new, retried and released tasks with a step of 1024.
+  `board::place` uses gaps between ranks and renumbers when there is no space left.
+- Home shows the global queue and each task's workspace and waiting reason. Drag, use Move to top,
+  or press Alt+↑/↓. Project moves update global rank and global moves update the project array
+  through `Board::follow_rank`. Review fixes precede the first queued task in their project.
+- Standby tasks remain visible but cannot move. The workspace queue groups them below upcoming
+  tasks. Kanban puts them at the bottom of To do. Home and the current activity bar count them
+  separately. A held task requires no attention. Its dependents show what they are waiting for.
+- Only users may hold and release tasks. MCP tools stay workspace-scoped. `list_tasks` includes
+  standby in status filters and counts. Editing or deleting a held task follows queued task rules.
 
-## Ciclo di vita
+## Lifecycle
 
 ```text
-queued --scheduler--> running --complete_task completed--> done (pulizia worktree)
+queued --scheduler--> running --complete_task completed--> done (worktree cleanup)
                          |--complete_task failed----------> failed
-                         |--tab chiuso / agente uscito senza report--> failed (note)
-                         |--avvio fallito (git, setup, precondizione)--> failed (note)
-                         \--utente: Ferma--> failed (note "stopped by the user", tab chiuso)
-                         \--workspace archiviato--> queued (note "interrupted: the workspace was archived";
-                                                    i worker si staccano, le esecuzioni E2E si annullano)
-failed (session-end, tab aperto) --complete_task dello stesso worker--> done | failed (note "reopened: ...")
-failed --utente: Riprova--> queued (in fondo alla coda; worktree e branch si riusano)
-failed --utente: Riprova in stand-by--> standby (come Riprova, ma resta trattenuto)
-queued --utente: Metti in stand-by--> standby (al suo posto; lo scheduler non lo avvia)
-proposta --utente: Accetta in stand-by--> standby (tutta o solo i task scelti, in fondo)
-standby --utente: Rilascia--> queued (in fondo alla coda, come Riprova)
-queued|standby|failed --utente/Intake: Elimina--> rimosso (solo senza dipendenti non done)
-queued|standby|failed --utente: Elimina tutti--> rimosso insieme ai dipendenti non done, diretti e indiretti
-                                         (tutto o niente: se uno è running, errore e nulla cambia)
+                         |--tab closed / agent exited without a report--> failed (note)
+                         |--start failed (git, setup, precondition)--> failed (note)
+                         \--user: Stop--> failed (note "stopped by the user", tab closed)
+                         \--workspace archived--> queued (note "interrupted: the workspace was archived";
+                                                    workers detach, E2E runs are cancelled)
+failed (session-end, tab open) --the same worker's complete_task--> done | failed (note "reopened: ...")
+failed --user: Retry on standby--> standby
+queued --user: Hold--> standby (in place)
+proposal --user: Accept on standby--> standby (all or selected tasks)
+standby --user: Release--> queued (at the end)
+failed --user: Retry--> queued (at the bottom of the queue; worktree and branch are reused)
+queued|standby|failed --user/Intake: Delete--> removed (only without non-done dependents)
+queued|standby|failed --user: Delete all--> removed together with the non-done dependents, direct and indirect
+                                         (all or nothing: if one is running, error and nothing changes)
 ```
 
-Una review (`kind: "review"`) segue lo stesso ciclo: `complete_task completed` la porta sempre a
-`done`, **anche con `verdict: "issues"`** (il verdetto sta nel report); una review `failed` resta
-`failed`. Un task di pianificazione (`kind: "plan"`) segue lo stesso ciclo: `completed` (con la
-proposta o con le domande per l'utente nel `summary`) → `done`, senza consegna né diffstat.
+A review (`kind: "review"`) follows the same lifecycle: `complete_task completed` always takes it to
+`done`, **even with `verdict: "issues"`** (the verdict is in the report); a `failed` review stays
+`failed`. A planning task (`kind: "plan"`) follows the same lifecycle: `completed` (with the proposal
+or with the questions for the user in the `summary`) → `done`, without delivery or diffstat.
 
-**E2E nel ciclo.** `complete_task completed` di un task `work` con `e2e: true` passa dal blocco
-(vedi "Test E2E", Il blocco): se è rifiutato il task resta `running`, senza altri effetti.
-Quando il task lascia `running` (completato, fallito, fermato, tab chiuso) l'app emette
-l'effetto `CancelE2e { ws_id, task_id }`, applicato fuori dal lock, che annulla le sue
-esecuzioni in corso; archiviare o rimuovere il workspace annulla quelle di tutto il workspace.
+**E2E in the lifecycle.** `complete_task completed` of a `work` task with `e2e: true` goes through the
+block (see "E2E tests", The block): if refused the task stays `running`, with no other effects. When
+the task leaves `running` (completed, failed, stopped, tab closed) the app emits the `Effect::CancelE2e
+{ ws_id, task_id }`, applied outside the lock, which cancels its running runs; archiving or removing
+the workspace cancels the whole workspace's.
 
-- Al riavvio dell'app i `running` diventano `failed` (`interrupted: the app was restarted`): vedi "File su disco: schema, migrazione e recupero".
-- `session-end` conta solo se viene dalla sessione dell'agente legata al worker (eventi di
-  processi secondari, o senza id dopo il legame, ignorati con una traccia nella nota; senza
-  legame un evento senza id vale come prima). Se fallisce comunque il task mentre
-  il tab del worker e' aperto, il `complete_task` di quel worker lo riapre e lo conclude con il
-  report, purche' nessun retry l'abbia ripreso (dettagli in DESIGN.MD, `automation/`).
-- Stop hook del worker: se chiude il turno senza `complete_task` e senza lavoro in
-  background, la prima volta l'app risponde con un blocco e il promemoria (inglese): "If the
-  task is done, deliver it and call complete_task. If you are waiting for the user's
-  decision, end your turn again: the user will answer here." Alla seconda il worker diventa
-  `idle` → `attention`. `needs_input` (permesso in attesa) → `attention`.
-- Domanda all'utente: il worker chiama `ask_user`, che registra la domanda sul task e ritorna
-  subito; il worker chiude il turno. Allo Stop hook con una domanda in attesa l'app **non blocca**
-  il turno (niente promemoria) e il worker passa a `awaiting_answer` (non `attention`: è una
-  domanda, non un permesso). L'utente risponde nella sessione del worker: quando preme Invio nel
-  terminale mentre il worker è `awaiting_answer`, `pty_write` chiude la domanda (`answered_at`
-  senza `answer`) e riprende il worker. Un permesso richiesto durante la domanda porta il worker a
-  `needs_input` → `attention`: lì Invio approva il permesso e non chiude la domanda. Fino alla 0.31
-  si poteva rispondere anche dall'Agents HUB (`answer_question`); nella 0.32 quella strada è stata
-  tolta con l'HUB.
-- Notifiche di sistema (in italiano): un reviewer che mette in coda delle correzioni (`kind: "fixes"`, vedi "Task di review"); quando un task entra in `attention` ("<titolo>
-  richiede attenzione"), in `failed` ("<titolo> è fallito") o il suo worker comincia ad aspettare
-  una risposta ("<titolo> ha una domanda"). Niente notifica per `done`.
+- On app restart the `running` ones become `failed` (`interrupted: the app was restarted`): see "Files
+  on disk: schema, migration, and recovery".
+- `session-end` counts only if it comes from the agent session bound to the worker (events from
+  secondary processes, or without an id after the binding, ignored with a trace in the note; without a
+  binding an event without an id counts as before). If the task fails anyway while the worker's tab is
+  open, that worker's `complete_task` reopens it and concludes it with the report, provided no retry
+  has taken it over (details in DESIGN.MD, `automation/`).
+- Worker Stop hook: if it ends the turn without `complete_task` and without background work, the first
+  time the app answers with a block and the reminder (English): "If the task is done, deliver it and
+  call complete_task. If you are waiting for the user's decision, end your turn again: the user will
+  answer here." The second time the worker becomes `idle` → `attention`. `needs_input` (permission
+  waiting) → `attention`.
+- Question to the user: the worker calls `ask_user`, which records the question on the task and
+  returns immediately; the worker ends its turn. On the Stop hook with a pending question the app does
+  **not block** the turn (no reminder) and the worker moves to `awaiting_answer` (not `attention`:
+  it's a question, not a permission). The user answers in the worker's session: when Enter is pressed
+  in the terminal while the worker is `awaiting_answer`, `pty_write` closes the question (`answered_at`
+  without `answer`) and resumes the worker. A permission requested during the question takes the
+  worker to `needs_input` → `attention`: there Enter approves the permission and doesn't close the
+  question. Until 0.31 it could also be answered from the Agents HUB (`answer_question`); in 0.32 that
+  path was removed with the HUB.
+- System notifications (in Italian): a reviewer that queues fixes (`kind: "fixes"`, see "Review
+  tasks"); when a task enters `attention` ("<title> needs attention"), in `failed` ("<title> failed"),
+  or its worker starts waiting for an answer ("<title> has a question"). No notification for `done`.
 
-## Autenticazione delle sessioni e ruoli
+## Session authentication and roles
 
-Le chiamate dei tool MCP e gli eventi degli hook arrivano da processi figli di un terminale, sullo stesso
-socket locale (`127.0.0.1`). Perché un processo non possa spacciarsi per un'altra sessione ogni terminale ha
-un **segreto suo**:
+MCP tool calls and hook events arrive from child processes of a terminal, on the same local socket
+(`127.0.0.1`). So a process can't impersonate another session, every terminal has a **secret of its
+own**:
 
-- **Emissione.** All'apertura del terminale (`pty_spawn`) `AutomationState::issue_credential` genera 32 byte dal
-  generatore casuale del sistema (`getrandom`), 64 caratteri esadecimali, legati all'id del tab. Il segreto
-  arriva alla shell in `CLI_COMPANION_TOKEN` (su WSL anche in `WSLENV`, con `/u`) insieme a
-  `CLI_COMPANION_SESSION` (l'id del tab) e `CLI_COMPANION_PORT`. Riaprire un tab con lo stesso id sostituisce il
-  segreto: il vecchio non vale più.
-- **Verifica.** `--notify` e il server MCP lo rimandano nella riga JSON (`token`, `session`). Un evento hook senza
-  `tab_id` valido e senza il segreto **di quel tab** è scartato dal cancello di `ipc` (non arriva né al core né
-  al frontend, e il segreto non esce mai dal backend). Una RPC (`{"rpc":1,"token","session","method","params"}`) passa da
-  `automation::auth::authenticate`: versione del protocollo, id del tab valido, segreto uguale (confronto a tempo
-  costante). Id non valido, sessione sconosciuta e segreto sbagliato danno **lo stesso errore** (`invalid session
-  credentials`): niente oracolo per chi prova a indovinare.
-- **Revoca.** La credenziale vive quanto il flusso di output della shell: quando la shell esce o il terminale si
-  chiude viene revocata (alla chiusura in ritardo di una vecchia credenziale, quella del tab riaperto con lo
-  stesso id resta valida). Il segreto non compare mai nei log né in un `Debug`.
-- **Self-test.** "Prova notifica" (`test_agent_notify`) usa una credenziale di prova usa e getta
-  (`probe-<casuale>`), non quella di un terminale.
+- **Issue.** At terminal open (`pty_spawn`) `AutomationState::issue_credential` generates 32 bytes
+  from the system random generator (`getrandom`), 64 hex characters, bound to the tab id. The secret
+  reaches the shell in `CLI_COMPANION_TOKEN` (on WSL also in `WSLENV`, with `/u`) together with
+  `CLI_COMPANION_SESSION` (the tab id) and `CLI_COMPANION_PORT`. Reopening a tab with the same id
+  replaces the secret: the old one is no longer valid.
+- **Verify.** `--notify` and the MCP server send it back in the JSON line (`token`, `session`). A hook
+  event without a valid `tab_id` and without the secret **of that tab** is dropped by the `ipc` gate
+  (it reaches neither the core nor the frontend, and the secret never leaves the backend). An RPC
+  (`{"rpc":1,"token","session","method","params"}`) goes through `automation::auth::authenticate`:
+  protocol version, valid tab id, equal secret (constant-time comparison). Invalid id, unknown
+  session, and wrong secret give **the same error** (`invalid session credentials`): no oracle for
+  whoever tries to guess.
+- **Revoke.** The credential lives as long as the shell's output stream: when the shell exits or the
+  terminal closes, it's revoked (on the late close of an old credential, the one of the tab reopened
+  with the same id stays valid). The secret never appears in logs or in a `Debug`.
+- **Self-test.** "Test notification" (`test_agent_notify`) uses a throwaway probe credential
+  (`probe-<random>`), not a terminal's.
 
-Il **ruolo** del chiamante lo decide l'app, non il chiamante: viene dal tab (`Role::of_worker`). Il worker di un task
-`work` è `worker`, quello di un task `review` è `reviewer`, quello di un task `plan` è `planner`, ogni altro tab
-di cli-companion (Intake compreso) è `session`. La tabella unica dei metodi consentiti a ogni ruolo è `Method::roles` in `automation/roles.rs`
-(un `match` esaustivo: aggiungere un metodo obbliga a decidere chi lo chiama); `rpc::dispatch` la usa per il
-controllo di accesso e il server MCP per scegliere i tool, e un test verifica che coincidano. Un metodo non consentito
-risponde "`<metodo>` is reserved for automated sessions" (a una sessione) o "`<metodo>` is not available to
-automated sessions" (a un worker); un tab di un workspace archiviato risponde "workspace is archived" a tutto.
+The caller's **role** is decided by the app, not the caller: it comes from the tab
+(`Role::of_worker`). The worker of a `work` task is `worker`, of a `review` task `reviewer`, of a
+`plan` task `planner`, every other cli-companion tab (Intake included) is `session`. The single table
+of methods allowed to each role is `Method::roles` in `automation/roles.rs` (an exhaustive `match`:
+adding a method forces you to decide who calls it); `rpc::dispatch` uses it for access control and the
+MCP server to choose the tools, and a test verifies they match. A disallowed method answers
+"`<method>` is reserved for automated sessions" (to a session) or "`<method>` is not available to
+automated sessions" (to a worker); an archived workspace's tab answers "workspace is archived" to
+everything.
 
-| Metodo | `worker` | `reviewer` | `planner` | `session` |
+| Method | `worker` | `reviewer` | `planner` | `session` |
 |---|:-:|:-:|:-:|:-:|
-| `whoami` (handshake del server MCP, non è un tool) | sì | sì | sì | sì |
-| `get_task`, `complete_task` | sì | sì | sì | no |
-| `ask_user` | sì | no | sì | no |
-| `run_e2e`, `get_e2e_result` | sì | sì | no | no |
-| `propose_tasks` | no | sì | sì | sì |
-| `get_task_details` | no | sì | sì | sì |
-| `list_tasks` | no | sì | sì | sì |
-| `get_workspace_settings` | no | sì | sì | sì |
-| `update_task`, `delete_task`, `get_proposal`, `update_proposal`, `discard_proposal`, `propose_settings` | no | no | no | sì |
-| `save_skill`, `list_skills`, `delete_skill` | no | no | no | sì |
-| `get_project`, `propose_project_changes` (solo con il Progetto acceso) | no | no | no | sì |
+| `whoami` (MCP server handshake, not a tool) | yes | yes | yes | yes |
+| `get_task`, `complete_task` | yes | yes | yes | no |
+| `ask_user` | yes | no | yes | no |
+| `run_e2e`, `get_e2e_result` | yes | yes | no | no |
+| `propose_tasks` | no | yes | yes | yes |
+| `get_task_details` | no | yes | yes | yes |
+| `list_tasks` | no | yes | yes | yes |
+| `get_workspace_settings` | no | yes | yes | yes |
+| `update_task`, `delete_task`, `get_proposal`, `update_proposal`, `discard_proposal`, `propose_settings` | no | no | no | yes |
+| `save_skill`, `list_skills`, `delete_skill` | no | no | no | yes |
+| `get_project`, `propose_project_changes` (only with the Project on) | no | no | no | yes |
 
-I tool del Progetto, e il campo `goal` dei task in `propose_tasks` e `update_task`, esistono solo con il Progetto
-acceso nel workspace del tab (`Gate::Project`): spento, elenco e schemi sono quelli di sempre e una chiamata risponde
-"the Project is disabled for this workspace: the user can enable it in the workspace settings". Contratto in
-[PROJECT.MD](PROJECT.MD), "Tool MCP" e "Obiettivo dei task".
+The Project tools, and the tasks' `goal` field in `propose_tasks` and `update_task`, exist only with
+the Project enabled in the tab's workspace (`Gate::Project`): when off, the list and schemas are as
+always and a call answers "the Project is disabled for this workspace: the user can enable it in the
+workspace settings". Contract in [PROJECT.MD](PROJECT.MD), "MCP tools" and "Tasks' goal".
 
-`ask_user` è sempre disponibile per worker e pianificatore: la domanda resta sul task e l'utente risponde nella
-sessione del worker. Fino alla 0.31 dipendeva dall'Agents HUB (`Gate::Hub`); nella 0.32 l'interruttore è stato tolto
-con l'HUB (vedi [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)). Il revisore non lo ha apposta: la sua verifica non deve fermarsi su una risposta, e i dubbi
-li mette nel verdetto.
+`ask_user` is always available to worker and planner: the question stays on the task and the user
+answers in the worker's session. Until 0.31 it depended on the Agents HUB (`Gate::Hub`); in 0.32 the
+switch was removed with the HUB (see [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)).
+The reviewer doesn't have it on purpose: its verification must not stop on an answer, and it puts
+doubts in the verdict.
 
-## Tool MCP
+## MCP tools
 
-Il server MCP sceglie il ruolo con la RPC interna `whoami` (non è un tool) ed espone tool diversi in base al tab: **worker** (`role: "worker"`, tab registrato come worker di
-un task `work`), **reviewer** (`role: "reviewer"`, worker di un task `review`), **planner**
-(`role: "planner"`, worker di un task `plan`) oppure **sessione**
-(`role: "session"`, qualunque altro tab di cli-companion: Intake o terminale
-normale). Fuori da cli-companion nessun tool. Se l'app non risponde a `whoami` entro 3 s l'handshake
-non si blocca: la lista è vuota, il server riprova in background e, appena riceve il ruolo, avvisa il client
-(`notifications/tools/list_changed`) e i tool compaiono. Descrizioni ed errori in inglese.
-Le istruzioni del server MCP (inglese) dicono: you may propose tasks for this workspace's
-queue with propose_tasks and read and propose changes to the workspace settings with
-get_workspace_settings and propose_settings; the user approves them in the app; never wait for workers.
+The MCP server chooses the role with the internal `whoami` RPC (not a tool) and exposes different
+tools based on the tab: **worker** (`role: "worker"`, tab registered as a `work` task's worker),
+**reviewer** (`role: "reviewer"`, worker of a `review` task), **planner** (`role: "planner"`, worker
+of a `plan` task), or **session** (`role: "session"`, any other cli-companion tab: Intake or a normal
+terminal). Outside cli-companion, no tool. If the app doesn't answer `whoami` within 3 s the handshake
+doesn't block: the list is empty, the server retries in the background and, as soon as it receives the
+role, notifies the client (`notifications/tools/list_changed`) and the tools appear. Descriptions and
+errors in English. The MCP server's instructions (English) say: you may propose tasks for this
+workspace's queue with propose_tasks and read and propose changes to the workspace settings with
+get_workspace_settings and propose_settings; the user approves them in the app; never wait for
+workers.
 
 Worker:
-- `get_task` → `{ task, title, instructions, environment, delivery, dependencies?, previous_attempt?, skill?, goal? }`.
-  `goal` (solo con il Progetto acceso e un task con `goal`): l'obiettivo, la sua milestone e le decisioni in vigore
-  (vedi [PROJECT.MD](PROJECT.MD), "Il blocco `goal` di `get_task`").
-  `dependencies` (omesso se vuoto): per ogni dipendenza diretta `done`, la stessa forma e gli stessi limiti di
-  `reviewed_tasks`. Se c'è, le istruzioni comuni guadagnano la riga "Read `dependencies` before starting..."
-  (le dipendenze sono consegnate e già nella base); altrimenti nulla cambia. Se il task ha
-  una skill (snapshot del Bot), `skill` è il nome da caricare con lo strumento skill dell'agente e `instructions`
-  inizia con "Before starting, load the skill <skill> with your skill tool; the instructions of this task take
-  precedence over the skill where they conflict." (stesso per i task `review` e `plan`). Senza skill l'output non cambia.
-  Se l'agente del task dichiara il contratto `ExplorationDelegation` (oggi solo Claude Code) e il task è di un Bot che
-  esplora il codice (`review`; `plan` senza skill o con `code-research`; `work` senza skill o con `bug-fix` o
-  `safe-refactor`: Reviewer, Planner, Researcher, General, Bug Fixer, Refactorer), in coda a `instructions` c'è il
-  paragrafo "Exploration delegation" (`board/prompts/exploration_delegation.md`, `automation/exploration.rs`): dice di
-  affidare i giri larghi in sola lettura al sotto-agente `cli-companion-notify:explorer` (Haiku, `Read`/`Grep`/`Glob`,
-  distribuito nel plugin) e di non delegare mai il giudizio del task. Gli altri Bot e le skill dell'utente non lo ricevono.
-- `complete_task { status: "completed" | "failed", summary, commit?, pr_url?,
-  files_changed?, tests?, follow_ups? }` — `blocked` accettato come sinonimo di `failed`.
-  Per i task con worktree l'app calcola il diffstat. Il tab si chiude dopo ~1,5 s.
-  `verdict` e `findings` sono un errore su un task `work`. Per un task marcato E2E
-  `completed` è soggetto al blocco (vedi "Test E2E"); il report riceve in `e2e` l'ultima esecuzione.
-  Con il Progetto acceso l'esito arriva anche al progetto (completamento dell'obiettivo, `follow_ups` nell'inbox):
-  vedi [PROJECT.MD](PROJECT.MD), "Il flusso dei task".
-- `run_e2e {}` → `{ run_id, status: "running" }`. Ritorna subito: l'app lancia gli E2E del
-  repository del task nella cartella del worker (vedi "Test E2E"). Errori (inglese): repository
-  senza configurazione E2E ("E2E tests are not configured for repository '<repo>': ask the user
-  to configure them in the repository settings"); esecuzione già in corso nella cartella ("an
-  E2E run is already in progress in this folder (run_id ...): wait for it with get_e2e_result");
-  nessuna porta libera; task non più assegnato alla sessione.
-- `get_e2e_result { run_id?, wait_seconds? }` → l'`E2eRun` dell'ultima esecuzione del task (forma in
-  "Modello dati"). Con `run_id` diverso dall'ultimo: errore `unknown run_id: the last E2E run of
-  this task is <id>`; senza esecuzioni: "no E2E run for this task: call run_e2e first".
-  `wait_seconds` intero 0..=25 (default 0): se l'esecuzione è `running` aspetta fino a quel tempo
-  che finisca (attesa fuori dai lock). Il tetto di 25 s tiene ogni RPC sotto i 30 s di
-  `RPC_TIMEOUT` del server MCP; il chiamante ripete finché lo stato non è più `running`.
-  Valore fuori range: "wait_seconds must be an integer from 0 to 25".
+- `get_task` → `{ task, title, instructions, environment, delivery, dependencies?, previous_attempt?,
+  skill?, goal? }`. `goal` (only with the Project on and a task with `goal`): the goal, its milestone,
+  and the decisions in force (see [PROJECT.MD](PROJECT.MD), "The `goal` block of `get_task`").
+  `dependencies` (omitted if empty): for each direct dependency `done`, the same form and the same
+  limits as `reviewed_tasks`. If present, the common instructions gain the line "Read `dependencies`
+  before starting..." (the dependencies are delivered and already in the base); otherwise nothing
+  changes. If the task has a skill (Bot snapshot), `skill` is the name to load with the agent's skill
+  tool and `instructions` starts with "Before starting, load the skill <skill> with your skill tool;
+  the instructions of this task take precedence over the skill where they conflict." (same for
+  `review` and `plan` tasks). Without a skill the output doesn't change. If the task's agent declares
+  the `ExplorationDelegation` contract (today only Claude Code) and the task belongs to a Bot that
+  explores code (`review`; `plan` without skill or with `code-research`; `work` without skill or with
+  `bug-fix` or `safe-refactor`: Reviewer, Planner, Researcher, General, Bug Fixer, Refactorer), at the
+  end of `instructions` there's the "Exploration delegation" paragraph
+  (`board/prompts/exploration_delegation.md`, `automation/exploration.rs`): it says to entrust the
+  broad read-only passes to the `cli-companion-notify:explorer` sub-agent (Haiku, `Read`/`Grep`/`Glob`,
+  shipped in the plugin) and never to delegate the task's judgement. The other Bots and the user skills
+  don't receive it.
+- `complete_task { status: "completed" | "failed", summary, commit?, pr_url?, files_changed?, tests?,
+  follow_ups? }` — `blocked` accepted as a synonym of `failed`. For tasks with a worktree the app
+  computes the diffstat. The tab closes after ~1.5 s. `verdict` and `findings` are an error on a `work`
+  task. For an E2E-flagged task `completed` is subject to the block (see "E2E tests"); the report
+  receives the last run in `e2e`. With the Project on the outcome also reaches the project (goal
+  completion, `follow_ups` in the inbox): see [PROJECT.MD](PROJECT.MD), "The task flow".
+- `run_e2e {}` → `{ run_id, status: "running" }`. Returns immediately: the app launches the task
+  repository's E2E in the worker's folder (see "E2E tests"). Errors (English): repository without E2E
+  configuration ("E2E tests are not configured for repository '<repo>': ask the user to configure them
+  in the repository settings"); a run already in progress in the folder ("an E2E run is already in
+  progress in this folder (run_id ...): wait for it with get_e2e_result"); no free port; task no longer
+  assigned to the session.
+- `get_e2e_result { run_id?, wait_seconds? }` → the `E2eRun` of the task's last run (form in "Data
+  model"). With a `run_id` different from the last: error `unknown run_id: the last E2E run of this
+  task is <id>`; without runs: "no E2E run for this task: call run_e2e first". `wait_seconds` integer
+  0..=25 (default 0): if the run is `running` it waits up to that time for it to finish (wait outside
+  locks). The 25 s cap keeps every RPC under the MCP server's 30 s `RPC_TIMEOUT`; the caller repeats
+  until the state is no longer `running`. Out-of-range value: "wait_seconds must be an integer from 0
+  to 25".
 
-Reviewer (worker di un task `review`; mai `update_task`, `delete_task`,
-`propose_settings` o tool di skill; tutti gli altri metodi di sessione restano vietati):
+Reviewer (worker of a `review` task; never `update_task`, `delete_task`, `propose_settings`, or skill
+tools; all the other session methods remain forbidden):
 - `get_task` → `{ task, title, instructions, environment, reviewed_tasks, previous_attempt? }`.
-  `instructions` sono quelle del reviewer, **senza `delivery`**. `reviewed_tasks` ha, per ogni
-  dipendenza diretta, `{ id, title, status, summary (troncato), commit, pr_url, files_changed,
-  diffstat, tests, follow_ups, truncated? }` (liste e testi limitati; `truncated: true` se
-  qualcosa è stato tagliato). Non include la specifica: il reviewer la legge con
-  `get_task_details`. Il reviewer non riceve `dependencies` (i report dei task rivisti sono già in
-  `reviewed_tasks`) e le sue istruzioni non hanno la riga "Read `dependencies` before starting...".
-- `complete_task { status, summary, verdict?, findings?, ... }` (come sopra, più i campi di verdetto):
-  con `status: "completed"` serve `verdict: "passed" | "issues"`; `findings: string[]` (stessi
-  limiti di `follow_ups`: max 100 voci, 1..=2000 caratteri) è obbligatorio e non vuoto con
-  `issues`, ammesso come suggerimenti con `passed`. Con `status: "failed"` `verdict` è un
-  errore (`findings` ammessi).
-- `get_task_details { id }`: come per la sessione, ma la RPC lo consente solo ai worker dei task
-  `review`. I worker normali non vedono niente di nuovo.
-- `list_tasks { status? }`: righe compatte `{ id, title, status, kind?, waiting_on?, origin? }` in ordine di
-  coda (al reviewer servono l'ordine e le attese per scegliere `blocks`).
-- `propose_tasks { tasks, blocks? }`: stessa validazione della sessione (più `blocks`: id di task in coda da far
-  aspettare), ma **senza proposta pendente**: ritorna `{ status: "accepted", tasks, waiting, message }` e
-  le correzioni sono già in coda (vedi "Task di review", "Problemi"). La RPC lo consente solo ai worker
-  dei task `review`.
-- `get_workspace_settings {}`: sola lettura, nel workspace del task (come per il planner, con la
-  descrizione che non cita `propose_settings`): il reviewer sceglie da `bots` il Bot e da
-  `agents[].models` l'eventuale `model` dei task di correzione e della nuova review.
-- `run_e2e` e `get_e2e_result`: gli stessi del worker, sulla cartella e sul task del reviewer
-  (l'esecuzione sta in `Task.e2e_run` della review; non c'è blocco: il verdetto è del reviewer).
+  `instructions` are the reviewer's, **without `delivery`**. `reviewed_tasks` has, for each direct
+  dependency, `{ id, title, status, summary (truncated), commit, pr_url, files_changed, diffstat,
+  tests, follow_ups, truncated? }` (lists and texts limited; `truncated: true` if something was cut).
+  It doesn't include the spec: the reviewer reads it with `get_task_details`. The reviewer doesn't
+  receive `dependencies` (the reviewed tasks' reports are already in `reviewed_tasks`) and its
+  instructions don't have the "Read `dependencies` before starting..." line.
+- `complete_task { status, summary, verdict?, findings?, ... }` (as above, plus the verdict fields):
+  with `status: "completed"` `verdict: "passed" | "issues"` is required; `findings: string[]` (same
+  limits as `follow_ups`: max 100 entries, 1..=2000 characters) is required and non-empty with
+  `issues`, allowed as suggestions with `passed`. With `status: "failed"` `verdict` is an error
+  (`findings` allowed).
+- `get_task_details { id }`: as for the session, but the RPC allows it only to `review` tasks'
+  workers. Normal workers see nothing new.
+- `list_tasks { status? }`: compact rows `{ id, title, status, kind?, waiting_on?, origin? }` in queue
+  order (the reviewer needs the order and the waits to choose `blocks`).
+- `propose_tasks { tasks, blocks? }`: same validation as the session (plus `blocks`: ids of queued
+  tasks to make wait), but **without a pending proposal**: it returns `{ status: "accepted", tasks,
+  waiting, message }` and the fixes are already in the queue (see "Review tasks", "Problems"). The RPC
+  allows it only to `review` tasks' workers.
+- `get_workspace_settings {}`: read-only, in the task's workspace (as for the planner, with the
+  description not citing `propose_settings`): the reviewer chooses the Bot from `bots` and the
+  optional `model` of the fix tasks and the new review from `agents[].models`.
+- `run_e2e` and `get_e2e_result`: the same as the worker, on the reviewer's folder and task (the run
+  is in the review's `Task.e2e_run`; there's no block: the verdict is the reviewer's).
 
-Istruzioni del server MCP per il reviewer (inglese): automated reviewer; call get_task first;
-verify the integrated result without changing files; propose fixes with propose_tasks; always
-finish with complete_task and a verdict.
+MCP server instructions for the reviewer (English): automated reviewer; call get_task first; verify
+the integrated result without changing files; propose fixes with propose_tasks; always finish with
+complete_task and a verdict.
 
+`whoami` also answers `project: true` to a session whose workspace has the Project enabled; the MCP
+server reads it once with the role (absent = off). The worker and planner instructions say to call
+`ask_user` for a blocking doubt, instead of asking in words.
 
-`whoami` risponde anche `project: true` a una sessione il cui workspace ha il Progetto acceso; il server MCP lo legge
-una volta col ruolo (assente = spento). Le istruzioni di worker e pianificatore dicono di chiamare `ask_user` per un
-dubbio che blocca, invece di chiedere a parole.
+`ask_user { question, options? }` (worker and planner; listed right after `complete_task`): asks the
+user a blocking question.
+- `question`: string 1..=2000 characters; `options`: at most 5 strings of 1..=80 characters, on one
+  line, unique. The tool schema uses the constants of `board/question.rs`.
+- Answer: `{ question_id, message: "Question sent to the user. End your turn now: the answer will
+  arrive as the user's next message in this terminal." }`. Returns immediately: the worker ends its
+  turn and the answer arrives to it in the terminal.
+- Errors (English): another question waiting ("a question is already waiting for the user's answer:
+  end your turn now, the answer will arrive in this terminal"); invalid parameters (empty or too-long
+  text, too many options, empty option, on multiple lines, duplicate or too long).
 
-`ask_user { question, options? }` (worker e planner; elencato subito dopo
-`complete_task`): chiede all'utente una domanda bloccante.
-- `question`: stringa 1..=2000 caratteri; `options`: al più 5 stringhe di 1..=80 caratteri, su una riga, uniche.
-  Lo schema del tool usa le costanti di `board/question.rs`.
-- Risposta: `{ question_id, message: "Question sent to the user. End your turn now: the answer will arrive as
-  the user's next message in this terminal." }`. Ritorna subito: il worker chiude il turno e la risposta
-  gli arriva nel terminale.
-- Errori (inglese): un'altra domanda in attesa ("a question is already
-  waiting for the user's answer: end your turn now, the answer will arrive in this terminal"); parametri non
-  validi (testo vuoto o troppo lungo, troppe opzioni, opzione vuota, su più righe, doppia o troppo lunga).
+### Answering a question
 
-### Rispondere a una domanda
+The user answers in the worker's session, like any other agent message. Enter in the terminal closes
+the question (`answered_at` without `answer`) and the worker returns to `running` (see "Question to
+the user" in the lifecycle). Until 0.31 there was also `automation::answer_question`, an internal API
+with which the Agents HUB wrote the answer into the worker's terminal. In 0.32 it was removed with the
+HUB: the UI leads to the worker's session and the answer is written there.
 
-L'utente risponde nella sessione del worker, come a ogni altro messaggio dell'agente. Invio nel terminale chiude la
-domanda (`answered_at` senza `answer`) e il worker torna `running` (vedi "Domanda all'utente" nel ciclo di vita).
-Fino alla 0.31 c'era anche `automation::answer_question`, un'API interna con cui l'Agents HUB scriveva la risposta nel
-terminale del worker. Nella 0.32 è stata tolta con l'HUB: l'interfaccia porta alla sessione del worker e la risposta
-si scrive lì.
+Planner (worker of a `plan` task; tools in `mcp/tools/planner.rs`; never `update_task`, `delete_task`,
+E2E, `propose_settings`, or skill tools):
+- `get_task` → `{ task, title, instructions, environment, previous_attempt? }`, **without `delivery`**
+  (see "Planner instructions").
+- `complete_task { status, summary }`: with `status: "completed"` `commit` and `pr_url` are an error
+  ("commit and pr_url are not accepted for plan tasks: a plan delivers no code"), `verdict` and
+  `findings` always are ("only accepted for review tasks"); `failed` as for every worker. No diffstat.
+  The tool exposes only `status` and `summary`.
+- `propose_tasks`: as for the session, with `source_task` = the id of the `plan` task. **A single**
+  proposal registered per worker: the second answers "this plan task already made its proposal: a
+  planner calls propose_tasks once. Call complete_task now." (a call refused by validation doesn't
+  count).
+- `list_tasks`, `get_task_details`, `get_workspace_settings`: as for the session, in the task's
+  workspace (the description of `get_workspace_settings` doesn't cite `propose_settings`).
 
-Planner (worker di un task `plan`; tool in `mcp/tools/planner.rs`; mai `update_task`,
-`delete_task`, E2E, `propose_settings` o tool di skill):
-- `get_task` → `{ task, title, instructions, environment, previous_attempt? }`, **senza
-  `delivery`** (vedi "Istruzioni del pianificatore").
-- `complete_task { status, summary }`: con `status: "completed"` `commit` e `pr_url` sono un
-  errore ("commit and pr_url are not accepted for plan tasks: a plan delivers no code"), `verdict` e
-  `findings` lo sono sempre ("only accepted for review tasks"); `failed` come per ogni worker.
-  Niente diffstat. Il tool espone solo `status` e `summary`.
-- `propose_tasks`: come per la sessione, con `source_task` = id del task `plan`. **Una sola**
-  proposta registrata per worker: la seconda risponde "this plan task already made its proposal: a
-  planner calls propose_tasks once. Call complete_task now." (una chiamata rifiutata dalla
-  validazione non conta).
-- `list_tasks`, `get_task_details`, `get_workspace_settings`: come per la sessione, nel workspace
-  del task (la descrizione di `get_workspace_settings` non cita `propose_settings`).
+MCP server instructions for the planner (English): automated planner; call get_task first; explore
+without changing anything; a single propose_tasks call or the questions in the summary; always finish
+with complete_task; nobody reads the terminal.
 
-Istruzioni del server MCP per il planner (inglese): automated planner; call get_task first;
-explore without changing anything; a single propose_tasks call or the questions in the summary;
-always finish with complete_task; nobody reads the terminal.
-
-Sessione (workspace = quello del tab):
+Session (workspace = the tab's):
 - `propose_tasks { tasks: TaskSpec[] }` — `TaskSpec = { id, title, task, bot, model?, agent?,
-  depends_on?, repo?, kind?, goal? }` (`goal`, solo con il Progetto acceso: un obiettivo aperto, vedi
-  [PROJECT.MD](PROJECT.MD), "Obiettivo dei task"; `bot` obbligatorio nelle proposte: id di un Bot di `get_workspace_settings.bots` i cui `kinds`
-  includono il `kind` della specifica (`general` solo per il lavoro, mai per una review), altrimenti "tasks[<i>]: task <id>: bot is required (see
-  get_workspace_settings.bots)"; `model` è un override facoltativo del modello del Bot; `kind` `work` | `review`,
-  default `work`; una `review` richiede almeno una dipendenza, controllata a proposta,
-  accettazione, creazione manuale e aggiornamento: "task '<id>': a review task needs at least one
-  dependency (depends_on: the tasks it reviews)"). `kind: "plan"` è rifiutato qui come in
-  `update_task`, `task_create` e `task_update` (`kind "plan" is reserved to the app: …`), e un task
-  `plan` non cambia tipo ("the kind of a plan task cannot be changed"). `e2e` (bool, default `false`) richiede che il
-  repository del task abbia `e2e` configurato, controllato negli stessi quattro punti: "task
-  '<id>': e2e requires an E2E command configured for repository '<repo>'". Valida tutto (id unici anche rispetto ai task esistenti e alle altre
-  proposte, dipendenze verso la proposta stessa o task esistenti, niente cicli, `repo`
-  esistente e git se la modalità usa branch). Crea una **proposta** pendente e ritorna
-  `{ proposal, status: "pending" }`: "the user will accept or discard it in the app". Non
-  aspetta la decisione. Con un Bot il task usa agente, modello, effort e skill del Bot: `model`
-  (nome del catalogo dell'agente del Bot) lo scavalca, `agent` è facoltativo e deve coincidere con quello del
-  Bot, altrimenti "task '<id>': agent <a> does not match the agent of bot <bot> (<agente>): omit agent or choose
-  another bot". Errori del Bot: "task '<id>': unknown bot: <id> (see get_workspace_settings.bots)", "task '<id>':
-  <nome> is disabled: enable it in the bots settings", agente non usabile (come sotto), "bot <bot> needs the
-  skill <skill>, which <agente> cannot load: choose another bot". Senza Bot (task vecchi, creati dall'utente) `agent`
-  (id di un agente, da `get_workspace_settings.agents`) è l'agente che esegue il task e `model` è un nome del suo
-  catalogo; assente = quello del workspace (poi il predefinito globale). Lo stesso controllo vale a proposta,
-  accettazione, creazione manuale e aggiornamento: "task '<id>': unknown agent: <id>" (o "<nome> is disabled…",
-  "<nome> does not support automated sessions", "invalid model for <nome>: <modello>"). La proposta tiene la
-  specifica com'è scritta; **all'accettazione** il Bot si risolve e agente, modello, effort e skill vengono
-  **copiati nel task** (snapshot, con l'id del Bot per la UI): modificare o eliminare il Bot dopo non cambia i
-  task già in coda.
-- `list_tasks { status?: string[] }` → righe compatte `{ id, title, status,
-  kind? (`review` e `plan`), e2e? (solo `true`), verdict? (se il report ne ha uno), attention?,
-  waiting_on?, blocked_by? (id dei `failed` da cui dipende un `queued` o `standby`), fail_reason? (solo se `failed` e noto), agent_unavailable? (`{ agent, reason }`, vedi “Agente e modello di un task”), summary? (300),
-  note? (200) }` + `counts` (uno per stato, `standby` compreso) + `proposals_pending`. `status` accetta
-  `queued`, `standby`, `running`, `done`, `failed`; la descrizione del tool spiega che un `standby` aspetta che
-  l'utente lo rilasci. Nessun tool MCP mette in stand-by o rilascia: lo fa solo l'utente.
-- `get_task_details { id }` → task completo (testo, report, worktree, `agent`, `model`) con la sua vista (`agent_unavailable` compreso).
-- `update_task { id, title?, task?, depends_on?, repo?, bot?, agent?, model?, kind?, e2e?, goal? }` — solo `queued`,
-  `standby` o `failed` (lo stato non cambia); `repo` solo senza worktree. Ritorna il task senza testo. L'agente si ricontrolla
-  solo se il patch contiene `agent`, `model` o `bot` (`agent: null` = quello del workspace o il
-  predefinito globale, risolto adesso). Se il task ha un Bot, `agent` e `model` si azzerano salvo che il patch li
-  contenga e il Bot si risolve di nuovo (nuovo snapshot); `bot: null` torna al comportamento senza Bot e azzera
-  effort e skill. Un patch senza queste chiavi lascia lo snapshot com'è; con `kind` il Bot del task deve poter
-  eseguire il nuovo tipo (vedi "Tipi di task dei Bot"). Il titolo di un task il cui agente è stato disabilitato
-  si modifica comunque.
-- `delete_task { id }` — solo `queued`/`standby`/`failed` e senza dipendenti non `done`.
-- `get_proposal { id }` → la proposta pendente con le specifiche complete (`tasks`, `source_task`); `update_proposal { id, tasks }` sostituisce i task di una proposta pendente (stesso schema e stesse verifiche di `propose_tasks`, con gli id delle *altre* proposte pendenti come riservati; tutto o niente, id e origine restano, ritorna `{ proposal, status: "pending", tasks }`); `discard_proposal { id }` la scarta (stesso percorso dello scarto dell'utente: la board viene pubblicata e salvata). Non esiste un tool per accettare: resta all'utente.
-- `get_workspace_settings {}` → `{ settings, agents, bots, repos, allowed, limits, pending_settings_proposals }`:
-  `bots` elenca **tutti** i Bot (abilitati o no), nell'ordine della lista, ognuno con `{ id, name, task, enabled,
-  agent, agent_error, readiness, model, model_choice, effort, skill, kinds }`: `task` è a cosa serve il Bot (inglese),
-  `kinds` i tipi di task che può eseguire (`[]` = solo interattivo),
-  `agent` l'agente risolto nel workspace (`null` se non risolvibile, con `agent_error`), `readiness` quella di
-  quell'agente nel workspace (`ready` = usabile), `model` il modello concreto risolto (`null` = predefinito della CLI).
-  Le impostazioni che `propose_settings` può cambiare (`settings`, con `agent` e `worker_agents`), i
-  repository con la loro configurazione (`null` = nessuna), i valori ammessi, i limiti
-  (`limits.agents_per_proposal`) e le proposte di impostazioni pendenti. `agents` elenca gli **agenti
-  abilitati**, nell'ordine del registro, ognuno con `{ id, name, is_default, models: [{ id, label, tier }],
-  default_model, rule_format: { max_rules, max_rule_chars, example } | null, readiness }`: `tier` è `standard`
-  (lavoro ben definito) o `strong` (progettazione, rischio, bug difficili); `default_model` è `null` se decide
-  l'agente; `rule_format` è la forma delle regole `allow`/`deny` di *quell'* agente (`null` = non applica
-  regole); `readiness` (`ready`, `not-found`, `not-installed`, `outdated`, `disabled`) è sondata al momento nel
-  target del workspace, quindi la chiamata può richiedere un attimo. È la fonte da cui l'Intake e Project Setup
-  ricavano agenti, modelli e sintassi delle regole: nessuna skill nomina un agente o un modello.
-- `propose_settings { reason, worker_rules?, agent?, worker_permission?, worker_agents?, delivery?, use_schedule?, default_launch?, launches?, repos? }` — cambiano solo i
-  campi passati; liste e `worker_rules` sostituiscono quelle attuali. `agent` (stringa o `null`) è l'agente dei
-  worker del workspace: `null` = il predefinito globale, altrimenti un'integrazione registrata, abilitata e con
-  l'automazione (stessi errori di `propose_tasks`). `worker_agents` ha per chiave l'id di un agente (registrato,
-  anche se disabilitato: le sue impostazioni si conservano; al massimo `limits.agents_per_proposal` per proposta)
-  e per valore `{ model?, allow?, deny? }`, almeno un campo: `model` è un nome valido per quell'agente (`null` = il
-  suo predefinito), `allow` e `deny` sostituiscono le liste e rispettano `rule_format` dell'agente; una voce che
-  resta vuota viene tolta. `delivery` accetta anche
-  solo alcuni dei suoi campi (`mode`, `parallel`, `merge_method`); `repos` ha per chiave la
-  cartella del repository (`.` = root) e per valore `{ base_branch?, container_root?,
-  copy_ignored?, setup?, cleanup?, remove_force?, e2e? }` (`e2e`: `{ command, junit,
-  timeout_min? }` al posto dell'attuale, `null` lo toglie) oppure `null` per toglierne la
-  configurazione. Validazione tutto-o-niente; ritorna `{ proposal, status: "pending" }` e non
-  aspetta la decisione (vedi "Proposte di impostazioni").
-- `save_skill`, `list_skills`, `delete_skill` — le skill globali dell'utente (skill `skill-wizard`, Bot `skill-wizard`); non
-  appartengono a un workspace e sono vietate ai worker (vedi "Autenticazione delle sessioni e ruoli").
+  depends_on?, repo?, kind?, goal? }` (`goal`, only with the Project on: an open goal, see
+  [PROJECT.MD](PROJECT.MD), "Tasks' goal"; `bot` required in proposals: id of a Bot from
+  `get_workspace_settings.bots` whose `kinds` include the spec's `kind` (`general` only for work,
+  never for a review), otherwise "tasks[<i>]: task <id>: bot is required (see
+  get_workspace_settings.bots)"; `model` is an optional override of the Bot's model; `kind` `work` |
+  `review`, default `work`; a `review` requires at least one dependency, checked at proposal,
+  acceptance, manual creation, and edit: "task '<id>': a review task needs at least one dependency
+  (depends_on: the tasks it reviews)"). `kind: "plan"` is refused here as in `update_task`,
+  `task_create`, and `task_update` (`kind "plan" is reserved to the app: …`), and a `plan` task doesn't
+  change kind ("the kind of a plan task cannot be changed"). `e2e` (bool, default `false`) requires the
+  task's repository to have `e2e` configured, checked at the same four points: "task '<id>': e2e
+  requires an E2E command configured for repository '<repo>'". It validates everything (ids unique
+  also against existing tasks and the other proposals, dependencies toward the proposal itself or
+  existing tasks, no cycles, `repo` existing and git if the mode uses branches). It creates a pending
+  **proposal** and returns `{ proposal, status: "pending" }`: "the user will accept or discard it in
+  the app". It doesn't wait for the decision. With a Bot the task uses the Bot's agent, model, effort,
+  and skill: `model` (a name from the Bot agent's catalogue) overrides it, `agent` is optional and must
+  match the Bot's, otherwise "task '<id>': agent <a> does not match the agent of bot <bot> (<agent>):
+  omit agent or choose another bot". Bot errors: "task '<id>': unknown bot: <id> (see
+  get_workspace_settings.bots)", "task '<id>': <name> is disabled: enable it in the bots settings",
+  unusable agent (as below), "bot <bot> needs the skill <skill>, which <agent> cannot load: choose
+  another bot". Without a Bot (old tasks, created by the user) `agent` (an agent id, from
+  `get_workspace_settings.agents`) is the agent running the task and `model` is a name from its
+  catalogue; absent = the workspace's (then the global default). The same check applies at proposal,
+  acceptance, manual creation, and edit: "task '<id>': unknown agent: <id>" (or "<name> is
+  disabled…", "<name> does not support automated sessions", "invalid model for <name>: <model>").
+  The proposal keeps the spec as written; **at acceptance** the Bot is resolved and agent, model,
+  effort, and skill are **copied into the task** (snapshot, with the Bot id for the UI): modifying or
+  deleting the Bot afterwards doesn't change already-queued tasks.
+- `list_tasks { status?: string[] }` → compact rows `{ id, title, status, kind? (`review` and `plan`),
+  e2e? (only `true`), verdict? (if the report has one), attention?, waiting_on?, blocked_by? (ids of
+  the `failed` ones a `queued` or `standby` task depends on), fail_reason? (only if `failed` and known),
+  agent_unavailable? (`{ agent, reason }`, see "A task's agent and model"), summary? (300), note?
+  (200) }` + `counts` + `proposals_pending`.
+- `get_task_details { id }` → full task (text, report, worktree, `agent`, `model`) with its view
+  (`agent_unavailable` included).
+- `update_task { id, title?, task?, depends_on?, repo?, bot?, agent?, model?, kind?, e2e?, goal? }` —
+  only `queued`, `standby` or `failed`; `repo` only without a worktree. Returns the task without text. The agent
+  is rechecked only if the patch contains `agent`, `model`, or `bot` (`agent: null` = the workspace's
+  or the global default, resolved now). If the task has a Bot, `agent` and `model` are cleared unless
+  the patch contains them, and the Bot is resolved again (new snapshot); `bot: null` returns to the
+  behaviour without a Bot and clears effort and skill. A patch without these keys leaves the snapshot
+  as is; with `kind` the task's Bot must be able to run the new kind (see "Bot task kinds"). The title
+  of a task whose agent was disabled is modified anyway.
+- `delete_task { id }` — only `queued`/`standby`/`failed` and without non-`done` dependents.
+- `get_proposal { id }` → the pending proposal with the full specs (`tasks`, `source_task`);
+  `update_proposal { id, tasks }` replaces the tasks of a pending proposal (same schema and checks as
+  `propose_tasks`, with the ids of the *other* pending proposals reserved; all or nothing, ids and
+  origin stay, returns `{ proposal, status: "pending", tasks }`); `discard_proposal { id }` discards it
+  (same path as the user's discard: the board is published and saved). There's no accept tool: that
+  remains the user's.
+- `get_workspace_settings {}` → `{ settings, agents, bots, repos, allowed, limits,
+  pending_settings_proposals }`: `bots` lists **all** the Bots (enabled or not), in list order, each
+  with `{ id, name, task, enabled, agent, agent_error, readiness, model, model_choice, effort, skill,
+  kinds }`: `task` is what the Bot is for (English), `kinds` the task kinds it can run (`[]` =
+  interactive only), `agent` the agent resolved in the workspace (`null` if unresolvable, with
+  `agent_error`), `readiness` that agent's readiness in the workspace (`ready` = usable), `model` the
+  concrete resolved model (`null` = the CLI default). The settings `propose_settings` can change
+  (`settings`, with `agent` and `worker_agents`), the repositories with their configuration (`null` =
+  none), the allowed values, the limits (`limits.agents_per_proposal`), and the pending settings
+  proposals. `agents` lists the **enabled** agents, in registry order, each with `{ id, name,
+  is_default, models: [{ id, label, tier }], default_model, rule_format: { max_rules, max_rule_chars,
+  example } | null, readiness }`: `tier` is `standard` (well-defined work) or `strong` (design, risk,
+  hard bugs); `default_model` is `null` if the agent decides; `rule_format` is the shape of
+  *that* agent's `allow`/`deny` rules (`null` = no rules apply); `readiness` (`ready`, `not-found`,
+  `not-installed`, `outdated`, `disabled`) is probed at the moment in the workspace target, so the
+  call can take a moment. It's the source from which Intake and Project Setup derive agents, models,
+  and rule syntax: no skill names an agent or a model.
+- `propose_settings { reason, worker_rules?, agent?, worker_permission?, worker_agents?, delivery?,
+  use_schedule?, default_launch?, launches?, repos? }` — only the passed fields change; lists and
+  `worker_rules` replace the current ones. `agent` (string or `null`) is the workspace's worker
+  agent: `null` = the global default, otherwise a registered, enabled integration with automation
+  (same errors as `propose_tasks`). `worker_agents` has an agent id as key (registered, even if
+  disabled: its settings are preserved; at most `limits.agents_per_proposal` per proposal) and as
+  value `{ model?, allow?, deny? }`, at least one field: `model` is a name valid for that agent
+  (`null` = its default), `allow` and `deny` replace the lists and respect the agent's `rule_format`;
+  an entry left empty is removed. `delivery` also accepts only some of its fields (`mode`, `parallel`,
+  `merge_method`); `repos` has the repository folder as key (`.` = root) and as value `{ base_branch?,
+  container_root?, copy_ignored?, setup?, cleanup?, remove_force?, e2e? }` (`e2e`: `{ command, junit,
+  timeout_min? }` in place of the current, `null` removes it) or `null` to remove its configuration.
+  All-or-nothing validation; returns `{ proposal, status: "pending" }` and doesn't wait for the
+  decision (see "Settings proposals").
+- `save_skill`, `list_skills`, `delete_skill` — the user's global skills (`skill-wizard` skill,
+  `skill-wizard` Bot); they don't belong to a workspace and are forbidden to workers (see "Session
+  authentication and roles").
 
-## Test E2E
+## E2E tests
 
-Gli E2E sono un'attivazione esplicita e facoltativa, in tre parti: configurazione del
-repository, flag del task, esecuzione e blocco della consegna a carico dell'app
-(`automation/e2e.rs` e `automation/e2e/`, parte pura in `board/e2e.rs`).
+The E2E tests are an explicit, optional activation in three parts: repository configuration, task
+flag, execution and delivery block handled by the app (`automation/e2e.rs` and `automation/e2e/`, pure
+part in `board/e2e.rs`).
 
-### Configurazione e flag
+### Configuration and flag
 
-- **Configurazione del repository** (`RepoConfig.e2e`, `workspaces/e2e.rs`, opzionale, omessa se
-  assente): `{ command, junit, timeout_min }`. `command`: una riga, non vuota, max 2000
-  caratteri. `junit`: percorso relativo alla cartella del task, `/` come separatore, senza `..`,
-  max 300 caratteri. `timeout_min`: da 1 a 60, predefinito 20 (i vecchi file senza il campo
-  si leggono). Validata da `RepoConfig::normalized`, quindi anche da `set_repo_config` e da
-  `propose_settings`; `get_workspace_settings` la restituisce con il resto della configurazione.
-- **Flag del task** (`Task.e2e` / `TaskSpec.e2e`, bool, default `false`, omesso dal JSON se
-  `false`): "questo task deve superare gli E2E". Ammesso solo se il repository del task ha `e2e`
-  configurato (`check_e2e_configured`, `automation/worktrees.rs`), controllato a proposta,
-  accettazione, creazione manuale e aggiornamento. Visibile in `list_tasks` (solo se `true`) e
-  in `get_task_details`. Un task `e2e` in una cartella senza git è rifiutato a proposta, accettazione,
-  creazione e aggiornamento, e fallisce all'avvio se la cartella non è più git ("task '<id>': e2e needs a
-  git repository: <cartella> is not one …"): il blocco della consegna confronta un'impronta git del codice
-  (vedi "Il blocco della consegna"). Le esecuzioni manuali (`run_e2e`, il pulsante) restano possibili.
-  Vedi "Cartelle senza git".
+- **Repository configuration** (`RepoConfig.e2e`, `workspaces/e2e.rs`, optional, omitted if absent):
+  `{ command, junit, timeout_min }`. `command`: one line, non-empty, max 2000 characters. `junit`:
+  path relative to the task folder, `/` as separator, no `..`, max 300 characters. `timeout_min`: from
+  1 to 60, default 20 (old files without the field are read). Validated by `RepoConfig::normalized`,
+  hence also by `set_repo_config` and `propose_settings`; `get_workspace_settings` returns it with the
+  rest of the configuration.
+- **Task flag** (`Task.e2e` / `TaskSpec.e2e`, bool, default `false`, omitted from the JSON if `false`):
+  "this task must pass the E2E tests". Allowed only if the task's repository has `e2e` configured
+  (`check_e2e_configured`, `automation/worktrees.rs`), checked at proposal, acceptance, manual
+  creation, and edit. Visible in `list_tasks` (only if `true`) and in `get_task_details`. An `e2e` task
+  in a folder without git is refused at proposal, acceptance, creation, and edit, and fails at start if
+  the folder is no longer git ("task '<id>': e2e needs a git repository: <folder> is not one …"): the
+  delivery block compares a git fingerprint of the code (see "The delivery block"). Manual runs
+  (`run_e2e`, the button) remain possible. See "Folders without git".
 
-### Esecuzione
+### Execution
 
-Il comando lo lancia l'app, non la shell del worker: conta solo l'esito dell'app. `run_e2e`
-(worker e reviewer; le sessioni normali non hanno questi tool) o l'esecuzione manuale (sotto)
-avviano un job in background su un thread dell'host (`Host::defer`), mai sotto il lock del
-registro: la chiamata ritorna subito lo stato `running`.
+The command is launched by the app, not the worker's shell: only the app's outcome counts. `run_e2e`
+(worker and reviewer; normal sessions don't have these tools) or the manual run (below) start a
+background job on a host thread (`Host::defer`), never under the registry lock: the call returns the
+`running` state immediately.
 
-- **Dove**: nella cartella del task (worktree o checkout, nel formato del workspace: Windows o
-  WSL); per l'esecuzione manuale la cartella del repository. Un'esecuzione alla volta per
-  cartella (anche fra task e manuale); un'altra richiesta riceve l'errore "già in corso" con il
-  `run_id` attivo.
-- **Timeout**: `timeout_min` (poi `error`, `timed out after N s`).
-- **Ambiente**: le variabili degli hook del repository (`REPO`, `WORKTREE`, `TASK_ID`, `BRANCH`,
-  `BASE`, `CONTAINER_WORKTREE`) più `CLI_COMPANION_E2E_PORT`: una porta TCP locale libera
-  riservata per l'esecuzione (mai la stessa per due esecuzioni in corso, rilasciata alla fine).
-  È un contratto con i progetti che la usano (il nome non cambia): il comando la usa per il
-  server dell'app sotto test. Con WSL2 la libertà della porta si verifica sul lato Windows;
-  il servizio nella distro la riapre da sé.
-- **Report vecchio**: prima di partire l'app cancella il file JUnit configurato (se non ci
-  riesce: `error` "could not delete the old JUnit report"), così il report di un'esecuzione
-  precedente non può essere scambiato per quello nuovo.
-- **Impronta del codice** (`code`), calcolata all'inizio: `commit` (HEAD), `tree` (albero di
-  HEAD) e `changes` (hash FNV-1a a 64 bit, 16 cifre esadecimali, dell'output di `git status
-  --porcelain --untracked-files=no`: modifiche non committate dei file tracciati). Assente se
-  git fallisce.
-- **Output**: del comando si tengono solo gli ultimi 64 KiB per stream (stdout, stderr); in
-  `output_tail` finiscono gli ultimi 4000 caratteri. Il testo d'errore è limitato a 1000.
+- **Where**: in the task's folder (worktree or checkout, in the workspace format: Windows or WSL); for
+  the manual run, the repository folder. One run at a time per folder (also across tasks and manual);
+  another request receives the "already in progress" error with the active `run_id`.
+- **Timeout**: `timeout_min` (then `error`, `timed out after N s`).
+- **Environment**: the repository hook variables (`REPO`, `WORKTREE`, `TASK_ID`, `BRANCH`, `BASE`,
+  `CONTAINER_WORKTREE`) plus `CLI_COMPANION_E2E_PORT`: a free local TCP port reserved for the run
+  (never the same for two runs in progress, released at the end). It's a contract with the projects
+  that use it (the name doesn't change): the command uses it for the app server under test. With WSL2
+  the port's freedom is verified on the Windows side; the service in the distro reopens it by itself.
+- **Old report**: before starting the app deletes the configured JUnit file (if it can't: `error`
+  "could not delete the old JUnit report"), so a previous run's report can't be mistaken for the new
+  one.
+- **Code fingerprint** (`code`), computed at the start: `commit` (HEAD), `tree` (HEAD's tree), and
+  `changes` (a 64-bit FNV-1a hash, 16 hex digits, of the output of `git status --porcelain
+  --untracked-files=no`: uncommitted modifications of tracked files). Absent if git fails.
+- **Output**: only the last 64 KiB per stream (stdout, stderr) of the command are kept; in
+  `output_tail` go the last 4000 characters. The error text is limited to 1000.
 
-**Verdetto** (deciso dall'app, senza modelli):
+**Verdict** (decided by the app, without models):
 
-| Situazione | Stato |
+| Situation | State |
 |---|---|
-| exit 0, JUnit presente con almeno 1 test e nessun fallimento/errore | `passed` |
-| JUnit con almeno un fallimento/errore (qualunque exit) | `failed` |
-| exit != 0 con report pulito | `failed` (`error`: "the command exited with an error although the report has no failures") |
-| comando non partito, scaduto o annullato | `error` |
-| JUnit assente, illeggibile (oltre 16 MiB, non UTF-8), XML non valido o senza test | `error` |
+| exit 0, JUnit present with at least 1 test and no failure/error | `passed` |
+| JUnit with at least one failure/error (any exit) | `failed` |
+| exit != 0 with a clean report | `failed` (`error`: "the command exited with an error although the report has no failures") |
+| command didn't start, timed out, or was cancelled | `error` |
+| JUnit missing, unreadable (over 16 MiB, not UTF-8), invalid XML, or without tests | `error` |
 
-**Parser JUnit** (`automation/e2e/junit.rs`, quick-xml, entità esterne mai espanse): tollerante
-sul contenuto (Playwright, Vitest, pytest, Surefire), rigido sulla forma (XML malformato o root
-non `testsuites`/`testsuite` = errore). Conta per `testcase`: fallito se ha `failure` o `error`,
-`skipped` se ha `skipped`; i `testsuite` annidati si contano una volta. Gli attributi
-`failures`/`errors` di `testsuites`/`testsuite` non si perdono: i fallimenti sono il massimo fra
-il conteggio dei testcase e quello degli attributi. `flaky` c'è solo se il report espone dei
-nuovi tentativi (testcase passati dopo un retry). `failed_tests` riporta i primi 20 fallimenti
-nell'ordine del report; `file` viene dal testcase, ripiego sul file o nome della suite; il
-messaggio è la prima riga di `message` (o del testo di `failure`), ripiego "failed". Nome, file
-e messaggio sono troncati (300, 300, 500 caratteri).
+**JUnit parser** (`automation/e2e/junit.rs`, quick-xml, external entities never expanded): tolerant on
+content (Playwright, Vitest, pytest, Surefire), strict on form (malformed XML or a root other than
+`testsuites`/`testsuite` = error). It counts per `testcase`: failed if it has `failure` or `error`,
+`skipped` if it has `skipped`; nested `testsuite`s are counted once. The `failures`/`errors`
+attributes of `testsuites`/`testsuite` aren't lost: failures are the max between the testcase count
+and the attribute count. `flaky` only exists if the report exposes new retries (testcases passed after
+a retry). `failed_tests` reports the first 20 failures in report order; `file` comes from the
+testcase, falling back to the file or name of the suite; the message is the first line of `message`
+(or of the text of `failure`), falling back to "failed". Name, file, and message are truncated (300,
+300, 500 characters).
 
-**Annullamento.** Le esecuzioni di un task si annullano quando il task lascia `running`
-(completato, fallito, "Ferma", tab chiuso o agente uscito) e quelle del workspace quando lo si
-archivia o rimuove. All'uscita dell'app si annullano tutte le esecuzioni in corso (di task e
-manuali) e si aspetta, al massimo 12 s in tutto, che il loro albero di processi sia terminato,
-prima di salvare le board; senza esecuzioni in corso l'uscita non aspetta. L'esecuzione annullata finisce `error` ("cancelled") senza leggere il JUnit.
-Il processo e tutti i suoi discendenti (cmd, npx, node, browser) si uccidono: su Windows con
-`taskkill /PID <pid> /T /F`; in WSL prima i processi Linux il cui ambiente contiene il marcatore
-`CLI_COMPANION_RUN=<marcatore univoco>` (ereditato dai discendenti; lo script gira nella distro
-e riceve il marcatore come argomento), poi l'albero di `wsl.exe`. Lo stesso vale per il
-timeout e per gli hook `setup`/`cleanup`.
+**Cancellation.** A task's runs are cancelled when the task leaves `running` (completed, failed,
+"Stop", tab closed, or agent exited) and a workspace's when it's archived or removed. On app exit all
+runs in progress are cancelled (task and manual) and it waits, at most 12 s in total, for their process
+trees to terminate, before saving the boards; without runs in progress the exit doesn't wait. The
+cancelled run ends `error` ("cancelled") without reading the JUnit. The process and all its descendants
+(cmd, npx, node, browser) are killed: on Windows with `taskkill /PID <pid> /T /F`; in WSL first the
+Linux processes whose environment contains the marker `CLI_COMPANION_RUN=<unique marker>` (inherited by
+descendants; the script runs in the distro and receives the marker as an argument), then the `wsl.exe`
+tree. The same applies to the timeout and to the `setup`/`cleanup` hooks.
 
-**Persistenza.** `Task.e2e_run` tiene l'ultima esecuzione (anche `running`) ed è azzerata quando
-parte un nuovo tentativo (retry). L'esito sostituisce `running` solo se il `run_id` è ancora
-quello del task. Alla conclusione `complete_task` copia l'esecuzione in `TaskReport.e2e` per
-ogni tipo di task (anche `failed` e review); se l'esecuzione finisce dopo, l'esito aggiorna
-anche la copia nel report. Al caricamento le esecuzioni `running` (anche nel report) diventano
-`error` con la nota di interruzione, perché il processo non esiste più.
+**Persistence.** `Task.e2e_run` holds the last run (even `running`) and is cleared when a new attempt
+starts (retry). The outcome replaces `running` only if the `run_id` is still the task's. At conclusion
+`complete_task` copies the run into `TaskReport.e2e` for every task kind (also `failed` and review); if
+the run finishes later, the outcome updates the copy in the report too. On load the `running` runs
+(also in the report) become `error` with the interruption note, because the process no longer exists.
 
-**Esecuzione manuale** (UI, per repository, fuori da ogni task): comandi Tauri `e2e_run_repo` e
-`e2e_last_result` (vedi "Comandi ed eventi Tauri"). Parte nella cartella del repository, richiede
-la configurazione `e2e`, ritorna l'esecuzione `running` ed emette `e2e-update` alla partenza e
-alla fine. L'ultimo esito sta solo in memoria (per repository, perso al riavvio).
+**Manual run** (UI, per repository, outside any task): Tauri commands `e2e_run_repo` and
+`e2e_last_result` (see "Tauri commands and events"). It starts in the repository folder, requires the
+`e2e` configuration, returns the `running` run, and emits `e2e-update` at start and at end. The last
+outcome lives only in memory (per repository, lost at restart).
 
-### Il blocco della consegna
+### The delivery block
 
-Si applica solo a `complete_task` con `status: "completed"` di un task `work` con `e2e: true`.
-Task non marcati e review: nessun blocco; `failed` è sempre accettato. L'impronta attuale si
-calcola fuori dal lock (`git rev-parse HEAD HEAD^{tree}` + `git status`). Il rifiuto lascia il
-task `running` con l'errore `complete_task rejected: <motivo> The task stays in progress.`, per:
+It applies only to `complete_task` with `status: "completed"` of a `work` task with `e2e: true`. Tasks
+not flagged and reviews: no block; `failed` is always accepted. The current fingerprint is computed
+outside the lock (`git rev-parse HEAD HEAD^{tree}` + `git status`). The refusal leaves the task `running`
+with the error `complete_task rejected: <reason> The task stays in progress.`, for:
 
-- nessuna esecuzione ("this task requires a passed E2E run on the delivered code. Call run_e2e...");
-- esecuzione ancora `running`;
-- ultima esecuzione `failed` (test falliti su totali e primi 3 nomi) o `error` (con l'errore);
-- esecuzione `passed` su codice diverso: si confrontano **`tree` e `changes`**, non il commit,
-  quindi uno squash o un rebase che lascia lo stesso albero passa; il messaggio riporta commit
-  allora e adesso e se le modifiche non committate differiscono; senza impronta salvata o con
-  git non leggibile: "cannot verify the code against the last E2E run ... Run run_e2e again".
+- no run ("this task requires a passed E2E run on the delivered code. Call run_e2e...");
+- a still-`running` run;
+- the last run `failed` (failed tests out of total and the first 3 names) or `error` (with the error);
+- a `passed` run on different code: **`tree` and `changes`** are compared, not the commit, so a squash
+  or rebase leaving the same tree passes; the message reports commit then and now and whether the
+  uncommitted changes differ; without a saved fingerprint or with git unreadable: "cannot verify the
+  code against the last E2E run ... Run run_e2e again".
 
-Configurazione tolta dopo l'assegnazione: nessun blocco; il task si completa con la nota
-`E2E check skipped: the repository no longer has E2E tests configured`.
+Configuration removed after assignment: no block; the task completes with the note `E2E check skipped:
+the repository no longer has E2E tests configured`.
 
-**Assunzione.** Nelle modalità `push` e `pr` il worker spinge **prima** di `complete_task` (i
-passi di consegna mettono gli E2E prima del push). Il blocco garantisce che un task marcato non
-diventi mai `done` senza un'esecuzione E2E passata sul codice consegnato; l'ordine "E2E prima
-del push" è garantito solo dalle istruzioni (l'app non può impedire un push precedente).
+**Assumption.** In `push` and `pr` modes the worker pushes **before** `complete_task` (the delivery
+steps put the E2E before the push). The block guarantees that a flagged task never becomes `done`
+without a passed E2E run on the delivered code; the "E2E before push" order is ensured only by the
+instructions (the app can't prevent an earlier push).
 
-## Task di review
+## Review tasks
 
-Contratto del backend. La UI è descritta in "UI delle review".
+Backend contract. The UI is described in "Review UI".
 
-Una **review** è un task `kind: "review"` che verifica il lavoro di altri task. È un normale
-task di coda con `depends_on` su tutti i task di un obiettivo: lo scheduler lo avvia quando sono
-tutti `done` (nessuna modifica allo scheduler).
+A **review** is a `kind: "review"` task that verifies the work of other tasks. It's a normal queue task
+with `depends_on` on all the tasks of a goal: the scheduler starts it when they're all `done` (no
+scheduler change).
 
-- **Chi la crea**: Task Intake, quando serve, includendola nella proposta (nessun automatismo
-  nell'app). Deve avere almeno una dipendenza.
-- **Chi la esegue**: un **reviewer** (`whoami` → `role: "reviewer"`), con istruzioni proprie
-  (`reviewer_instructions.md`) e i tool descritti in "Tool MCP".
-  Non modifica file tracciati, non fa commit/push/merge/branch e lascia il checkout com'era; in modalità PR verifica lo stato
-  integrato con `git fetch origin` e `origin/<base>`. Legge le specifiche con `get_task_details`,
-  i diff dei task rivisti, esegue build e test richiesti, se una specifica rivista ha scenari E2E esegue la suite E2E sullo stato integrato e controlla che ogni scenario abbia un test (scenario senza test o test che fallisce = difetto reale), controlla ogni "Done when" e
-  l'obiettivo end to end (compresa l'integrazione tra i task). Segnala solo difetti reali:
-  obiettivo mancato, bug, regressioni, test mancanti, sicurezza e le **violazioni chiare dello
-  standard di ingegneria introdotte dai diff** dei task rivisti (test mancanti o che non possono
-  fallire, file cresciuto oltre la soglia o con responsabilità mescolate, helper esistenti
-  duplicati, errori ignorati, documentazione non aggiornata, report che dichiara verifiche non
-  eseguite, regole su concorrenza o UI violate quando si applicano), ognuna con la regola citata
-  (numero e nome) e il punto del codice (`file:riga`). Stile, gusto, miglioramenti opzionali e
-  codice preesistente fuori dai diff vanno in `findings` come suggerimenti, mai in un task di
-  correzione.
-- **E2E**: se almeno un task rivisto ha `e2e: true` **e** il repository della review ha ancora
-  la configurazione `e2e`, le istruzioni del reviewer ricevono in coda un paragrafo (`E2E_REVIEWER`):
-  `run_e2e` sullo stato integrato, `get_e2e_result` con `wait_seconds: 25` finché non è più
-  `running`; esito `failed` o `error` = verdetto `issues` con i test falliti (o l'errore) in
-  `findings`; l'esito va citato nel `summary`, e l'app allega l'esecuzione al report (`e2e`).
-  La review non ha blocco di consegna.
-- **Cartella senza git**: la review di un task in una cartella senza git (modalità libera) non ha worktree,
-  branch integrato, commit né PR: le istruzioni del reviewer ricevono in coda un paragrafo che dice di
-  ignorare le istruzioni git e di rivedere i file direttamente nella cartella (vedi "Cartelle senza git").
-- **Esito**: `complete_task` con `verdict` `passed` o `issues` (+ `findings`), salvati nel
-  `TaskReport`. La review completata va sempre a `done`, anche con `issues`; se non può essere
-  eseguita, `status: "failed"` e resta `failed`.
-- **Problemi**: il reviewer guarda la coda con `list_tasks`, poi chiama `propose_tasks` con task di
-  correzione autosufficienti (Goal, Context, Constraints, Done when, Verify; nella lingua del testo
-  dei task) più una nuova `review` che dipende dalle correzioni e riafferma l'obiettivo, poi
-  `complete_task` con `verdict: "issues"`. Non c'è nessuna proposta da accettare:
-  `Board::queue_review_fixes` (`board/review_fixes.rs`) mette subito in coda i task, **davanti al primo
-  `queued`**, e ognuno riceve `origin` = id della review. Il **gate** è la nuova review della proposta (o
-  tutti i task proposti se non ce n'è nessuna). Ogni task `queued` o `standby` fuori dalla proposta che dipende,
-  direttamente o no, dalla review o dai task rivisti, più gli id del parametro facoltativo `blocks`,
-  aspetta il gate: gli si aggiunge a `depends_on` (uno `standby` resta in stand-by: al rilascio aspetterà le
-  correzioni come un `queued`). Si riscrivono solo i `queued` e gli `standby`: un task già
-  `running` non si può bloccare (ha il suo worker e le dipendenze si leggono all'avvio), `done` e
-  `failed` restano come sono; `blocks` con un task né `queued` né `standby`, la review stessa o un task della
-  proposta è un errore. La validazione è tutto-o-niente: un ciclo (una correzione che dipende da un
-  task che deve aspettare le correzioni), troppe dipendenze o un limite superato rifiutano la proposta
-  senza toccare la board. Il risultato è `{ status: "accepted", tasks, waiting, message }` (`waiting` =
-  task già in coda che ora aspettano). Il reviewer non attende l'esecuzione delle correzioni.
-- **Notifica**: ogni proposta accettata emette `task-notify` con `kind: "fixes"` ("<titolo della
-  review>: N correzioni in coda[, M task in attesa]"); il toast porta al tab del reviewer.
-- **Nessun ciclo infinito**: la nuova review ricontrolla le correzioni e, se trova altri problemi, ne mette
-  in coda di nuove; l'utente può sempre annullare o eliminare i task in coda.
+- **Who creates it**: Task Intake, when needed, including it in the proposal (no automatism in the
+  app). It must have at least one dependency.
+- **Who runs it**: a **reviewer** (`whoami` → `role: "reviewer"`), with its own instructions
+  (`reviewer_instructions.md`) and the tools described in "MCP tools". It doesn't modify tracked
+  files, doesn't commit/push/merge/branch, and leaves the checkout as it was; in PR mode it verifies
+  the integrated state with `git fetch origin` and `origin/<base>`. It reads the specs with
+  `get_task_details`, the diffs of the reviewed tasks, runs the requested build and tests, if a
+  reviewed spec has E2E scenarios it runs the E2E suite on the integrated state and checks that every
+  scenario has a test (scenario without a test or failing test = real defect), checks every "Done
+  when" and the end-to-end goal (including the integration between tasks). It reports only real
+  defects: missed goal, bugs, regressions, missing tests, security, and the **clear violations of the
+  engineering standard introduced by the reviewed tasks' diffs** (missing or non-failing tests, a file
+  grown beyond the threshold or with mixed responsibilities, duplicated existing helpers, ignored
+  errors, outdated documentation, reports declaring checks not executed, concurrency or UI rules
+  violated when they apply), each with the cited rule (number and name) and the code location
+  (`file:line`). Style, taste, optional improvements, and preexisting code outside the diffs go in
+  `findings` as suggestions, never in a fix task.
+- **E2E**: if at least one reviewed task has `e2e: true` **and** the review's repository still has the
+  `e2e` configuration, the reviewer instructions receive at the end a paragraph (`E2E_REVIEWER`):
+  `run_e2e` on the integrated state, `get_e2e_result` with `wait_seconds: 25` until it's no longer
+  `running`; a `failed` or `error` outcome = verdict `issues` with the failed tests (or the error) in
+  `findings`; the outcome must be cited in the `summary`, and the app attaches the run to the report
+  (`e2e`). The review has no delivery block.
+- **Folder without git**: the review of a task in a folder without git (free mode) has no worktree,
+  integrated branch, commit, or PR: the reviewer instructions receive at the end a paragraph saying to
+  ignore the git instructions and to review the files directly in the folder (see "Folders without
+  git").
+- **Outcome**: `complete_task` with `verdict` `passed` or `issues` (+ `findings`), saved in the
+  `TaskReport`. A completed review always goes to `done`, even with `issues`; if it can't be run,
+  `status: "failed"` and it stays `failed`.
+- **Problems**: the reviewer looks at the queue with `list_tasks`, then calls `propose_tasks` with
+  self-sufficient fix tasks (Goal, Context, Constraints, Done when, Verify; in the task text language)
+  plus a new `review` that depends on the fixes and restates the goal, then `complete_task` with
+  `verdict: "issues"`. There's no proposal to accept: `Board::queue_review_fixes`
+  (`board/review_fixes.rs`) immediately queues the tasks, **in front of the first `queued`**, and each
+  receives `origin` = the review's id. The **gate** is the proposal's new review (or all the proposed
+  tasks if there's none). Every `queued` or `standby` task outside the proposal that depends, directly or not, on
+  the review or the reviewed tasks, plus the ids of the optional `blocks` parameter, waits for the
+  gate: it's added to its `depends_on`. Only queued and standby tasks are rewritten: a `running` task can't
+  be blocked (it has its worker and dependencies are read at start), `done` and `failed` stay as they
+  are; `blocks` with a task outside the queue and standby, the review itself, or a task of the proposal is an error. The
+  validation is all-or-nothing: a cycle (a fix that depends on a task that must wait for the fixes),
+  too many dependencies, or an exceeded limit refuses the proposal without touching the board. The
+  result is `{ status: "accepted", tasks, waiting, message }` (`waiting` = already-queued tasks that
+  now wait). The reviewer doesn't wait for the fixes to run.
+- **Notification**: every accepted proposal emits `task-notify` with `kind: "fixes"` ("<review
+  title>: N fixes queued[, M tasks waiting]"); the toast leads to the reviewer's tab.
+- **No infinite loop**: the new review rechecks the fixes and, if it finds other problems, queues new
+  ones; the user can always cancel or delete queued tasks.
 
-## Task di pianificazione
+## Planning tasks
 
-Contratto del backend. Un **task di pianificazione** è un task
-`kind: "plan"`: un coding agent esplora il repository in sola lettura, scrive le specifiche e chiude
-con una proposta di task, o con le domande per l'utente. È un `kind` e non un Bot perché non
-consegna codice: niente branch da integrare, niente istruzioni di consegna. Regole pure in
-`board/plan.rs`, lato automazione `automation/planner.rs`.
+Backend contract. A **planning task** is a `kind: "plan"` task: a coding agent explores the repository
+read-only, writes the specs, and ends with a task proposal, or with the questions for the user. It's a
+`kind` and not a Bot because it delivers no code: no branch to integrate, no delivery instructions.
+Pure rules in `board/plan.rs`, automation side in `automation/planner.rs`.
 
-- **Chi lo crea**: solo l'app, con l'API interna `automation::create_plan_task(st, host, ws_id,
-  &PlanRequest { title, task, model?, repo?, bot? })`. Fino alla 0.31 la chiamava l'Agents HUB, con il Bot scelto
-  dal segretario. Nella 0.32 l'HUB è stato tolto e nessuna parte dell'app la chiama ancora: la scelta del tipo nel
-  dialogo Nuovo task arriva con la fase 3 del [piano](design/piano-ui-essenziale.html). Con un Bot, agente, modello,
-  effort e skill del task sono la copia di quelli del Bot (come per i task proposti, vedi il punto "Bot." più sopra);
-  un Bot sconosciuto, disabilitato o senza `plan` fra i suoi `kinds` è un errore, senza ripieghi. Il task entra
-  **direttamente in coda** (niente proposta), con
-  l'id generato dal titolo come `task_create` e, senza Bot, l'agente del workspace; `model` assente = quello del Bot
-  o, senza Bot, quello dei worker del workspace. Titolo, testo, modello e repo si validano come ogni task; il workspace non deve
-  essere archiviato e la cartella del piano può
-  essere un repository git (worktree, come sempre) oppure no (gira sul posto in sola lettura, vedi
-  "Pianificazione in una cartella senza git"). Il repository, se indicato, deve esistere.
-- **Mai da fuori**: `propose_tasks` (Intake, revisore, pianificatore), `update_task`, `task_create` e
-  `task_update` rifiutano `kind: "plan"`. `task_create` non lo espone di proposito: il piano passa
-  solo da `create_plan_task`. Un `plan` in coda si modifica (titolo, testo, modello…) ma non
-  cambia tipo e non accetta `e2e: true` ("a plan task cannot require E2E tests"). `depends_on` è
-  ammesso ma non obbligatorio.
-- **Esecuzione**: sempre in un worktree `task/<id>` dalla base (tranne in una cartella senza git, vedi
-  "Pianificazione in una cartella senza git"), anche nelle modalità senza worktree:
-  il pianificatore non tocca mai la copia di lavoro dell'utente, e un worktree è più semplice da
-  garantire di un "non scrivere" affidato alle istruzioni. Niente hook `setup`, niente precondizione
-  `local_merge`. Lo scheduler lo conta in `max_parallel` ma **non occupa il repository**: nelle
-  modalità in place può girare accanto al task `work` del checkout.
-- **Chi lo esegue**: un **planner** (`whoami` → `role: "planner"`), con le istruzioni di
-  `planner_instructions.md` (derivate da `agents/presets/task-intake.md`): esplorazione in sola
-  lettura, coda letta per evitare duplicati e trovare le dipendenze, task autosufficienti (Goal,
-  Context, Constraints, Done when, Verify), dimensionamento, review di obiettivo, scenari E2E se il
-  repository ha una suite. Differenze dall'Intake: nessun utente nel terminale, nessuna modifica né
-  commit, al massimo **una** proposta e poi `complete_task`; se la richiesta è troppo ambigua non
-  propone e chiude `completed` con un `summary` che inizia con "Questions for the user:" e le domande
-  numerate. Se la richiesta è solo una domanda e non chiede modifiche (o lo chiede la skill del Bot) non
-  propone e chiude `completed` con un `summary` che inizia con "Answer:" e la risposta: mai per evitare di proporre.
-- **Interfaccia**: badge «Pianificazione» (`PlanBadge`, `lib/plan.ts`) su schede, righe, nodi, pannello Task e dettaglio; nel
-  dettaglio un `plan` concluso con «Questions for the user:» mostra le domande in evidenza («Domande del pianificatore»),
-  uno concluso con «Answer:» il badge «Risposta» (`PlanAnswerBadge`) e la risposta.
-  Le azioni disponibili sono quelle di `allowed_actions`, come per ogni task.
-- **Esito**: `complete_task` senza `commit`, `pr_url`, `verdict`, `findings` (vedi "Tool MCP");
-  `done` → tab chiuso → worktree rimosso e branch cancellato (`-D` in `pr`, `-d` altrimenti), mai
-  merge, push o PR. Un piano `failed` tiene il worktree per il retry, come ogni task; eliminarlo lo
-  ripulisce.
+- **Who creates it**: only the app, with the internal API `automation::create_plan_task(st, host,
+  ws_id, &PlanRequest { title, task, model?, repo?, bot? })`. Until 0.31 the Agents HUB called it,
+  with the Bot chosen by the secretary. In 0.32 the HUB was removed and no part of the app calls it
+  yet: choosing the kind in the New task dialog arrives with phase 3 of the
+  [plan](design/piano-ui-essenziale.html). With a Bot, the task's agent, model, effort, and skill are
+  the copy of the Bot's (as for proposed tasks, see point "Bot." above); an unknown, disabled, or
+  `plan`-less Bot is an error, with no fallback. The task enters **directly into the queue** (no
+  proposal), with the id generated from the title as `task_create` and, without a Bot, the workspace's
+  agent; `model` absent = the Bot's or, without a Bot, the workspace's worker model. Title, text,
+  model, and repo are validated like any task; the workspace must not be archived and the plan's
+  folder can be a git repository (worktree, as always) or not (runs in place read-only, see "Planning
+  in a folder without git"). The repository, if indicated, must exist.
+- **Never from outside**: `propose_tasks` (Intake, reviewer, planner), `update_task`, `task_create`,
+  and `task_update` refuse `kind: "plan"`. `task_create` doesn't expose it on purpose: the plan goes
+  only through `create_plan_task`. A queued `plan` is modified (title, text, model…) but doesn't
+  change kind and doesn't accept `e2e: true` ("a plan task cannot require E2E tests"). `depends_on` is
+  allowed but not required.
+- **Execution**: always in a `task/<id>` worktree from the base (except in a folder without git, see
+  "Planning in a folder without git"), even in the modes without worktrees: the planner never touches
+  the user's working copy, and a worktree is simpler to guarantee than a "don't write" entrusted to the
+  instructions. No `setup` hook, no `local_merge` precondition. The scheduler counts it in
+  `max_parallel` but it **doesn't occupy the repository**: in in-place modes it can run next to the
+  checkout's `work` task.
+- **Who runs it**: a **planner** (`whoami` → `role: "planner"`), with the instructions of
+  `planner_instructions.md` (derived from `agents/presets/task-intake.md`): read-only exploration, queue
+  read to avoid duplicates and find dependencies, self-sufficient tasks (Goal, Context, Constraints,
+  Done when, Verify), sizing, goal review, E2E scenarios if the repository has a suite. Differences
+  from Intake: no user in the terminal, no modifications or commits, at most **one** proposal and then
+  `complete_task`; if the request is too ambiguous it proposes nothing and closes `completed` with a
+  `summary` starting with "Questions for the user:" and the numbered questions. If the request is only
+  a question and asks for no modifications (or the Bot's skill asks for it) it proposes nothing and
+  closes `completed` with a `summary` starting with "Answer:" and the answer: never to avoid proposing.
+- **Interface**: "Planning" badge (`PlanBadge`, `lib/plan.ts`) on cards, rows, nodes, Task panel, and
+  detail; in the detail a concluded `plan` with "Questions for the user:" shows the questions
+  prominently ("Planner questions"), one concluded with "Answer:" the "Answer" badge (`PlanAnswerBadge`)
+  and the answer. The available actions are those of `allowed_actions`, as for every task.
+- **Outcome**: `complete_task` without `commit`, `pr_url`, `verdict`, `findings` (see "MCP tools");
+  `done` → tab closed → worktree removed and branch deleted (`-D` in `pr`, `-d` otherwise), never
+  merge, push, or PR. A `failed` plan keeps the worktree for retry, like every task; deleting it cleans
+  it up.
 
-### Pianificazione in una cartella senza git
+### Planning in a folder without git
 
-Un workspace può contenere più progetti: la root può non essere un repository git, le sottocartelle
-dirette sì (per esempio `backend/` e `frontend/`), oppure nessuna lo è. Un piano di una cartella senza
-git (la root o una sottocartella indicata da `repo`) non ha un worktree da creare e gira sul posto.
-Codice in `automation/planner/root.rs`.
+A workspace can contain multiple projects: the root may not be a git repository, the direct
+subfolders may be (e.g. `backend/` and `frontend/`), or none is. A plan of a folder without git (the
+root or a subfolder indicated by `repo`) has no worktree to create and runs in place. Code in
+`automation/planner/root.rs`.
 
-- **Quando**: si decide all'avvio (`prepare_start` → `planner::root::start`), in modo deterministico:
-  task `plan` senza worktree già registrato la cui cartella non risponde `true` a
-  `git rev-parse --is-inside-work-tree`. Non c'è più nessun errore "no repository": senza git la cartella è
-  semplicemente in modalità libera. Con la cartella git tutto resta com'è (worktree).
-- **Avvio**: `cwd` = la cartella; nessun worktree, branch, base, fetch né setup, e nessun controllo sul
-  checkout o sulla modalità di consegna. Lo scheduler lo tratta come ogni `plan` (non occupa il
-  repository), ma due task della stessa cartella senza git non girano insieme.
-- **Cosa sa** (`get_task`): alle istruzioni del pianificatore si aggiunge `prompts/planner_root.md`
-  (inglese): lavora in una cartella che non è un repository git; **sola lettura** stretta (niente file
-  creati, modificati o cancellati, niente git commit/checkout/stash, installazioni o build che scrivono);
-  elenca i repository git rilevati e dice che ogni cartella senza git (root compresa) esegue i suoi task
-  in modalità libera, senza passi git e senza `e2e`. L'`environment` (`planner_environment`) dice root,
-  repository e cartella di lavoro, senza worktree.
-- **Proposta**: un task può avere `repo` uguale a un repository git, a un'altra cartella esistente della
-  root, oppure nessun `repo` (la root stessa). Non c'è più il controllo "ogni task deve avere un repo
-  rilevato"; valgono i controlli di sempre (`ensure_repos`, `e2e` rifiutato nelle cartelle senza git).
-- **Controllo di sola lettura**: resta solo per i repository git. All'avvio l'app salva per ogni
-  repository `HEAD` e `git status --porcelain --untracked-files=all`. Alla chiusura del tab (dopo
-  `complete_task`, completato o fallito, o a un tab chiuso prima; anche per il worker che non è mai
-  partito) rilegge lo stato su un thread (`Effect::ReadOnlyCheck`) e confronta. Se un repository è
-  cambiato il task resta concluso com'è ma riceve la nota "il pianificatore ha modificato file in:
-  backend, frontend (doveva lavorare in sola lettura)" (accodata a quella che c'è) e un avviso
-  `attention`. Nulla si annulla. Un repository che non si legge (git assente, errore) si scrive nei log e
-  non si confronta. Nelle cartelle senza git non c'è un confronto: la sola lettura è affidata alle istruzioni.
-- **Fine**: niente diffstat, niente worktree da rimuovere né branch da cancellare.
+- **When**: decided at start (`prepare_start` → `planner::root::start`), deterministically: a `plan`
+  task without an already-registered worktree whose folder doesn't answer `true` to `git rev-parse
+  --is-inside-work-tree`. There's no longer any "no repository" error: without git the folder is simply
+  in free mode. With a git folder everything stays as is (worktree).
+- **Start**: `cwd` = the folder; no worktree, branch, base, fetch, or setup, and no check on the
+  checkout or the delivery mode. The scheduler treats it like every `plan` (doesn't occupy the
+  repository), but two tasks of the same folder without git don't run together.
+- **What it knows** (`get_task`): to the planner instructions is added `prompts/planner_root.md`
+  (English): it works in a folder that isn't a git repository; strict **read-only** (no created,
+  modified, or deleted files, no git commit/checkout/stash, no installs or builds that write); it
+  lists the detected git repositories and says that every folder without git (the root included) runs
+  its tasks in free mode, without git steps and without `e2e`. The `environment` (`planner_environment`)
+  says root, repositories, and working folder, without a worktree.
+- **Proposal**: a task can have `repo` equal to a git repository, to another existing folder of the
+  root, or no `repo` (the root itself). The "every task must have a detected repo" check is gone; the
+  usual checks apply (`ensure_repos`, `e2e` refused in folders without git).
+- **Read-only check**: remains only for git repositories. At start the app saves for each repository
+  `HEAD` and `git status --porcelain --untracked-files=all`. At tab close (after `complete_task`,
+  completed or failed, or at an earlier closed tab; also for a worker that never started) it rereads
+  the state on a thread (`Effect::ReadOnlyCheck`) and compares. If a repository changed, the task stays
+  concluded as it is but receives the note "the planner modified files in: backend, frontend (it was
+  supposed to work read-only)" (appended to the existing one) and an `attention` warning. Nothing is
+  undone. A repository that can't be read (git missing, error) is written to the logs and not compared.
+  In folders without git there's no comparison: read-only is entrusted to the instructions.
+- **End**: no diffstat, no worktree to remove or branch to delete.
 
-## Cartelle senza git
+## Folders without git
 
-Modalità libera (`no_git`): quando la cartella di un task (la root del workspace o la sottocartella `repo`)
-**non è un repository git**, il task gira direttamente in quella cartella, qualunque sia la consegna del
-workspace (`pr`, `local_merge`, `push`, `commit`). Niente worktree, branch, commit, merge, push né PR: la
-consegna sono i file lasciati nella cartella e il report di `complete_task`, che elenca i file cambiati.
-Codice in `automation/worktrees/start/free.rs` (avvio) e `board/texts/free.rs` (testi).
+Free mode (`no_git`): when a task's folder (the workspace root or the `repo` subfolder) **isn't a git
+repository**, the task runs directly in that folder, whatever the workspace delivery (`pr`,
+`local_merge`, `push`, `commit`). No worktree, branch, commit, merge, push, or PR: delivery is the files
+left in the folder and the `complete_task` report, which lists the changed files. Code in
+`automation/worktrees/start/free.rs` (start) and `board/texts/free.rs` (texts).
 
-- **Regola**: `ensure_repos` non rifiuta più una cartella senza git con `pr`/`local_merge`; la cartella deve
-  però esistere. Se git non è disponibile sul sistema è un errore ("git is not available: …") solo con le
-  modalità con branch (`pr`/`local_merge`); con `push`/`commit` la cartella conta come senza git.
-- **Campo `no_git`** (`Task.no_git` / `TaskView.no_git`, bool, omesso se `false`): fissato alla creazione e
-  all'accettazione per i task in coda (serve alla UI e allo scheduler) e riletto con autorità all'avvio. Un
-  retry che ha già un worktree è sempre un task git.
-- **Avvio**: `cwd` = la cartella; nessun fetch, worktree, base, hook `setup`. Un piano gira sul posto in sola
-  lettura (vedi "Pianificazione in una cartella senza git").
-- **Istruzioni** (`get_task`, in inglese): al posto dei passi di consegna git c'è "free mode (the folder is
-  not a git repository)": lavora nella cartella, non c'è nulla da committare né pushare, non cancellare né
-  annullare modifiche altrui, e chiudi con `complete_task` `completed` con un riassunto che elenca i file
-  cambiati (creati, modificati, cancellati). L'`environment` dice che la cartella non è un repository.
-- **Fine del task**: niente diffstat, niente pulizia del worktree; la riconciliazione dei worktree li ignora.
-- **Scheduler**: due task della stessa cartella senza git non girano mai insieme, nemmeno in modalità
-  parallela (condividono la cartella).
-- **Review**: rivede i file direttamente nella cartella (vedi "Task di review").
-- **E2E**: un task `e2e` in una cartella senza git è rifiutato alla creazione, proposta, accettazione e
-  aggiornamento, e fallisce all'avvio, perché il blocco della consegna richiede un'impronta git del codice
-  ("task '<id>': e2e needs a git repository: <cartella> is not one … Remove e2e or ask the user to run git
-  init there"). Le esecuzioni E2E manuali funzionano.
-- **UI**: nel nodo del grafo Dipendenze, dove altrimenti c'è il branch, un task `no_git` mostra
-  "cartella senza git" con il tooltip "Modalità libera: la cartella non è un repository git, il worker
-  lavora direttamente lì senza branch né commit" (`isNoGit`, `NO_GIT_HELP` in `lib/board.ts`).
+- **Rule**: `ensure_repos` no longer refuses a folder without git with `pr`/`local_merge`; the folder
+  must exist, though. If git isn't available on the system it's an error ("git is not available: …")
+  only with the modes with a branch (`pr`/`local_merge`); with `push`/`commit` the folder counts as
+  without git.
+- **`no_git` field** (`Task.no_git` / `TaskView.no_git`, bool, omitted if `false`): fixed at creation
+  and acceptance for queued tasks (needed by the UI and the scheduler) and reread with authority at
+  start. A retry that already has a worktree is always a git task.
+- **Start**: `cwd` = the folder; no fetch, worktree, base, `setup` hook. A plan runs in place read-only
+  (see "Planning in a folder without git").
+- **Instructions** (`get_task`, in English): in place of the git delivery steps there's "free mode
+  (the folder is not a git repository)": work in the folder, there's nothing to commit or push, don't
+  delete or undo others' changes, and close with `complete_task` `completed` with a summary listing the
+  changed files (created, modified, deleted). The `environment` says the folder isn't a repository.
+- **Task end**: no diffstat, no worktree cleanup; the worktree reconciliation ignores them.
+- **Scheduler**: two tasks of the same folder without git never run together, even in parallel mode
+  (they share the folder).
+- **Review**: reviews the files directly in the folder (see "Review tasks").
+- **E2E**: an `e2e` task in a folder without git is refused at creation, proposal, acceptance, and edit,
+  and fails at start, because the delivery block requires a git fingerprint of the code ("task '<id>':
+  e2e needs a git repository: <folder> is not one … Remove e2e or ask the user to run git init there").
+  Manual E2E runs work.
+- **UI**: in the Dependency graph node, where the branch otherwise is, a `no_git` task shows "folder
+  without git" with the tooltip "Free mode: the folder is not a git repository, the worker works
+  directly there without branches or commits" (`isNoGit`, `NO_GIT_HELP` in `lib/board.ts`).
 
-## Proposte (approvazione)
+## Proposals (approval)
 
-- `propose_tasks` aggiunge una `Proposal` alla board → `board-update`.
-- UI: card "Proposta da Task Intake" in cima al pannello Task del workspace (e nel Tasks
-  Manager) con titolo/i, estratto della specifica, dipendenze, modello e **Scarta** /
-  **Accetta** / **Accetta in stand-by**. Nessuna modifica dalla card: per cambiarla l'utente la chiede all'Intake, che può correggerla (`update_proposal`) o scartarla (`discard_proposal`).
-- Accetta → i task entrano in coda (`queued`, in fondo, nell'ordine della proposta) dopo una
-  nuova validazione; se fallisce (es. un id nel frattempo occupato) la card mostra l'errore.
-- Accetta in stand-by → come Accetta, ma i task entrano in `standby`: restano da fare e non partono
-  finché l'utente non li rilascia uno per uno. Vale anche per l'accettazione parziale (solo i task scelti).
-  Il comando è `proposal_decide` con `standby: true`; l'Intake non può chiederlo (le sue proposte
-  entrano come l'utente le accetta).
-- Scarta → la proposta sparisce. Nessun feedback all'Intake.
-- Le correzioni di un reviewer non passano da una proposta: entrano subito in coda (vedi "Task di review"). `source_task` resta per le proposte del pianificatore.
+- `propose_tasks` adds a `Proposal` to the board → `board-update`.
+- UI: a "Proposal from Task Intake" card at the top of the workspace's Task panel (and in the Tasks
+  Manager) with title(s), spec excerpt, dependencies, model, and **Discard** / **Accept**. No edits from
+  the card: to change it the user asks Intake, which can fix it (`update_proposal`) or discard it
+  (`discard_proposal`).
+- Accept → the tasks enter the queue (`queued`, at the bottom, in the proposal's order) after a new
+  validation; if it fails (e.g. an id taken meanwhile) the card shows the error.
+- Discard → the proposal disappears. No feedback to Intake.
+- A reviewer's fixes don't go through a proposal: they enter the queue immediately (see "Review
+  tasks"). `source_task` remains for the planner's proposals.
 
+### Settings proposals
 
-### Proposte di impostazioni
+- `propose_settings` adds a `SettingsProposal { id, source_tab, created_at, reason, patch }` to the
+  board (field `settings_proposals`, a cap separate from the task proposals) → `board-update`. The view
+  also exposes the **current** values of only the touched fields and the list of **sensitive** fields.
+- Sensitive fields (they run commands or widen permissions): `worker_permission`,
+  `worker_agents[<agent>].allow`, `worker_agents[<agent>].deny`, `launches`, `default_launch`,
+  `repos[<repo>].setup`, `repos[<repo>].cleanup`, `repos[<repo>].e2e` (if set; removing it isn't
+  sensitive).
+- UI: a "Settings proposal" card at the top of the Task panel (and in the Tasks Manager): reason and,
+  per field, the **before → after** comparison (long texts compressed with "Show all"; lists as
+  removed/added rows; repositories grouped by folder). Sensitive fields are highlighted with a warning.
+  **Discard** / **Apply**. No edits from the card.
+- Apply → the patch is **revalidated** on the workspace of that moment (it may have changed since the
+  proposal) and applied; if revalidation fails the card shows the error and the proposal remains.
+  Delivery and time windows realign the scheduler. Discard → the proposal disappears. No feedback to
+  the agent.
+- Tauri command `settings_proposal_decide(workspace_id, proposal_id, accept: bool) -> { board:
+  BoardView, workspace: Workspace | null }` (`workspace` set if applied).
 
-- `propose_settings` aggiunge una `SettingsProposal { id, source_tab, created_at, reason, patch }`
-  alla board (campo `settings_proposals`, tetto separato da quello delle proposte di task) →
-  `board-update`. La vista espone anche i valori **attuali** dei soli campi toccati e l'elenco dei
-  campi **sensibili**.
-- Campi sensibili (eseguono comandi o allargano i permessi): `worker_permission`,
-  `worker_agents[<agente>].allow`, `worker_agents[<agente>].deny`, `launches`, `default_launch`, `repos[<repo>].setup`, `repos[<repo>].cleanup`,
-  `repos[<repo>].e2e` (se impostato; toglierlo non è sensibile).
-- UI: card "Proposta di impostazioni" in cima al pannello Task (e nel Tasks Manager): motivazione
-  e, per ogni campo, il confronto **prima → dopo** (testi lunghi compressi con "Mostra tutto";
-  liste come righe tolte/aggiunte; i repository raggruppati per cartella). I campi sensibili sono
-  evidenziati con un'avvertenza. **Scarta** / **Applica**. Nessuna modifica dalla card.
-- Applica → la patch viene **rivalidata** sul workspace di quel momento (può essere cambiato dopo
-  la proposta) e applicata; se la rivalidazione fallisce la card mostra l'errore e la proposta
-  resta. Consegna e fasce orarie riallineano lo scheduler. Scarta → la proposta sparisce. Nessun
-  feedback all'agente.
-- Comando Tauri `settings_proposal_decide(workspace_id, proposal_id, accept: bool) ->
-  { board: BoardView, workspace: Workspace | null }` (`workspace` valorizzato se applicata).
+## Plugin skills and Bots
 
-## Skill del plugin e Bot
+Registry in the app (`agents`): `Preset { id, name, skill }` (the plugin skills; the launches are the
+Bots) with the SKILL.md (English) included with `include_str!`. The package of every integration that
+declares `plugin-skills` (the `PluginSkills` contract, only `skill_path`) contains every preset's skill
+(for Claude Code `skills/<id>/SKILL.md` in the plugin; no more `orchestrate`/`workflow`: installation
+removes the obsolete folders). The skills have no quick launches of their own (no "Launch with…"
+submenu): a session guided by a plugin skill only starts as a **Bot** (`bot:<id>`, `bots/launches.rs`),
+which carries agent, model, effort, and skill in its configuration (`bots.json`). A Bot with `work`
+among its `kinds` (General, Bug Fixer, Refactorer, Test Writer, Docs Writer, Git Operator, Release,
+and the user's Bots with `work`) launched in a tab also receives the **interactive variant of the
+engineering standard** as system instructions, restore after a restart included (see "Engineering
+standard" in "Delivery instructions"); Intake, Setup, Skill Wizard, Project Manager (empty `kinds`),
+the `review`-only or `plan`-only Bots, and pure agent tabs don't receive it. The default Bots `intake`,
+`setup`, `skill-wizard`, and `project-manager` use the `task-intake`, `project-setup`, `skill-wizard`,
+and `project-manager` skills (see [PROJECT.MD](PROJECT.MD), "Project Manager Bot"); `code-answer` and
+`bug-fix` are worker skills of the `quick-answer` and `bug-fixer` Bots (see below and "Default Bots");
+`code-research`, `test-qa`, `docs-writer`, and `safe-refactor` are the worker skills of the
+`researcher`, `test-writer`, `docs-writer`, and `refactorer` Bots; `git-ops` and `release-prep` are the
+worker skills of the `git-operator` and `release` Bots, off by default (see "Default Bots"). A Bot with
+a plugin skill requires an agent that declares `plugin-skills`. A skill never names an agent or a
+model: it reads them from `get_workspace_settings.agents`.
+- Migration: a `default_launch` saved as `builtin:orchestrator` or `builtin:preset:task-intake` becomes
+  `bot:intake` (`builtin:preset:project-setup` → `bot:setup`, `builtin:preset:skill-wizard` →
+  `bot:skill-wizard`, `builtin:preset:<preset>@<agent>` → `bot:<bot>-<agent>`, a derived Bot created
+  once at startup): see DESIGN.MD, `launch_migration/`. An earlier version of the app sets the migrated
+  files aside.
+- First skill: **`task-intake`**, name "Task Intake". Skill (English): welcome the request; ask
+  questions only if needed; explore the repository (files, conventions, tests, verification commands,
+  CLAUDE.md); if the work is large split it into a few tasks with dependencies; show the user in chat
+  every task (title + spec) before proposing it; then `propose_tasks`; explain that approval happens in
+  the Task panel. Spec model: **Goal, Context, Constraints, Done when, Verify** (commands). Never
+  implement the work and don't merge; it may do on its own only micro-modifications of text
+  (documentation, markdown, typos, notes), never code, and afterwards it shows the result and asks
+  whether to commit, commit and push, pull request, or leave them uncommitted; it may use `list_tasks`,
+  `get_task_details`, `update_task`, `delete_task` for the queue state and `get_proposal`,
+  `update_proposal`, `discard_proposal` to fix or discard its own pending proposals. Every task always
+  has `bot`, chosen among the enabled Bots of `get_workspace_settings.bots` with a `ready` agent whose
+  `kinds` include the task's `kind`, and among those the one whose `task` matches the work (the skill
+  names no fixed Bot ids, so new Bots are chosen too), otherwise it warns the user; `model` is only an
+  optional override when a tier different from the Bot's is needed (`tier: "standard"` for well-defined
+  work, `"strong"` for design/risk), read from `get_workspace_settings.agents` and never from memory;
+  `agent` is omitted (it must match the Bot's). The spec must be enough for a worker that doesn't see
+  the conversation. When the request produces 2 or more tasks (or a single risky task or the fix of a
+  hard bug) it adds at the end of the proposal a final **review** (`kind: "review"`, a Bot whose `kinds`
+  include `review` with a `strong`-tier model, if the user wants an independent check also on another
+  agent (a Bot that uses it), `depends_on` on all the proposal's tasks); the user can discard it.
+- The terminal panel shows the **INTAKE** badge on the header of tabs started by a Bot with the
+  `task-intake` skill.
+- **Task Intake and the Project.** With the Project on (`get_project` among its tools) Intake reads
+  `get_project` at the start and sets `goal` on tasks when the request clearly belongs to an open goal
+  (in doubt it omits it without asking); for roadmap, goals, backlog, and decisions it doesn't use
+  `propose_project_changes` but points to the Project Manager. With the Project off the skill changes
+  nothing.
+- Task Intake knows about the settings tools: if the request concerns the workspace configuration and
+  not the work on code, it doesn't create a task but uses `get_workspace_settings` / `propose_settings`,
+  or suggests Project Setup.
+- **E2E scenarios (optional)**: if the project already has an E2E suite (`playwright.config.*`,
+  `cypress.config.*`, `e2e/` or `tests/e2e/` folders, a `test:e2e` script, pytest-playwright), for
+  tasks that change a visible flow the spec contains an **E2E scenarios** section: a numbered list
+  starting point -> actions in plain words -> observable outcome (with the negative case if it counts),
+  never selectors, repeated in "Done when". Tasks without visible flows have no scenarios. Without a
+  suite Intake writes no scenarios and doesn't propose setting one up. Only at the user's explicit
+  request does the setup task include Playwright (unless a framework is already in use), `webServer` on
+  the `CLI_COMPANION_E2E_PORT` port with a consistent `baseURL`, a `junit` reporter on
+  `e2e-results/junit.xml` and `html` (`open: "never"`), a base test, and the browsers documented in the
+  README.
+- **`project-setup`**, name "Project Setup" (default Bot `bot:setup`, skill
+  `/cli-companion-notify:project-setup`). The agent with which the user configures the workspace and
+  the way workers work in it. Skill (English): proposals only, no direct modification of files or
+  settings, no state-changing git; it reads `get_workspace_settings` first; it explores the repository
+  and sub-repositories read-only to derive the worktree configuration (ignored but needed files →
+  `copy_ignored`; docker-compose/Dockerfile → service and `container_root`; package manager → `setup`
+  commands after creation and `cleanup` before removal; default branch → `base_branch`); repeatable
+  setup commands (on retry they're redone) and on a single line, with variables in the workspace
+  shell's syntax (`%WORKTREE%` with `shell: cmd` on Windows, `$WORKTREE` with `shell: sh` on WSL, Linux,
+  and macOS). PHP projects managed by **Lampo** (only `windows` workspaces, `lampo.exe` installed and
+  the repository registered in Lampo): it proposes in `setup` `lampo.exe worktree up "%WORKTREE%" --db
+  shared --json` and in `cleanup` `lampo.exe worktree down "%WORKTREE%"` (full path in quotes), so
+  every worktree has its preview site; with `delivery.parallel` and tasks touching the schema it asks
+  between a `shared` and a `fresh`/`clone:<db>` DB (with `fresh` it adds the migrations, with one DB
+  per worktree it adds `--drop-database` and warns that the copied `.env` still points at the parent's
+  DB). One question at a time and only if it changes the configuration; it proposes only the fields to
+  change; it shows the before → after and the why in chat; then `propose_settings` with a clear
+  `reason` (correcting and retrying on a validation error) and ends the turn explaining that the
+  proposal waits in the Task panel, without waiting or polling. Sensitive fields (permissions,
+  allow/deny, launches, `setup`/`cleanup`): only if needed or if the user asks, with the risk
+  explained, never `bypass` without an explicit request. It explains the delivery modes and that the
+  worktree configuration applies only with parallel modes. It talks with the user in their language;
+  rules and texts for the workers in English, unless requested otherwise.
+- **Worker skills** (`code-answer` "Code Answer", `bug-fix` "Bug Fix", `code-research` "Code Research",
+  `test-qa` "Test QA", `docs-writer` "Docs Writer", `safe-refactor` "Safe Refactor", `git-ops` "Git
+  Ops", `release-prep` "Release Prep"): loaded by a worker whose Bot names them (see `get_task.skill`);
+  the `description` limits activation to a cli-companion task whose Bot names the skill, because the
+  plugin skills also appear in interactive sessions. Sections `When this applies`, `Rules`, `Workflow`,
+  `Report`; they don't repeat the worker standard or the delivery instructions (see POOL.MD §5).
+  `code-answer` (`plan` task): read-only, git read-only, no proposal, `summary` starting with "Answer:"
+  in at most 10 lines in the question's language. `bug-fix` (`work` task): reproduces first (a failing
+  test or documented steps), fixes the cause, the reproduction stays as a regression test; if the bug
+  doesn't reproduce `ask_user` or closes `failed` with the tried steps; report with cause, fix, and
+  test. `code-research` (`plan` task): read-only, experiments only with build/test whose output git
+  ignores, external sources cited (only with the network), task proposal only if requested; otherwise
+  an "Answer:" outcome with `Question`, `Findings`, `Options` (pros, cons, relative effort),
+  `Recommendation`, `Open points`. `test-qa` (`work` task): existing framework and conventions, no new
+  framework without a request, deterministic tests; a test revealing a bug isn't "fixed" but goes in
+  `follow_ups`. `docs-writer` (`work` task): reader and language from the spec (default the request's
+  language), no jargon and numbered steps for a non-technical reader, every command or path cited
+  verified in the repository, code touched only in comments. `safe-refactor` (`work` task): green
+  tests first (written first if missing), small verified steps, no change of behaviour, API, or
+  formats; report with the steps and the proof of equivalence. `git-ops` (`work` task, blocking
+  rules): never force-push on shared branches nor rewrite the history of main or the base branch;
+  `reset --hard`, `clean -fd`, `branch -D`, `stash drop`, and deleting remote branches only after an
+  `ask_user` listing what's lost; before every destructive operation a `backup/<date>` reference (tag
+  or branch); git in the task's worktree unless requested; never `stash` on the shared stack without a
+  single message; a task without its own commits skips commit, push, PR, and merge of the delivery and
+  closes `completed` without `commit` (in PR mode `gh pr create` would fail); report with commands,
+  before/after state, and how to go back. `release-prep` (`work` task): without release instructions in
+  the repository it closes `failed` asking to document them; version bump and changelog from the
+  integrated commits; only the documented build and publish commands; publication, remote tags, and
+  deploy only after an `ask_user` with the summary.
+- **New skills and package.** The package version of both integrations depends on the text of all the
+  skills (`plugin_version` in `agents/claude_code/plugin.rs`, `version_of` in
+  `agents/opencode/plugin.rs`): a new or changed skill makes readiness `outdated` until the user updates
+  the package, and only after the update does the agent see it (for OpenCode `SKILL_IDS` in the
+  generated `index.ts`).
 
-Registro nell'app (`agents`): `Preset { id, name, skill }` (le skill del plugin; gli avvii sono i Bot) con lo SKILL.md (inglese)
-incluso con `include_str!`. Il pacchetto di ogni integrazione che dichiara `plugin-skills` (contratto `PluginSkills`,
-solo `skill_path`) contiene la skill di ogni preset (per Claude Code `skills/<id>/SKILL.md` nel plugin; non più
-`orchestrate`/`workflow`: l'installazione rimuove le cartelle obsolete). Le skill non hanno voci rapide proprie
-(niente sottomenu “Avvia con…”): una sessione guidata da una skill del plugin parte solo
-come **Bot** (`bot:<id>`, `bots/launches.rs`), che porta agente, modello, effort e skill nella sua configurazione
-(`bots.json`). Un Bot con `work` fra i suoi `kinds` (General, Bug Fixer, Refactorer, Test Writer, Docs Writer, Git
-Operator, Release e i Bot dell'utente con `work`) avviato in un tab riceve anche la **variante interattiva dello
-standard di ingegneria** come istruzioni di sistema, ripristino dopo un riavvio compreso (vedi "Standard di
-ingegneria." in "Istruzioni di consegna"); Intake, Setup, Skill Wizard, Project Manager (`kinds` vuoti), i Bot solo `review` o `plan`
-e i tab dell'agente puro non la ricevono. I Bot predefiniti `intake`, `setup`, `skill-wizard` e `project-manager` usano le skill `task-intake`, `project-setup`,
-`skill-wizard` e `project-manager` (vedi [PROJECT.MD](PROJECT.MD), "Bot Project Manager"); `code-answer` e `bug-fix` sono skill da worker dei Bot `quick-answer` e `bug-fixer` (vedi sotto e
-"Bot predefiniti"); `code-research`, `test-qa`, `docs-writer` e `safe-refactor` sono le skill da worker dei Bot
-`researcher`, `test-writer`, `docs-writer` e `refactorer`; `git-ops` e `release-prep` sono
-le skill da worker dei Bot `git-operator` e `release`, spenti di serie (vedi "Bot predefiniti"). Un Bot con una skill del plugin richiede un agente che dichiara `plugin-skills`. Una skill non
-nomina mai un agente o un modello: li legge da `get_workspace_settings.agents`.
-- Migrazione: un `default_launch` salvato come `builtin:orchestrator` o `builtin:preset:task-intake` diventa `bot:intake`
-  (`builtin:preset:project-setup` → `bot:setup`, `builtin:preset:skill-wizard` → `bot:skill-wizard`,
-  `builtin:preset:<preset>@<agente>` → `bot:<bot>-<agente>`, un Bot derivato creato una volta sola all'avvio): vedi
-  DESIGN.MD, `launch_migration/`. Una versione precedente dell'app mette da parte i file migrati.
-- Prima skill: **`task-intake`**, nome "Task Intake". Skill (inglese): accogli la richiesta;
-  fai domande solo se servono; esplora il repository (file, convenzioni, test, comandi di
-  verifica, CLAUDE.md); se il lavoro è grande dividilo in pochi task con dipendenze;
-  mostra all'utente in chat ogni task (titolo + specifica) prima di proporlo; poi
-  `propose_tasks`; spiega che l'approvazione avviene nel pannello Task. Modello della
-  specifica: **Goal, Context, Constraints, Done when, Verify** (comandi). Non implementare
-  mai il lavoro e non fare merge; può fare da sé solo micro-modifiche di testo (documentazione, markdown, typo, note), mai codice, e dopo ne mostra il risultato e chiede se fare commit, commit e push, pull request o lasciarle non committate; può usare `list_tasks`,
-  `get_task_details`, `update_task`, `delete_task` per lo stato della coda e `get_proposal`, `update_proposal`, `discard_proposal` per correggere o scartare le proprie proposte pendenti. Ogni task ha
-  sempre `bot`, scelto fra i Bot di `get_workspace_settings.bots` abilitati e con agente `ready` i cui `kinds`
-  includono il `kind` del task, e fra questi quello il cui `task` corrisponde al lavoro (la skill non nomina id fissi
-  di Bot, quindi anche i Bot nuovi sono scelti), altrimenti avvisa l'utente; `model` è solo un override
-  facoltativo quando serve una fascia diversa da quella del Bot (`tier: "standard"` per lavoro ben
-  definito, `"strong"` per design/rischio), letto da `get_workspace_settings.agents` e mai a memoria; `agent` si omette
-  (deve coincidere con quello del Bot). La specifica deve
-  bastare a un worker che non vede la conversazione. Quando la richiesta produce 2 o più task
-  (o un solo task rischioso o la correzione di un bug difficile) aggiunge in fondo alla proposta
-  una **review** finale (`kind: "review"`, un Bot i cui `kinds` includono `review` con modello della fascia `strong`, se l'utente vuole un controllo
-  indipendente anche su un altro agente (un Bot che lo usa), `depends_on` su tutti i task della proposta); l'utente può scartarla.
-- Il pannello dei terminali mostra il badge **INTAKE** sull'intestazione dei tab avviati da un
-  Bot con la skill `task-intake`.
-- **Task Intake e il Progetto.** Con il Progetto acceso (`get_project` fra i suoi tool) l'Intake legge `get_project`
-  all'inizio e imposta `goal` sui task quando la richiesta appartiene chiaramente a un obiettivo aperto (nel dubbio lo
-  omette senza chiedere); per roadmap, obiettivi, backlog e decisioni non usa `propose_project_changes` ma rimanda al
-  Project Manager. Con il Progetto spento la skill non cambia nulla.
-- Task Intake sa dei tool di impostazioni: se la richiesta riguarda la configurazione del
-  workspace e non il lavoro sul codice, non crea un task ma usa `get_workspace_settings` /
-  `propose_settings`, oppure suggerisce Project Setup.
-- **Scenari E2E (opzionali)**: se il progetto ha gia una suite E2E (`playwright.config.*`, `cypress.config.*`, cartelle `e2e/` o `tests/e2e/`, script `test:e2e`, pytest-playwright), per i task che cambiano un flusso visibile la specifica contiene una sezione **E2E scenarios**: elenco numerato punto di partenza -> azioni in parole semplici -> esito osservabile (con il caso negativo se conta), mai selettori, ripetuti in "Done when". I task senza flussi visibili non hanno scenari. Senza suite l'Intake non scrive scenari e non propone di configurarla. Solo su richiesta esplicita dell'utente il task di configurazione prevede Playwright (salvo un framework gia in uso), `webServer` sulla porta di `CLI_COMPANION_E2E_PORT` con `baseURL` coerente, reporter `junit` su `e2e-results/junit.xml` e `html` (`open: "never"`), un test di base e i browser documentati nel README.
-- **`project-setup`**, nome "Project Setup" (Bot predefinito `bot:setup`, skill
-  `/cli-companion-notify:project-setup`). L'agente con cui l'utente configura il workspace e il
-  modo in cui ci lavorano i worker. Skill (inglese): solo proposte, nessuna modifica diretta di
-  file o impostazioni, nessun git che cambia stato; legge prima `get_workspace_settings`;
-  esplora in sola lettura il repository e i sotto-repository per ricavare la configurazione dei
-  worktree (file ignorati ma necessari → `copy_ignored`; docker-compose/Dockerfile → servizio e
-  `container_root`; package manager → comandi `setup` dopo la creazione e `cleanup` prima della
-  rimozione; branch di default → `base_branch`); comandi di setup ripetibili (al retry si
-  rifanno) e su una riga sola, con le variabili nella sintassi della shell del workspace
-  (`%WORKTREE%` con `shell: cmd` su Windows, `$WORKTREE` con `shell: sh` su WSL, Linux e macOS). Progetti PHP gestiti da
-  **Lampo** (solo workspace `windows`, `lampo.exe` installato e repository registrato in Lampo):
-  propone nel `setup` `lampo.exe worktree up "%WORKTREE%" --db shared --json` e nel `cleanup`
-  `lampo.exe worktree down "%WORKTREE%"` (percorso completo tra virgolette), così ogni worktree ha
-  il suo sito di anteprima; con `delivery.parallel` e task che toccano lo schema chiede tra DB
-  `shared` e `fresh`/`clone:<db>` (con `fresh` aggiunge le migrazioni, con un DB per worktree
-  aggiunge `--drop-database` e avverte che il `.env` copiato punta ancora al DB del padre). Una
-  domanda alla volta e solo se cambia la configurazione;
-  propone solo i campi da cambiare; mostra in chat il prima → dopo e il perché; poi
-  `propose_settings` con un `reason` chiaro (correggendo e richiamando in caso di errore di
-  validazione) e chiude il turno spiegando che la proposta attende nel pannello Task, senza
-  attendere né fare polling. Campi sensibili (permessi, allow/deny, avvii, `setup`/`cleanup`):
-  solo se servono o se l'utente li chiede, con il rischio spiegato, mai `bypass` senza una
-  richiesta esplicita. Spiega le modalità di consegna e che la configurazione dei worktree vale
-  solo con le modalità parallele. Parla con l'utente nella sua lingua; regole e testi per i
-  worker in inglese, salvo diversa richiesta.
-- **Skill da worker** (`code-answer` "Code Answer", `bug-fix` "Bug Fix", `code-research` "Code Research", `test-qa`
-  "Test QA", `docs-writer` "Docs Writer", `safe-refactor` "Safe Refactor", `git-ops` "Git Ops",
-  `release-prep` "Release Prep"): le carica un worker il cui Bot le nomina
-  (vedi `get_task.skill`); la `description` limita l'attivazione a un task di cli-companion il cui Bot nomina la
-  skill, perché le skill del plugin compaiono anche nelle sessioni interattive. Sezioni `When this applies`, `Rules`,
-  `Workflow`, `Report`; non ripetono lo standard dei worker né le istruzioni di consegna (vedi POOL.MD §5).
-  `code-answer` (task `plan`): sola lettura, git solo in lettura, nessuna proposta, `summary` che inizia con
-  "Answer:" in al massimo 10 righe nella lingua della domanda. `bug-fix` (task `work`): riproduce prima (test che
-  fallisce o passi documentati), corregge la causa, la riproduzione resta come test di regressione; se il bug non si
-  riproduce `ask_user` o chiusura `failed` con i passi provati; report con causa, correzione e test.
-  `code-research` (task `plan`): sola lettura, esperimenti solo con build/test i cui output git ignora, fonti esterne
-  citate (solo con la rete), proposta di task solo se richiesta; altrimenti esito "Answer:" con `Question`,
-  `Findings`, `Options` (pro, contro, effort relativo), `Recommendation`, `Open points`. `test-qa` (task `work`):
-  framework e convenzioni esistenti, nessun framework nuovo senza richiesta, test deterministici; un test che rivela
-  un bug non si aggiusta ma va in `follow_ups`. `docs-writer` (task `work`): lettore e lingua dalla specifica
-  (default la lingua della richiesta), niente gergo e passi numerati per un lettore non tecnico, ogni comando o
-  percorso citato verificato nel repository, codice toccato solo nei commenti. `safe-refactor` (task `work`): test
-  verdi prima (scritti prima se mancano), passi piccoli verificati, nessun cambio di comportamento, API o formati;
-  report con i passi e la prova dell'equivalenza. `git-ops` (task `work`, regole bloccanti): mai push forzato su
-  branch condivisi né storia riscritta di main o del branch base; `reset --hard`, `clean -fd`, `branch -D`,
-  `stash drop` ed eliminazione di branch remoti solo dopo un `ask_user` che elenca cosa si perde; prima di ogni
-  operazione distruttiva un riferimento `backup/<data>` (tag o branch); git nel worktree del task salvo richiesta;
-  mai `stash` sullo stack condiviso senza messaggio unico; un task senza commit propri salta commit, push, PR e
-  merge della consegna e chiude `completed` senza `commit` (in modalità PR `gh pr create` fallirebbe); report con
-  comandi, stato prima/dopo e come tornare indietro. `release-prep` (task `work`): senza istruzioni di rilascio nel
-  repository chiude `failed` chiedendo di documentarle; version bump e changelog dai commit integrati; solo i
-  comandi di build e pubblicazione documentati; pubblicazione, tag remoti e deploy solo dopo un `ask_user` con il
-  riepilogo.
-- **Skill nuove e pacchetto.** La versione del pacchetto di entrambe le integrazioni dipende dal testo di tutte le
-  skill (`plugin_version` in `agents/claude_code/plugin.rs`, `version_of` in `agents/opencode/plugin.rs`): una skill
-  nuova o cambiata rende la prontezza `outdated` finché l'utente non aggiorna il pacchetto, e solo dopo
-  l'aggiornamento l'agente la vede (per OpenCode `SKILL_IDS` nell'`index.ts` generato).
+### Default Bots
 
-### Bot predefiniti
+`PRESETS` in `bots/presets.rs`, 15 entries (13 on and 2 off at creation, the `enabled_by_default`
+field), all with the workspace's agent (`agent: None`) and a tier model, never by name: they apply with
+every agent. The `task` (English) is what the planner and Intake read to choose the Bot; the texts are
+**exclusive**, so every request has a single suitable Bot: among the Bots of the same `kind` the
+initial verb isn't repeated (test `the_tasks_of_the_bots_of_a_kind_start_with_different_verbs`).
 
-`PRESETS` in `bots/presets.rs`, 15 voci (13 accese e 2 spente alla creazione, campo `enabled_by_default`), tutte con l'agente del workspace (`agent: None`) e il modello per fascia, mai
-per nome: valgono con ogni agente. Il `task` (inglese) è ciò che leggono pianificatore e Intake per
-scegliere il Bot; i testi sono **esclusivi**, così ogni richiesta ha un solo Bot adatto: fra i Bot di uno stesso
-`kind` il verbo iniziale non si ripete (test `the_tasks_of_the_bots_of_a_kind_start_with_different_verbs`).
-
-| Id | Nome | `task` | Modello | Effort | Skill | Kinds |
+| Id | Name | `task` | Model | Effort | Skill | Kinds |
 |---|---|---|---|---|---|---|
-| `general` | General | General-purpose coding agent: new features and any change no specialized bot covers. | dei worker del workspace | — | — | `[work]` |
+| `general` | General | General-purpose coding agent: new features and any change no specialized bot covers. | the workspace's worker model | — | — | `[work]` |
 | `intake` | Intake | Turns requests into queue tasks. | `strong` | high | `task-intake` | `[]` |
 | `setup` | Setup | Configures the workspace and the worker rules. | `standard` | medium | `project-setup` | `[]` |
 | `skill-wizard` | Skill Wizard | Creates and manages global skills. | `standard` | medium | `skill-wizard` | `[]` |
@@ -1482,281 +1482,286 @@ scegliere il Bot; i testi sono **esclusivi**, così ogni richiesta ha un solo Bo
 | `test-writer` | Test Writer | Adds or improves automated tests for existing behaviour, following the project's test conventions; changes production code only to make it testable. | `standard` | medium | `test-qa` | `[work]` |
 | `docs-writer` | Docs Writer | Writes or updates documentation (README, guides, comments) for the stated audience and language; does not change behaviour. | `standard` | medium | `docs-writer` | `[work]` |
 | `refactorer` | Refactorer | Restructures existing code without changing its behaviour, in small verified steps, with tests run before and after. | `strong` | high | `safe-refactor` | `[work]` |
-| `git-operator` | Git Operator | Performs git maintenance asked by the user (branch cleanup, conflict resolution, reverting a change) safely: never rewrites shared history or force-pushes. | `strong` | medium | `git-ops` | `[work]`, spento |
-| `release` | Release | Prepares a release: version bump, changelog and release notes from the merged work; never publishes, tags remotely or deploys without the user's explicit confirmation. | `strong` | high | `release-prep` | `[work]`, spento |
+| `git-operator` | Git Operator | Performs git maintenance asked by the user (branch cleanup, conflict resolution, reverting a change) safely: never rewrites shared history or force-pushes. | `strong` | medium | `git-ops` | `[work]`, off |
+| `release` | Release | Prepares a release: version bump, changelog and release notes from the merged work; never publishes, tags remotely or deploys without the user's explicit confirmation. | `strong` | high | `release-prep` | `[work]`, off |
 | `project-manager` | Project Manager | Manages the project over the long term: roadmap, milestones, goals, backlog and decisions; turns the goals that are ready into queue tasks. | `strong` | high | `project-manager` | `[]` |
 
-- **Quick Answer** è un Bot `plan` perché il `plan` gira in sola lettura (worktree isolato) e il suo report si legge
-  intero nel dettaglio del task: chiude con l'esito "Answer:" (vedi "Task di pianificazione"), senza proposte. Fascia
-  `standard` ed effort `low` perché è la richiesta più frequente; su OpenCode l'effort si scarta.
-- **Costo di Bug Fixer.** È `strong`/`high`: dove prima un bug finiva su `general` con il modello dei worker del
-  workspace, ora il pianificatore sceglie il Bot dedicato e il costo medio di una correzione sale. È voluto (qualità
-  della correzione); chi vuole spendere meno ne cambia modello o effort in Impostazioni › Generale › Bot, o lo disattiva.
-  Vale lo stesso per Refactorer (`strong`/`high`: una regressione non vista costa più del modello).
-- **Researcher e Quick Answer** sono entrambi `plan`: Quick Answer per una domanda puntuale (poche righe, `standard`/`low`),
-  Researcher per un'analisi (opzioni, fattibilità, rischi, effort; `strong`/`high`) che chiude con un report "Answer:"
-  o, solo se l'utente l'ha chiesto, con una proposta di task come il Planner.
-- **Git Operator e Release nascono spenti** (`enabled_by_default: false` in `BotPreset`; file nuovo, migrazione 6→7 e
-  «Ripristina i predefiniti mancanti» li creano con `enabled: false`; «Ripristina predefinito» su un Bot esistente non ne cambia
-  l'accensione). Perché: sono gli unici Bot con effetti fuori dal flusso di consegna. Git Operator usa comandi git
-  che toccano il repository condiviso (eliminare branch, annullare un cambiamento) e spesso chiude senza commit;
-  Release prepara versione, changelog e note e, solo dopo un `ask_user` di conferma, pubblica, crea tag remoti o fa il
-  deploy: effetti esterni e irreversibili che dipendono dal progetto. Spenti, la board li rifiuta ("task '<id>': Git Operator is disabled: enable it in the bots
-  settings"); `get_workspace_settings.bots` li mostra con `enabled: false`, così il pianificatore, invece di proporre,
-  chiude con una domanda che nomina il Bot da accendere (`board/prompts/planner_instructions.md`). **Come accenderli:**
-  Impostazioni › Generale › Bot, editor del Bot, casella «Attivo»; per Release conviene prima documentare nel repository
-  i comandi di rilascio (la skill `release-prep`, senza istruzioni, chiude `failed` chiedendo di scriverle) o dargli
-  una skill utente con quei comandi.
-- **Migrazioni** (`bots.rs`, passi congelati in `bots/migrations.rs`; `bots.json` alla `schema_version` 8):
-  `add_answer_and_fix_bots` (3→4) aggiunge in fondo Quick Answer e Bug Fixer se l'id manca, una volta sola (un Bot
-  cancellato non ricompare, un nome già preso fra i Bot diventa "Quick Answer 2");
-  `exclusive_general_and_planner_tasks` (4→5) dà a `general` e `planner` il `task` nuovo **solo se è ancora il
-  vecchio testo del preset** ("General-purpose coding agent.", "Explores the repository read-only and proposes queue
-  tasks."): un testo personalizzato resta; `add_research_and_work_bots` (5→6) aggiunge in fondo Researcher, Test
-  Writer, Docs Writer e Refactorer, accesi, con le stesse regole del 3→4; `add_git_and_release_bots` (6→7) aggiunge in
-  fondo Git Operator e Release, **spenti**, con le stesse regole (un nome già preso diventa "Git Operator 2");
-  `add_project_manager_bot` (7→8) aggiunge in fondo Project Manager, acceso e solo interattivo, con le stesse regole
-  ("Project Manager 2" se il nome è preso). Nella 0.32 un passo nuovo toglie dal file la pool dei nomi delle sessioni e
-  le immagini dei bot; i Bot restano. Con i segretari è stata tolta anche `bots::rename_bots_named_like_secretaries`,
-  che all'avvio rinominava i Bot con il nome di un segretario.
-- **Esempi non predefiniti** (idee da creare in Impostazioni › Generale › Bot; l'app non li crea):
-  - *Security Reviewer*: `kinds` `[review]`, fascia `strong`, effort `high`, una skill utente con la checklist di
-    sicurezza dell'organizzazione, per una seconda review indipendente. Non è predefinito perché raddoppierebbe il
-    costo di ogni review.
-  - *Bot su un altro agente*: per esempio un Reviewer su OpenCode, per un controllo da un modello diverso. Il
-    pianificatore lo prevede già ("a Bot that uses that agent", `board/prompts/planner_instructions.md`) e i Bot
-    derivati (`bots/derived.rs`) ne sono un caso.
-  - *Bot di stack*: `kinds` `[work]` e una skill utente con le convenzioni del progetto (framework, struttura,
-    comandi), creata con Skill Wizard; il `task` dice per quale parte del progetto sceglierlo.
+- **Quick Answer** is a `plan` Bot because `plan` runs read-only (isolated worktree) and its report is
+  read whole in the task detail: it closes with the "Answer:" outcome (see "Planning tasks"), without
+  proposals. `standard` tier and `low` effort because it's the most frequent request; on OpenCode the
+  effort is discarded.
+- **Bug Fixer cost.** It's `strong`/`high`: where before a bug ended on `general` with the workspace's
+  worker model, now the planner chooses the dedicated Bot and the average cost of a fix rises. It's
+  intended (fix quality); whoever wants to spend less changes its model or effort in Settings ›
+  General › Bots, or disables it. The same goes for Refactorer (`strong`/`high`: an unnoticed regression
+  costs more than the model).
+- **Researcher and Quick Answer** are both `plan`: Quick Answer for a pointed question (a few lines,
+  `standard`/`low`), Researcher for an analysis (options, feasibility, risks, effort; `strong`/`high`)
+  that closes with an "Answer:" report or, only if the user asked for it, with a task proposal like the
+  Planner.
+- **Git Operator and Release are born off** (`enabled_by_default: false` in `BotPreset`; a new file,
+  migration 6→7, and "Restore missing defaults" create them with `enabled: false`; "Restore default" on
+  an existing Bot doesn't change its enabled state). Why: they're the only Bots with effects outside the
+  delivery flow. Git Operator uses git commands that touch the shared repository (delete branches, undo
+  a change) and often closes without commits; Release prepares version, changelog, and notes and, only
+  after a confirmation `ask_user`, publishes, creates remote tags, or deploys: external, irreversible
+  effects that depend on the project. Off, the board rejects them ("task '<id>': Git Operator is
+  disabled: enable it in the bots settings"); `get_workspace_settings.bots` shows them with `enabled:
+  false`, so the planner, instead of proposing, closes with a question naming the Bot to enable
+  (`board/prompts/planner_instructions.md`). **How to enable them:** Settings › General › Bots, Bot
+  editor, the "Active" checkbox; for Release it's best to first document the release commands in the
+  repository (the `release-prep` skill, without instructions, closes `failed` asking to write them) or
+  give it a user skill with those commands.
+- **Migrations** (`bots.rs`, frozen steps in `bots/migrations.rs`; `bots.json` at `schema_version` 8):
+  `add_answer_and_fix_bots` (3→4) adds at the end Quick Answer and Bug Fixer if the id is missing, once
+  (a deleted Bot doesn't come back, a name already taken among the Bots becomes "Quick Answer 2");
+  `exclusive_general_and_planner_tasks` (4→5) gives `general` and `planner` the new `task` **only if
+  it's still the old preset text** ("General-purpose coding agent.", "Explores the repository read-only
+  and proposes queue tasks."): a custom text stays; `add_research_and_work_bots` (5→6) adds at the end
+  Researcher, Test Writer, Docs Writer, and Refactorer, on, with the same rules as 3→4;
+  `add_git_and_release_bots` (6→7) adds at the end Git Operator and Release, **off**, with the same
+  rules (a taken name becomes "Git Operator 2"); `add_project_manager_bot` (7→8) adds at the end
+  Project Manager, on and interactive-only, with the same rules ("Project Manager 2" if the name is
+  taken). In 0.32 a new step removes the session name pool and the bot images from the file; the Bots
+  remain. With the secretaries, `bots::rename_bots_named_like_secretaries` was also removed, which at
+  startup renamed the Bots carrying a secretary's name.
+- **Non-default examples** (ideas to create in Settings › General › Bots; the app doesn't create them):
+  - *Security Reviewer*: `kinds` `[review]`, `strong` tier, `high` effort, a user skill with the
+    organisation's security checklist, for a second independent review. It isn't a default because it
+    would double the cost of every review.
+  - *Bot on another agent*: for example a Reviewer on OpenCode, for a check by a different model. The
+    planner already allows it ("a Bot that uses that agent",
+    `board/prompts/planner_instructions.md`) and the derived Bots (`bots/derived.rs`) are a case of it.
+  - *Stack Bot*: `kinds` `[work]` and a user skill with the project's conventions (framework,
+    structure, commands), created with Skill Wizard; the `task` says which part of the project it's for.
 
-## Fasce orarie (semplificate)
+## Time windows (simplified)
 
-`schedule.json`: `enabled`, `windows`, `keep_awake`, più `queue_mode` e `global_max_parallel` della coda globale
-(`#[serde(default)]`: un file precedente vale "per progetto" con limite 1). Per workspace
-`use_schedule: bool` (`#[serde(default)]`; migrazione: `auto_orchestrate.enabled == true` →
-`true`). Comando `set_use_schedule(id, bool) -> Workspace`.
-- Gate dello scheduler: con schedule `enabled` e `use_schedule`, fuori fascia non parte
-  nessun task (quelli in corso finiscono).
-- Impedisci standby (`keep_awake`): il PC resta sveglio finché c'è almeno un task `running`
-  in qualunque workspace non archiviato.
-- Timer di 30 s come oggi per accorgersi delle aperture di fascia (riavvia lo scheduler) e
-  per l'evento `schedule-state`.
+`schedule.json` stores `enabled`, `windows`, `keep_awake`, `queue_mode` and `global_max_parallel`. Per workspace `use_schedule: bool`
+(`#[serde(default)]`; migration: `auto_orchestrate.enabled == true` → `true`). Command
+`set_use_schedule(id, bool) -> Workspace`.
+- Scheduler gate: with schedule `enabled` and `use_schedule`, no task starts outside the window (the
+  running ones finish).
+- Prevent standby (`keep_awake`): the PC stays awake while there's at least one `running` task in any
+  non-archived workspace.
+- A 30 s timer as today to notice window openings (restarts the scheduler) and for the `schedule-state`
+  event.
 
-## Workspace: migrazioni
+## Workspace: migrations
 
-- `worktree_setup` (vecchio comando di setup): se presente e `repos["."].setup` è vuoto,
-  diventa `repos["."].setup = [cmd]`; il campo sparisce.
-- `auto_orchestrate` → `use_schedule` (vedi sopra); il campo sparisce.
-- `delivery` assente → default `{ mode: "commit", parallel: false, merge_method: "squash" }`.
+- `worktree_setup` (old setup command): if present and `repos["."].setup` is empty, it becomes
+  `repos["."].setup = [cmd]`; the field disappears.
+- `auto_orchestrate` → `use_schedule` (see above); the field disappears.
+- `delivery` absent → default `{ mode: "commit", parallel: false, merge_method: "squash" }`.
 
-## Comandi ed eventi Tauri
+## Tauri commands and events
 
-Argomenti camelCase lato JS.
+camelCase arguments on the JS side.
 - `board_get(workspace_id) -> BoardView`
 - `board_set(workspace_id, max_parallel?, paused?) -> BoardView`
-  `task-<n>`). Manuale, senza proposta. `kind: "plan"` non è ammesso (vedi "Task di pianificazione").
-- `task_update(workspace_id, task_id, patch) -> BoardView` (stesse regole di `update_task`).
-- `task_action(workspace_id, task_id, action) -> BoardView`, `action` è un `TaskAction` (vedi "Azioni consentite"; una stringa sconosciuta è rifiutata in deserializzazione) ∈ `retry` (failed →
-  queued in fondo) | `retry_standby` (failed → standby in fondo: come `retry` ma trattenuto) | `standby`
-  (queued → standby, al suo posto) | `release` (standby → queued in fondo alla coda) | `mark_done` (failed → done a mano: tiene report e worktree, sblocca i
-  dipendenti, non verifica né integra il lavoro) | `stop` (running → failed, chiude il tab) | `delete` | `delete_cascade` | `to_top`
-  (queued → primo della coda). `delete_cascade` toglie un queued/standby/failed insieme ai task non
-  `done` che ne dipendono, anche indirettamente (i `done` restano e perdono il riferimento): se
-  uno dei task da togliere è `running` risponde `cannot delete: <ids> are running, stop them
-  first` senza toccare la board; ogni worktree dei task tolti viene ripulito. È solo un'azione
-  dell'utente: il tool MCP `delete_task` non la espone.
-- `task_move(workspace_id, task_id, before_id: Option<String>) -> BoardView`: riordina un
-  `queued` (prima di `before_id`, o in fondo), nella board e nella coda globale.
-- `queue_move(workspace_id, task_id, before_workspace_id?, before_task_id?) -> BoardView`: riordina un `queued` nella
-  coda globale, subito prima di un `queued` di qualunque workspace non archiviato (i due argomenti `before_*` insieme;
-  assenti = in fondo). Ritorna la board di `workspace_id`; le altre board cambiate arrivano con `board-update`. Errori:
-  quelli di `task_move` ("only queued tasks can be reordered", "a task can only be placed before a queued task").
-- `e2e_run_repo(workspace_id, repo?: String) -> E2eRun`: lancia a mano gli E2E del repository
-  (`repo` assente = la root) nella sua cartella; ritorna subito l'esecuzione `running`. Errori
-  (italiano): "E2E non configurati per il repository", "esecuzione E2E gia' in corso per questo
-  repository", "nessuna porta locale libera per gli E2E: riprova fra un attimo".
-- `e2e_last_result(workspace_id, repo?: String) -> E2eRun | null`: ultimo esito manuale del
-  repository, solo in memoria.
-- `e2e_open_report(workspace_id, task_id?: String, repo?: String)`: apre con l'applicazione predefinita il
-  file JUnit dell'ultima esecuzione del task (`task_id`) o, senza, di quella manuale del repository.
-  Il percorso lo ricava il backend (worktree del task o cartella del repository + `junit`, per i
-  workspace WSL convertito in un percorso UNC `wsl.localhost` della distro), mai il frontend. Errori (italiano): nessuna
-  esecuzione, report non piu' presente (cartella ripulita).
-- `proposal_decide(workspace_id, proposal_id, accept, task_ids?, standby?) -> BoardView`: `task_ids` accetta solo quei
-  task, `standby: true` ("Accetta in stand-by") li fa entrare in `standby`. L'accettazione automatica
-  dell'app usa la stessa funzione (`proposal_decide_with`), mai questo comando.
-- `settings_proposal_decide(workspace_id, proposal_id, accept) -> { board, workspace? }`
-  (vedi "Proposte di impostazioni").
-- `set_delivery`, `set_use_schedule` (workspace), `schedule_get`/`schedule_set`: lo `Schedule` porta anche `queue_mode`
-  (`per_project` | `global`) e `global_max_parallel` (1..=16, fuori dagli estremi `schedule_set` rifiuta); lo
-  `ScheduleState` anche `global_max_parallel_limits` (`{ min, max }`, letti dalla UI).
-- `workspace_detect_repos(workspace_id)` invariato.
-- `automation_tab_closed(tab_id)`: il frontend ha chiuso un tab automatico (utente, app o shell uscita); il
-  backend chiude il worker e, se il task è concluso, avvia la pulizia. `automation_sessions() ->
-  AutomationTabInfo[]`: i worker con il tab aperto, per ricostruire lo stato dopo un ricaricamento.
-  `frontend_ready()`: sessione ripristinata e listener registrati; il timer dell'automazione parte da qui
-  (vedi DESIGN.MD, "Avvio"). `set_workspace_archived(workspace_id, archived)` (workspace): archiviato = congelato,
-  la board non avvia task e i `running` tornano `queued` (vedi "Ciclo di vita"). `set_workspace_location` (workspace)
-  cambia la cartella e si rifiuta finché un task è `running` o ha ancora un worktree (`board::relocation_blockers`):
-  il percorso del worktree punta alla vecchia cartella (vedi DESIGN.MD, `workspaces/`).
-- Eventi: `board-update` (BoardView), `automation-update` (stato dei tab worker),
-  `automation-spawn` (apre il tab del worker: `role` non c'è più, `parent_tab_id` vuoto),
-  `schedule-state`, `e2e-update` (`{ workspace_id, repo, run: E2eRun }`: l'esecuzione manuale di
-  un repository è partita o conclusa; `repo` = chiave del repository, `.` = la root; le
-  esecuzioni dei task passano da `board-update`), `task-notify` (notifica di sistema, vedi sotto). L'evento `user-request` non
-  esiste più.
-- `task-notify`: `{ workspace_id, task_id, tab_id: string|null, kind: "attention"|"failed"|"question", title,
-  body }`; `title` è il titolo del task, `body` il testo italiano ("<titolo> richiede attenzione" /
-  "<titolo> è fallito") e `tab_id` il tab del worker se esiste ancora. Il frontend mostra la
-  notifica di sistema (come per le altre notifiche, solo con la finestra non in primo piano).
-- Attenzione: nessun hook dice che l'utente ha risposto. `pty_write` avvisa il backend quando
-  nel terminale di un worker in `needs_input`/`idle` si preme Invio e il worker torna `running`; in
-  `awaiting_answer` Invio riprende il worker e chiude la domanda senza testo.
-- `task-notify.kind` è `attention`, `failed` o `question` ("<titolo> ha una domanda", quando il worker
-  comincia ad aspettare la risposta).
+- `task_create(workspace_id, spec) -> BoardView` (an id generated from the title as `task-<n>`, manual,
+  without a proposal; `kind: "plan"` isn't allowed, see "Planning tasks").
+- `task_update(workspace_id, task_id, patch) -> BoardView` (same rules as `update_task`).
+- `task_action(workspace_id, task_id, action) -> BoardView`, `action` is a `TaskAction` (see "Allowed
+  actions"; an unknown string is refused in deserialization) ∈ `retry` (failed → queued at the bottom) |
+  `retry_standby` (failed → standby) | `standby` (queued → standby) | `release` (standby → queued at the bottom) |
+  `mark_done` (failed → done by hand: keeps report and worktree, unblocks dependents, doesn't verify or
+  integrate the work) | `stop` (running → failed, closes the tab) | `delete` | `delete_cascade` |
+  `to_top` (queued → first in the queue). `delete_cascade` removes a queued/standby/failed task together with
+  the non-`done` tasks that depend on it, even indirectly (the `done` ones stay and lose the
+  reference): if one of the tasks to remove is `running` it answers `cannot delete: <ids> are running,
+  stop them first` without touching the board; every removed task's worktree is cleaned up. It's only a
+  user action: the MCP tool `delete_task` doesn't expose it.
+- `queue_move(workspace_id, task_id, before_workspace_id?, before_task_id?) -> BoardView` moves
+  a queued task before another queued task across projects. Supply both target IDs or neither
+  to move to the end. Other affected boards emit `board-update`.
+- `task_move(workspace_id, task_id, before_id: Option<String>) -> BoardView`: reorders a `queued` task
+  (before `before_id`, or at the bottom).
+- `e2e_run_repo(workspace_id, repo?: String) -> E2eRun`: manually launches the repository's E2E
+  (`repo` absent = the root) in its folder; returns the `running` run immediately. Errors (Italian):
+  "E2E not configured for the repository", "an E2E run is already in progress for this repository", "no
+  free local port for E2E: try again in a moment".
+- `e2e_last_result(workspace_id, repo?: String) -> E2eRun | null`: the repository's last manual outcome,
+  in memory only.
+- `e2e_open_report(workspace_id, task_id?: String, repo?: String)`: opens with the default application
+  the JUnit file of the task's last run (`task_id`) or, without it, of the repository's manual one. The
+  backend derives the path (the task's worktree or the repository folder + `junit`, for WSL workspaces
+  converted to a `wsl.localhost` UNC path of the distro), never the frontend. Errors (Italian): no run,
+  report no longer present (folder cleaned up).
+- `proposal_decide(workspace_id, proposal_id, accept, task_ids?, standby?) -> BoardView`. Set `standby: true` to hold all accepted tasks or just the selected IDs. The app's automatic acceptance uses
+  the same function (`proposal_decide_with`), never this command.
+- `settings_proposal_decide(workspace_id, proposal_id, accept) -> { board, workspace? }` (see "Settings
+  proposals").
+- `set_delivery`, `set_use_schedule` (workspace), `schedule_get`/`schedule_set` accept `per_project` or `global`. `ScheduleState.global_max_parallel_limits` supplies the bounds.
+- `workspace_detect_repos(workspace_id)` unchanged.
+- `automation_tab_closed(tab_id)`: the frontend closed an automatic tab (user, app, or shell exited);
+  the backend closes the worker and, if the task is concluded, starts cleanup. `automation_sessions() ->
+  AutomationTabInfo[]`: the workers with an open tab, to rebuild the state after a reload.
+  `frontend_ready()`: session restored and listeners registered; the automation timer starts from here
+  (see DESIGN.MD, "Startup"). `set_workspace_archived(workspace_id, archived)` (workspace): archived =
+  frozen, the board starts no tasks and the `running` ones return to `queued` (see "Lifecycle").
+  `set_workspace_location` (workspace) changes the folder and is refused while a task is `running` or
+  still has a worktree (`board::relocation_blockers`): the worktree path points at the old folder (see
+  DESIGN.MD, `workspaces/`).
+- Events: `board-update` (BoardView), `automation-update` (worker tab state), `automation-spawn` (opens
+  the worker's tab: no more `role`, empty `parent_tab_id`), `schedule-state`, `e2e-update` `{
+  workspace_id, repo, run: E2eRun }`: the repository's manual run started or finished; `repo` = the
+  repository key, `.` = the root; the tasks' runs go through `board-update`), `task-notify` (system
+  notification, see below). The `user-request` event no longer exists.
+- `task-notify`: `{ workspace_id, task_id, tab_id: string|null, kind: "attention"|"failed"|"question",
+  title, body }`; `title` is the task title, `body` the Italian text ("<title> needs attention" /
+  "<title> failed") and `tab_id` the worker's tab if it still exists. The frontend shows the system
+  notification (as for the other notifications, only when the window isn't in the foreground).
+- Note: no hook says the user has answered. `pty_write` alerts the backend when Enter is pressed in a
+  `needs_input`/`idle` worker's terminal and the worker returns to `running`; in `awaiting_answer`
+  Enter resumes the worker and closes the question without text.
+- `task-notify.kind` is `attention`, `failed`, or `question` ("<title> has a question", when the worker
+  starts waiting for the answer).
 
 ## UI
 
-Riferimento: il mockup. Palette dell'app (`src/index.css`): grigio `muted-foreground` = Da
-fare, ambra `status-running` = In corso, arancione `status-attention` + icona triangolo =
-Richiede attenzione, verde `status-finished` = Fatto, rosso `destructive` = Fallito, blu
-`primary` solo per ciò che l'utente decide: azioni, proposte e domande dei worker ("In attesa di risposta").
-Testi in italiano.
+Reference: the mockup. App palette (`src/index.css`): grey `muted-foreground` = To do, amber
+`status-running` = In progress, orange `status-attention` + triangle icon = Needs attention, green
+`status-finished` = Done, red `destructive` = Failed, blue `primary` only for what the user decides:
+worker actions, proposals, and questions ("Awaiting an answer"). Texts in Italian.
 
-### Pannello Task (accanto ai terminali)
+### Task panel (next to the terminals)
 
-- Nella vista di un workspace, a sinistra della griglia dei terminali (sotto la barra dei tab
-  dei workspace). **Sempre presente**, comprimibile a una barra di 48 px con i
-  soli contatori (proposte, in corso, attenzione, in coda, falliti); stato compresso/espanso
-  ricordato per workspace (`localStorage`, con try/catch).
-- **Tab e larghezza.** L'intestazione è una barra di tab (`role=tablist`, frecce sinistra/destra, Home e End): oggi c'è
-  solo **Task**, con un badge arancio col numero di voci di "Serve a te" (visibile anche da un'altra tab). Una nuova tab
-  si registra in `components/tasks/panelTabRegistry.ts` (`EXTRA_PANEL_TABS`): tab attiva e larghezza si ricordano da soli.
-  Il pannello è **stretto** (300 px) o **largo** (`min(640px, 45vw)`: la griglia dei terminali si restringe ma resta
-  visibile); il pulsante ↔ dell'intestazione e `Esc` (col fuoco nel pannello) tornano stretti. Tab attiva per workspace e
-  larghezza per (workspace, tab) stanno in `localStorage` (`lib/taskPanelView.ts`); la tab Task parte stretta.
-  La vista Globale non ha tab.
-- Intestazione: tab, pausa/riprendi la coda, "Apri Tasks Manager" (Ctrl+Maiusc+B), ↔, comprimi.
-  Con la coda in pausa: banner "Coda in pausa…"; con la fascia chiusa: "Fuori fascia oraria".
-- **Riepilogo** in cima alla tab Task (`lib/taskSummary.ts`): in corso (x/max se la consegna è parallela), in coda,
-  proposte, fatti oggi; ogni contatore scorre alla sua sezione.
-- Sezioni: **Serve a te** (solo se non vuota; sostituisce "Proposte" e "Falliti"), nell'ordine:
-  proposte di task e di impostazioni (card "Proposta di impostazioni", vedi "Proposte di impostazioni"), task che
-  aspettano l'utente (domanda del worker, poi attenzione) e task falliti (motivo,
-  "Blocca: …" coi task in coda che bloccano, Riprova). La voce è calcolata da `needsYou` (`src/lib/needsYou.ts`).
-  - **Proposte**: ogni task ha la sua checkbox (tutti spuntati) e ▸ per leggerne l'estratto della specifica in linea
-    ("apri tutto" porta al Tasks Manager); "Scarta tutto" e "Accetta N di M" (con N = M, "Accetta"). Spuntare o togliere
-    segue le dipendenze interne alla proposta (`lib/proposalSelection.ts`); l'accettazione parziale chiama
-    `proposal_decide` con `task_ids`.
-  - **Attenzione / domanda**: tipo (permesso, domanda, in attesa), bot, titolo, il testo che la vista espone (la domanda
-    del worker, altrimenti l'ultimo report: il comando di un permesso non è nel `TaskView`) e "Vai al terminale".
-  Poi **In corso N/M** (card: nome del bot · modello, titolo, stato e tempo trascorso, branch del worktree come
-  chip; clic → mette a fuoco il tab del worker nella griglia; i task con attenzione compaiono anche in "Serve a te") e
-  **In coda N** (numerata, maniglia di trascinamento per riordinare, "attende X" se aspetta dipendenze, "bloccato da X"
-  se una è fallita; clic → dettaglio; al passaggio del mouse o col fuoco le azioni rapide "in cima", "apri", "elimina" con
-  conferma in linea, secondo `allowed_actions`). Infine **Fatti di recente** (comprimibile): gli ultimi 3 task fatti negli
-  ultimi 7 giorni, con l'esito della consegna ("unito", "pubblicato", "commit" o "PR #n" col link). Piede: "+ Nuovo task" e "Task
-  Intake" (apre il primo Bot abilitato con la skill `task-intake`).
-- Barra compressa: stessi contatori di prima. La vista Globale non cambia.
-- Da vuoto: "Nessun task" + pulsante "Apri Task Intake".
-- I tab dei worker restano nella griglia dei terminali come oggi (badge AUTO).
-- **Vista Globale**: il pannello raggruppa per workspace (solo quelli con task attivi o
-  proposte): intestazione del workspace con riepilogo, card in corso, riga "Prossimo: …".
-  Accetta/Scarta e Task Intake solo dentro il workspace.
+- In a workspace's view, to the left of the terminal grid (under the workspace tab bar). **Always
+  present**, collapsible to a 48 px bar with only the counters (proposals, in progress, attention,
+  queued, failed); collapsed/expanded state remembered per workspace (`localStorage`, with try/catch).
+- **Tabs and width.** The header is a tab bar (`role=tablist`, left/right arrows, Home and End): today
+  only **Task** exists, with an orange badge with the number of "Needs you" entries (visible also from
+  another tab). A new tab registers in `components/tasks/panelTabRegistry.ts` (`EXTRA_PANEL_TABS`):
+  active tab and width are remembered by themselves. The panel is **narrow** (300 px) or **wide**
+  (`min(640px, 45vw)`: the terminal grid narrows but stays visible); the ↔ button of the header and
+  `Esc` (with focus in the panel) return to narrow. Active tab per workspace and width per (workspace,
+  tab) are in `localStorage` (`lib/taskPanelView.ts`); the Task tab starts narrow. The Global view has
+  no tabs.
+- Header: tabs, queue pause/resume, "Open Tasks Manager" (Ctrl+Shift+B), ↔, collapse. With the queue
+  paused: "Queue paused…" banner; with the window closed: "Outside the time window".
+- **Summary** at the top of the Task tab (`lib/taskSummary.ts`): in progress (x/max if delivery is
+  parallel), queued, proposals, done today; each counter scrolls to its section.
+- Sections: **Needs you** (only if non-empty; replaces "Proposals" and "Failed"), in order: task and
+  settings proposals (the "Settings proposal" card, see "Settings proposals"), tasks waiting for the
+  user (worker question, then attention), and failed tasks (reason, "Blocks: …" with the queued tasks
+  it blocks, Retry). The entry is computed by `needsYou` (`src/lib/needsYou.ts`).
+  - **Proposals**: every task has its checkbox (all checked) and ▸ to read its spec excerpt inline
+    ("open all" leads to the Tasks Manager); "Discard all" and "Accept N of M" (with N = M, "Accept").
+    Checking or unchecking follows the proposal's internal dependencies (`lib/proposalSelection.ts`);
+    partial acceptance calls `proposal_decide` with `task_ids`.
+  - **Attention / question**: type (permission, question, waiting), bot, title, the text the view
+    exposes (the worker question, otherwise the last report: a permission's command isn't in `TaskView`)
+    and "Go to terminal".
+  Then **In progress N/M** (card: bot name · model, title, state and elapsed time, worktree branch as a
+  chip; click → focuses the worker's tab in the grid; tasks with attention also appear in "Needs you")
+  and **Queued N** (numbered, drag handle to reorder, "waiting for X" if it awaits dependencies,
+  "blocked by X" if one failed; click → detail; on hover or with focus the quick actions "to top",
+  "open", "delete" with inline confirmation, according to `allowed_actions`). Finally **Recently done**
+  (collapsible): the last 3 tasks done in the last 7 days, with the delivery outcome ("merged",
+  "pushed", "commit", or "PR #n" with the link). Footer: "+ New task" and "Task Intake" (opens the
+  first enabled Bot with the `task-intake` skill).
+- Collapsed bar: the same counters as before. The Global view doesn't change.
+- From empty: "No tasks" + "Open Task Intake" button.
+- Worker tabs stay in the terminal grid as today (AUTO badge).
+- **Global view**: the panel groups by workspace (only those with active tasks or proposals): workspace
+  header with summary, in-progress cards, a "Next: …" row. Accept/Discard and Task Intake only inside
+  the workspace.
 
 ### Sidebar
 
-Il pulsante "Board" della card del workspace diventa **Tasks**, con i contatori (in corso in
-ambra · in coda); apre il Tasks Manager.
+The workspace card's "Board" button becomes **Tasks**, with the counters (in progress in amber · queued);
+it opens the Tasks Manager.
 
-### Tasks Manager (ex Board)
+### Tasks Manager (formerly Board)
 
-Copre l'area dei pannelli del workspace (i terminali restano montati: regola del DOM in
-`App.tsx`). Barra: "← Terminali", titolo "Tasks" + "nome workspace · consegna: <modalità>",
-selettore viste **Kanban** (default) | **Lista** | **Dipendenze**, ricerca (sempre visibile,
-`/` la mette a fuoco), stepper Worker (solo in modalità parallela; altrimenti testo "1 per
-repository"), Pausa, "+ Nuovo task", "Task Intake". Le proposte pendenti compaiono in cima.
+Covers the workspace's pane area (the terminals stay mounted: the DOM rule in `App.tsx`). Bar: "←
+Terminals", title "Tasks" + "workspace name · delivery: <mode>", view selector **Kanban** (default) |
+**List** | **Dependencies**, search (always visible, `/` focuses it), Worker stepper (only in parallel
+mode; otherwise the text "1 per repository"), Pause, "+ New task", "Task Intake". Pending proposals
+appear at the top.
 
-- **Kanban**: colonne Da fare (ordine di partenza), In corso, Fatto (ultimi 7 giorni + "Vedi
-  tutti i fatti nella Lista"), Fallito (solo se non vuota). Card: titolo (2 righe), meta (repo
-  se multi-repo, modello, tempo/esito), "attende X" o "bloccato da X", motivo del fallimento, "Richiede attenzione". Drag: riordino in
-  Da fare (`task_move`), Fallito → Da fare = Riprova; durante il drag In corso e Fatto si
-  attenuano (non accettano drop). Ricerca filtra le card.
-- **Lista**: ricerca full-text (titolo, specifica, esito, id), chip di stato a selezione
-  multipla con conteggi, filtro repo solo nei multi-repo, "Azzera filtri", stato vuoto.
-  Colonne: Stato, Titolo (+ sottotitolo: esito o motivo), Modello, Aggiornato (ordinamento
-  default, desc), Durata. Filtri ricordati per workspace. Piede "N di M task".
-- **Dipendenze**: il grafo React Flow attuale, ripulito (nodi con i 4 stati).
-- **Dettaglio** (pannello laterale destro agganciato, uguale per tutte le viste e aperto anche
-  dal pannello Task): stato, id, titolo, azioni per stato (Da fare: Modifica, In cima alla
-  coda, Elimina; In corso: Apri terminale, Ferma; Fatto: Apri PR se c'è `pr_url`; Fallito:
-  Riprova, Apri terminale se il tab esiste, Elimina). Se il task ha dipendenti non fatti,
-  Elimina chiede una conferma in linea che li elenca e il pulsante «Elimina tutti» esegue
-  `delete_cascade`; se un dipendente è in esecuzione il pulsante è disattivato e il tooltip
-  chiede di fermarlo prima), esito (summary, commit, link PR, test
-  con esito), nota, **specifica renderizzata in markdown** (senza dipendenze nuove: un
-  renderer minimale per titoli, liste, codice inline/blocchi, grassetto, link), dipendenze,
-  modello, repo, durata. Modifica (solo Da fare/Fallito): titolo, testo, dipendenze, modello.
-- **Nuovo task** (dialog): titolo, specifica (textarea), dipendenze (multi-selezione tra i task
-  non fatti), modello (default del workspace), repo (solo multi-repo). Suggerimento: "Per una
-  specifica completa usa Task Intake".
+- **Kanban**: columns To do (starting order), In progress, Done (last 7 days + "See all done in the
+  List"), Failed (only if non-empty). Card: title (2 lines), meta (repo if multi-repo, model,
+  time/outcome), "waiting for X" or "blocked by X", failure reason, "Needs attention". Drag: reorder in
+  To do (`task_move`), Failed → To do = Retry; during the drag In progress and Done dim (they don't
+  accept drops). Search filters the cards.
+- **List**: full-text search (title, spec, outcome, id), status chips with multi-select and counts, repo
+  filter only in multi-repo, "Clear filters", empty state. Columns: Status, Title (+ subtitle: outcome
+  or reason), Model, Updated (default sort, desc), Duration. Filters remembered per workspace. Footer
+  "N of M tasks".
+- **Dependencies**: the current React Flow graph, cleaned up (nodes with the 5 states).
+- **Detail** (docked right side panel, the same for all views and also opened from the Task panel):
+  state, id, title, actions per state (To do: Edit, To top of queue, Delete; In progress: Open terminal,
+  Stop; Done: Open PR if there's a `pr_url`; Failed: Retry, Open terminal if the tab exists, Delete). If
+  the task has undone dependents, Delete asks for an inline confirmation listing them and the "Delete
+  all" button performs `delete_cascade`; if a dependent is running the button is disabled and the
+  tooltip asks to stop it first), outcome (summary, commit, PR link, tests with outcome), note, **spec
+  rendered in markdown** (without new dependencies: a minimal renderer for headings, lists, inline
+  code/blocks, bold, links), dependencies, model, repo, duration. Edit (only To do/Failed): title,
+  text, dependencies, model.
+- **New task** (dialog): title, spec (textarea), dependencies (multi-select among undone tasks), model
+  (workspace default), repo (only multi-repo). Hint: "For a complete spec use Task Intake".
 
-### Impostazioni
+### Settings
 
-- Workspace → **Consegna** (nuova sezione nella pagina Worker o pagina propria): modalità
-  (4 opzioni con una riga di spiegazione ciascuna), "Worker in parallelo (worktree)" solo per
-  PR/merge locale, metodo di merge solo per PR, avviso prerequisiti (`gh` autenticato per PR;
-  per merge locale il checkout deve stare sulla base).
-- Generale → **Integrazioni**: una scheda per integrazione registrata (abilitata, predefinita, funzioni
-  dichiarate, stato e azioni per ogni ambiente). Disabilitare chiede conferma elencando i terminali aperti e i
-  task in coda che usano quell'agente.
-- Workspace → **Worker**: "Agente dei worker" (Eredita il predefinito globale, o un'integrazione abilitata con
-  l'automazione; avviso se l'agente salvato non è più utilizzabile), poi, per l'agente scelto, "Modello dei
-  worker" (suggerimenti dal catalogo dell'agente) e le regole allow/deny nella sua sintassi
-  (`worker_agents`). Comandi Tauri: `set_workspace_agent`, `set_worker_model`, `set_worker_permission_rules`.
-- Task (form di creazione e modifica, pannello e Tasks Manager): campo **Agente** con gli agenti abilitati che
-  dichiarano l'automazione, preselezionato quello del workspace; i suggerimenti del modello seguono l'agente e un
-  modello non consigliato dal nuovo agente si svuota. Il badge dell'agente compare su card Kanban, righe,
-  card in corso, dettaglio e proposte (sempre sulle proposte; altrove solo con più integrazioni abilitate o se
-  l'agente differisce da quello del workspace); la lista si filtra per agente (filtro ricordato per workspace).
-  Un task in coda con `agent_unavailable` mostra “In attesa: <agente> non è pronto in <ambiente>” (o “è
-  disabilitato”) con **Cambia agente** e **Apri Integrazioni**.
-- Workspace → **Repository**, per ogni repository: sezione "Test E2E" (comando, percorso JUnit,
-  timeout in minuti; tutto vuoto = nessun E2E) con un testo di aiuto: gli E2E sono facoltativi,
-  l'app esegue il comando nella cartella del task e legge il JUnit, la porta del server di
-  sviluppo arriva in `CLI_COMPANION_E2E_PORT`, il blocco vale solo per i task marcati E2E. Nelle
-  proposte di impostazioni la card mostra `e2e` prima e dopo, come campo sensibile.
-- Workspace → "Rispetta le fasce orarie" (toggle `use_schedule`); App → **Orari**: le fasce, lo standby e la
-  **Modalità della coda** con "Task in corso in tutto" (vedi "Coda globale").
-- Rimosse: pagina Orchestratore, pagina Workflow, campo "comando di setup del worktree".
+- Workspace → **Delivery** (a new section in the Worker page or its own page): mode (4 options with one
+  line of explanation each), "Parallel workers (worktrees)" only for PR/local merge, merge method only
+  for PR, prerequisite warning (`gh` authenticated for PR; for local merge the checkout must be on the
+  base).
+- General → **Integrations**: one card per registered integration (enabled, default, declared
+  capabilities, state and actions per environment). Disabling asks for confirmation listing the open
+  terminals and queued tasks that use that agent.
+- Workspace → **Worker**: "Worker agent" (Inherit the global default, or an enabled integration with
+  automation; a warning if the saved agent is no longer usable), then, for the chosen agent, "Worker
+  model" (suggestions from the agent's catalogue) and the allow/deny rules in its syntax
+  (`worker_agents`). Tauri commands: `set_workspace_agent`, `set_worker_model`,
+  `set_worker_permission_rules`.
+- Task (creation and edit forms, panel, and Tasks Manager): **Agent** field with the enabled agents that
+  declare automation, preselected the workspace's; the model suggestions follow the agent and a model
+  not recommended by the new agent is cleared. The agent badge appears on Kanban cards, rows,
+  in-progress cards, detail, and proposals (always on proposals; elsewhere only with more enabled
+  integrations or if the agent differs from the workspace's); the list is filtered by agent (filter
+  remembered per workspace). A queued task with `agent_unavailable` shows "Waiting: <agent> is not ready
+  in <environment>" (or "is disabled") with **Change agent** and **Open Integrations**.
+- Workspace → **Repository**, per repository: "E2E tests" section (command, JUnit path, timeout in
+  minutes; all empty = no E2E) with a help text: the E2E tests are optional, the app runs the command in
+  the task's folder and reads the JUnit, the dev server's port arrives in `CLI_COMPANION_E2E_PORT`, the
+  block applies only to E2E-flagged tasks. In settings proposals the card shows `e2e` before and after,
+  as a sensitive field.
+- Workspace → "Respect the time windows" (the `use_schedule` toggle); General → Time windows unchanged
+  (without references to the orchestrator).
+- Removed: Orchestrator page, Workflow page, "worktree setup command" field.
 
-## UI delle review
+## Review UI
 
-I task `review` si riconoscono dal badge **Review** in Kanban, Lista, coda e card in corso del
-pannello, nodo del grafo, dettaglio e righe di una proposta. Una review `done` mostra il verdetto:
-**Verificato** (`passed`) oppure **Problemi trovati** (`issues`, colore di avviso: il task non è
-fallito); con `issues` il dettaglio elenca i `findings` sopra il sommario. I task messi in coda da un reviewer portano il marcatore **Correzione di <review>** (`origin`; Kanban, Lista e
-dettaglio, `FixOriginBadge`). Una proposta con
-`source_task` (il reviewer non ne fa più: le sue correzioni entrano subito in coda) si intitola "Proposta dal reviewer" e mostra il task di origine (titolo, o id se non
-è più nella board); senza, resta "Proposta da Task Intake". Il form "Nuovo task" e la modifica
-(solo dove il task è modificabile) hanno l'opzione "Task di revisione" (`kind: "review"`): senza
-almeno una dipendenza il form blocca il salvataggio, come il backend. Logica in `src/lib/review.ts`.
+`review` tasks are recognised by the **Review** badge in Kanban, List, queue and in-progress cards of the
+panel, graph node, detail, and a proposal's rows. A `done` review shows the verdict: **Verified**
+(`passed`) or **Problems found** (`issues`, warning colour: the task didn't fail); with `issues` the
+detail lists the `findings` above the summary. Tasks queued by a reviewer carry the **Fix of <review>**
+marker (`origin`; Kanban, List, and detail, `FixOriginBadge`). A proposal with `source_task` (the
+reviewer no longer makes them: its fixes enter the queue right away) is titled "Proposal from the
+reviewer" and shows the source task (title, or id if it's no longer in the board); without it, it stays
+"Proposal from Task Intake". The "New task" form and the edit (only where the task is editable) have
+the "Review task" option (`kind: "review"`): without at least one dependency the form blocks saving,
+like the backend. Logic in `src/lib/review.ts`.
 
-## UI degli E2E
+## E2E UI
 
-Logica pura in `src/lib/e2e.ts`: nel frontend non c'è nessuna logica di esito, le etichette
-traducono solo lo stato che arriva dal backend (`E2eRun.status`, `totals`).
+Pure logic in `src/lib/e2e.ts`: there's no outcome logic in the frontend, the labels only translate the
+state that arrives from the backend (`E2eRun.status`, `totals`).
 
-- **Flag nei form.** "Nuovo task" e modifica hanno la casella "Richiede E2E" (`e2e`). È attiva solo
-  se il repository scelto ha `e2e` configurato (`Workspace.repos`); altrimenti è disattivata e
-  spiega di configurarli in Impostazioni → Repository. Cambiare repository verso uno senza E2E
-  spegne il flag; un flag già acceso resta visibile e si può togliere anche se la configurazione è sparita.
-- **Badge** (stile dei badge delle review): "E2E richiesto" (task marcato, mai eseguito), poi l'esito
-  dell'ultima esecuzione (`Task.e2e_run`, altrimenti `report.e2e`): "E2E 12/12" verde, "E2E 2 falliti"
-  rosso, "E2E in corso", "E2E errore" rosso. Su card del Kanban, righe della Lista, card in corso del
-  pannello e dettaglio; le specifiche di una proposta mostrano solo "E2E richiesto".
-- **Dettaglio del task.** Sezione "Test E2E (verificati dall'app)": esito, totali, durata, commit,
-  test falliti con il messaggio, errore e coda dell'output; "Apri report" (`e2e_open_report`)
-  apre il JUnit dell'esecuzione, disattivato finché è in corso.
-- **Pagina Repository.** Per i repository con `e2e` configurato "Esegui E2E" (`e2e_run_repo`) con
-  stato in corso, ultimo risultato, test falliti e "Apri report"; si aggiorna con l'evento `e2e-update`.
+- **Flag in the forms.** "New task" and edit have the "Requires E2E" checkbox (`e2e`). It's active only
+  if the chosen repository has `e2e` configured (`Workspace.repos`); otherwise it's disabled and
+  explains to configure them in Settings → Repository. Changing repository to one without E2E turns the
+  flag off; an already-on flag stays visible and can be removed even if the configuration is gone.
+- **Badge** (style of the review badges): "E2E required" (flagged task, never run), then the outcome of
+  the last run (`Task.e2e_run`, otherwise `report.e2e`): "E2E 12/12" green, "E2E 2 failed" red, "E2E in
+  progress", "E2E error" red. On Kanban cards, List rows, in-progress cards of the panel, and detail; a
+  proposal's specs show only "E2E required".
+- **Task detail.** "E2E tests (verified by the app)" section: outcome, totals, duration, commit, failed
+  tests with the message, error and output tail; "Open report" (`e2e_open_report`) opens the run's
+  JUnit, disabled while it's in progress.
+- **Repository page.** For repositories with `e2e` configured, "Run E2E" (`e2e_run_repo`) with
+  in-progress state, last result, failed tests, and "Open report"; it updates with the `e2e-update`
+  event.

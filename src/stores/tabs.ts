@@ -4,6 +4,7 @@
 
 import { createStore } from "../lib/store.ts";
 import { pickBotName } from "../lib/bots.ts";
+import type { SessionTab } from "../lib/session.ts";
 
 export interface TabEntry {
   /** Id del tab = `CLI_COMPANION_SESSION`. */
@@ -30,6 +31,13 @@ export interface TabEntry {
   cwd?: string;
   /** Quando l'utente l'ha aperto (ms, dal chiamante): assente per i ripristinati e i worker. */
   openedAt?: number;
+  /** A new chat waits for its first message before creating a terminal. */
+  pendingLaunch?: boolean;
+  /** The terminal is opening and has yet to receive the launch command. */
+  starting?: boolean;
+  /** Launch command was sent, but the first message has not been delivered. */
+  awaitingFirstMessage?: boolean;
+  launchSettings?: SessionTab["launchSettings"];
 }
 
 /** Nell'ordine di creazione, che è l'ordine di render dei `TerminalView` (mai riordinato). */
@@ -88,6 +96,15 @@ export function createTabsStore(random?: () => number) {
     remove: (key: string) => store.update((s) => removeTab(s, key)),
     merge: (incoming: readonly TabEntry[]) => store.update((s) => mergeTabs(s, incoming)),
     get: (key: string) => findTab(store.getState(), key),
+    updateTab: (
+      key: string,
+      patch: Partial<
+        Pick<
+          TabEntry,
+          "command" | "startCommand" | "pendingLaunch" | "starting" | "awaitingFirstMessage" | "launchSettings"
+        >
+      >,
+    ) => store.update((s) => (findTab(s, key) ? s.map((t) => (t.key === key ? { ...t, ...patch } : t)) : s)),
   };
 }
 

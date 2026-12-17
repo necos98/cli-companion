@@ -78,12 +78,16 @@ pub async fn chat_send(
     tab_id: String,
     text: String,
     attachments: Option<Vec<String>>,
+    wait_for_ready: Option<bool>,
 ) -> Result<(), String> {
     validate_tab(&tab_id)?;
     let ids = attachments.unwrap_or_default();
     crate::attachments::validate_ids(&ids)?;
     crate::blocking(move || {
         let hub = app.state::<ChatHub>();
+        if wait_for_ready.unwrap_or_default() {
+            hub.wait_to_send(&tab_id)?;
+        }
         if ids.is_empty() {
             return hub.send(&tab_id, &text);
         }
@@ -144,16 +148,94 @@ fn target_of_tab(app: &AppHandle, tab_id: &str) -> Target {
 /// per l'agente `agent_id`: cosa offre (letto dall'agente nell'ambiente del tab
 /// `tab_id`, in memoria per un'ora) e cosa cambia a sessione aperta.
 #[tauri::command]
-pub async fn chat_controls(app: AppHandle, agent_id: String, tab_id: Option<String>) -> Result<ChatControls, String> {
+pub async fn chat_controls(
+    app: AppHandle,
+    agent_id: String,
+    tab_id: Option<String>,
+    workspace_id: Option<String>,
+) -> Result<ChatControls, String> {
     if let Some(tab_id) = &tab_id {
         validate_tab(tab_id)?;
     }
     crate::blocking(move || {
         let integration = registry::find(&agent_id)?;
-        let target = tab_id.as_deref().map_or(Target::Windows, |tab_id| target_of_tab(&app, tab_id));
+        let target = match workspace_id {
+            Some(id) => app.state::<WorkspaceStore>().find(&id).ok_or("Workspace non trovato.")?.target()?,
+            None => tab_id.as_deref().map_or(Target::Windows, |tab_id| target_of_tab(&app, tab_id)),
+        };
         Ok(controls_for(integration, &target))
     })
     .await
+}
+
+#[derive(serde::Deserialize)]
+pub struct ChatLaunchSettings {
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ChatLaunchCommand {
+    command: String,
+    restore_command: String,
+}
+
+fn interactive_command(
+    agent_id: &str,
+    settings: &ChatLaunchSettings,
+) -> Result<crate::agents::InteractiveLaunch, String> {
+    let caps = registry::find(agent_id)?.capabilities();
+    if let Some(model) = &settings.model {
+        if !caps.models.is_some_and(|catalog| catalog.is_valid(model)) {
+            return Err("Modello non valido.".into());
+        }
+    }
+    if let Some(level) = settings.effort {
+        if !caps.effort.is_some_and(|levels| levels.levels().contains(&level)) {
+            return Err("Livello di ragionamento non supportato.".into());
+        }
+    }
+    caps.interactive_launch
+        .and_then(|launcher| {
+            launcher.launch(&crate::agents::InteractiveRequest {
+                model: settings.model.as_deref(),
+                effort: settings.effort,
+                skill: None,
+                instructions_file: None,
+            })
+        })
+        .ok_or_else(|| "Impossibile avviare la chat con le impostazioni selezionate.".into())
+}
+
+#[tauri::command]
+pub fn chat_interactive_command(
+    app: AppHandle,
+    agent_id: String,
+    tab_id: String,
+    settings: ChatLaunchSettings,
+) -> Result<ChatLaunchCommand, String> {
+    validate_tab(&tab_id)?;
+    let launch = interactive_command(&agent_id, &settings)?;
+    if !launch.env.is_empty() {
+        crate::pty::stage_env(&app, &tab_id, launch.env);
+    }
+    Ok(ChatLaunchCommand { command: launch.command, restore_command: launch.restore_command })
+}
+
+#[cfg(test)]
+#[test]
+fn draft_settings_reach_the_interactive_command() {
+    let mut settings = ChatLaunchSettings { model: Some("gpt-6.2-sol".into()), effort: Some(Effort::Ultra) };
+    let launch = interactive_command("codex", &settings).unwrap();
+    assert!(launch.command.contains("--model gpt-6.2-sol"));
+    assert!(launch.command.contains("model_reasoning_effort=ultra"));
+    assert!(launch.command.contains("--dangerously-bypass-approvals-and-sandbox"));
+    assert_eq!(launch.command, launch.restore_command);
+    settings.model = Some("invalid ; echo".into());
+    assert!(interactive_command("codex", &settings).is_err());
+    settings.model = None;
+    settings.effort = Some(Effort::Off);
+    assert!(interactive_command("codex", &settings).is_err());
 }
 
 /// fase 4a: chat. Cambia il modello della sessione aperta del tab.
@@ -256,6 +338,7 @@ pub fn on_hook(app: &AppHandle, payload: &NotifyPayload) {
     let hub = app.state::<ChatHub>();
     if let Some(path) = payload.transcript_path.as_deref() {
         hub.remember_transcript(tab_id, &payload.agent, path);
+        hub.transcript(tab_id, &payload.agent, path);
     }
     if let Some(frame) = &payload.chat {
         hub.frame(tab_id, &payload.agent, frame);

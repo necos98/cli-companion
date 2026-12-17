@@ -187,6 +187,7 @@ pub fn run() {
             chat::chat_launch_command,
             // fase 4a: chat
             chat::chat_controls,
+            chat::chat_interactive_command,
             chat::chat_set_model,
             chat::chat_set_effort,
             chat::chat_set_mode,

@@ -11,8 +11,8 @@
 use super::items::{chat_item, file_diffs, readable_command, reasoning_id, text_id, tool_id};
 use super::wire::{card_options, offered_decisions, request_key, str_of, thread_of, ApprovalKind};
 use crate::chat::{
-    ChatEvent, ChatItem, ChatOrigin, ChatUsage, NoticeLevel, PermissionDecision, PermissionState, TodoEntry,
-    TodoStatus, ToolStatus, TurnOutcome, MAX_ITEMS, MAX_TODO_ITEMS,
+    ChatEvent, ChatItem, ChatOrigin, ChatSessionUsage, ChatUsage, NoticeLevel, PermissionDecision, PermissionState,
+    TodoEntry, TodoStatus, ToolStatus, TurnOutcome, MAX_ITEMS, MAX_TODO_ITEMS,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -481,8 +481,23 @@ impl Conversation {
     fn usage_updated(&mut self, params: &Value) -> Vec<ChatEvent> {
         let Some(usage) = params.get("tokenUsage") else { return Vec::new() };
         let count = |scope: &str, key: &str| usage.get(scope).and_then(|scope| scope.get(key)).and_then(Value::as_u64);
-        let (Some(total_in), Some(total_out)) = (count("total", "inputTokens"), count("total", "outputTokens")) else {
-            return Vec::new();
+        let session = ChatSessionUsage {
+            input_tokens: count("total", "inputTokens"),
+            output_tokens: count("total", "outputTokens"),
+            context_tokens: count("last", "totalTokens"),
+            context_window: usage.get("modelContextWindow").and_then(Value::as_u64).filter(|window| *window > 0),
+        };
+        let events = if session.input_tokens.is_some()
+            || session.output_tokens.is_some()
+            || session.context_tokens.is_some()
+            || session.context_window.is_some()
+        {
+            vec![ChatEvent::UsageUpdated { usage: session }]
+        } else {
+            Vec::new()
+        };
+        let (Some(total_in), Some(total_out)) = (session.input_tokens, session.output_tokens) else {
+            return events;
         };
         // Il primo aggiornamento del turno dice anche quanto era il totale prima:
         // `last` e' quello dell'ultima richiesta al modello.
@@ -494,7 +509,7 @@ impl Conversation {
             input_tokens: total_in.saturating_sub(base.0),
             output_tokens: total_out.saturating_sub(base.1),
         });
-        Vec::new()
+        events
     }
 
     // --- avvisi ---

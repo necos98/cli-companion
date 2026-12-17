@@ -280,6 +280,30 @@ fn a_frame_without_a_matching_open_chat_is_dropped() {
 }
 
 #[test]
+fn a_transcript_reaches_the_open_session_of_the_tab() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    open(&hub, &fake, &received).unwrap();
+    hub.transcript(TAB, AGENT, "/t/a.jsonl");
+    hub.transcript(TAB, AGENT, "/t/b.jsonl");
+    assert_eq!(fake.chat.received_transcripts(), vec!["/t/a.jsonl".to_string(), "/t/b.jsonl".to_string()]);
+}
+
+#[test]
+fn a_transcript_without_a_matching_open_chat_is_dropped() {
+    let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
+    hub.transcript(TAB, AGENT, "/t/0.jsonl");
+    open(&hub, &fake, &received).unwrap();
+    hub.transcript("tab-2", AGENT, "/t/1.jsonl");
+    hub.transcript(TAB, "altro", "/t/2.jsonl");
+    assert!(fake.chat.received_transcripts().is_empty());
+    fake.chat.emit(ChatEvent::Closed { reason: None });
+    hub.transcript(TAB, AGENT, "/t/3.jsonl");
+    hub.close(TAB);
+    hub.transcript(TAB, AGENT, "/t/4.jsonl");
+    assert!(fake.chat.received_transcripts().is_empty());
+}
+
+#[test]
 fn the_transcript_hint_is_per_tab_and_agent_and_the_newest_wins() {
     let hub = ChatHub::default();
     assert_eq!(hub.transcript_hint(TAB, AGENT), None);

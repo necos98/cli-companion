@@ -1,35 +1,33 @@
-# Release su GitHub (repo + CI Windows e Linux + updater)
+# GitHub releases (repo + Windows/Linux CI + updater)
 
-Questa guida copre, nell'ordine: (1) come predisporre il repository GitHub per un nuovo
-owner o un fork, (2) come si pubblica una release, (3) come la CI compila l'eseguibile
-Windows, (4) come l'updater (firmato) consuma le release. Per il dettaglio del
-meccanismo di update vedi [docs/UPDATER.MD](UPDATER.MD).
+This guide covers, in order: (1) how to prepare the GitHub repository for a new owner or a fork,
+(2) how to publish a release, (3) how CI builds the Windows executable, (4) how the (signed) updater
+consumes releases. For the update mechanism itself see [docs/UPDATER.MD](UPDATER.MD).
 
-Stato attuale: il repository esiste (`necos98/cli-companion`) e `updater.config.json`
-punta già a esso; la sezione 1 serve solo a chi riparte da zero (nuovo owner o fork).
+Current state: the repository exists (`necos98/cli-companion`) and `updater.config.json` already
+points to it; section 1 is only for those starting from scratch (new owner or fork).
 
-## Prerequisiti
+## Prerequisites
 
-- `git` e [GitHub CLI](https://cli.github.com/) installati;
-- `gh auth login` (o `gh auth status`) con un account che puo' creare repo;
-- in locale: Node LTS + Rust stable (stessi della CI).
+- `git` and the [GitHub CLI](https://cli.github.com/) installed;
+- `gh auth login` (or `gh auth status`) with an account that can create repositories;
+- locally: Node LTS + stable Rust (the same as CI).
 
-## 1. Nuovo owner o fork
+## 1. New owner or fork
 
-Tutti i comandi si lanciano dalla root del repository (PowerShell). Sostituisci `OWNER`
-con il tuo username GitHub.
+Run all commands from the repository root (PowerShell). Replace `OWNER` with your GitHub username.
 
 ```powershell
-# Crea la repo sotto il tuo account, collega il remote (nessun push forzato)
-# e pubblica il branch principale.
+# Create the repo under your account, link the remote (no force-push),
+# and publish the main branch.
 gh repo create OWNER/cli-companion --public --source=. --remote=origin --push
 ```
 
-Verifica: `gh repo view OWNER/cli-companion --web`.
+Verify: `gh repo view OWNER/cli-companion --web`.
 
-ATTENZIONE — ordine importante: `updater.config.json` e' compilato **dentro** il
-binario Rust (`include_str!`), quindi il binario della release deve essere
-compilato DOPO aver impostato il vero owner (`"owner": "OWNER", "repo": "cli-companion"`):
+WARNING — the order matters: `updater.config.json` is compiled **into** the Rust binary
+(`include_str!`), so the release binary must be compiled AFTER setting the real owner
+(`"owner": "OWNER", "repo": "cli-companion"`):
 
 ```powershell
 git add updater.config.json
@@ -37,14 +35,14 @@ git commit -m "updater: set GitHub owner"
 git push
 ```
 
-Servono inoltre i due secret GitHub `TAURI_SIGNING_PRIVATE_KEY` e
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (vedi [docs/UPDATER.MD](UPDATER.MD)): la chiave
-privata non va mai committata.
+You also need the two GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (see [docs/UPDATER.MD](UPDATER.MD)): the private key must never
+be committed.
 
-## 2. Pubblicare una release
+## 2. Publishing a release
 
 ```powershell
-# allinea la versione (package.json, Cargo.toml e lockfile in un colpo solo) e tagga:
+# align the version (package.json, Cargo.toml, and lockfiles in one go) and tag:
 npm run bump -- X.Y.Z
 git add -A
 git commit -m "vX.Y.Z"
@@ -53,390 +51,376 @@ git push
 git push origin vX.Y.Z
 ```
 
-Il push del tag fa partire la CI che compila, firma e crea automaticamente la Release
-con installer firmato, `latest.json` e checksum. Controlla l'avanzamento con
-`gh run watch` oppure nella tab Actions.
+Pushing the tag starts CI, which builds, signs, and automatically creates the Release with the
+signed installer, `latest.json`, and checksums. Track progress with `gh run watch` or in the Actions
+tab.
 
-Il `tag_name` deve corrispondere alla versione nei file (`v` iniziale opzionale per
-l'updater, ma la CI crea la Release solo su tag `v*`).
+The `tag_name` must match the version in the files (a leading `v` is optional for the updater, but
+CI only creates the Release on `v*` tags).
 
-### Dal sito di GitHub
+### From the GitHub website
 
-Il commit con `npm run bump` deve essere gia' su `main`. Poi, da *Releases* ›
-*Draft a new release*, scegli un tag nuovo `vX.Y.Z` con target `main` e pubblica la
-Release (con *Generate release notes*). La pubblicazione crea il tag, il tag fa
-partire la CI e la CI aggiunge i file alla Release esistente. Per qualche minuto la
-Release resta senza file e l'updater non trova `latest.json`.
+The commit produced by `npm run bump` must already be on `main`. Then, from *Releases* › *Draft a new
+release*, choose a new `vX.Y.Z` tag targeting `main` and publish the Release (with *Generate release
+notes*). Publishing creates the tag, the tag starts CI, and CI adds the files to the existing
+Release. For a few minutes the Release has no files and the updater can't find `latest.json`.
 
-## 3. Cosa fa la CI (`.github/workflows/build-windows.yml`)
+## 3. What CI does (`.github/workflows/build-windows.yml`)
 
-Il job Linux usa Ubuntu 24.04 e verifica la versione del binario e del pacchetto Debian.
-Pubblica il `.deb`, l'archivio `.tar.gz` del binario x86-64 e i checksum SHA-256.
-L'archivio richiede GTK 3 e WebKitGTK 4.1. Gli aggiornamenti Linux sono manuali.
-Il job di pubblicazione attende entrambe le build e crea una sola release sul tag.
+The Linux job uses Ubuntu 24.04 and checks the binary and Debian package version. It publishes the
+`.deb`, a `.tar.gz` archive of the x86-64 binary, and the SHA-256 checksums. The archive requires
+GTK 3 and WebKitGTK 4.1. Linux updates are manual. The publish job waits for both builds and creates
+a single release on the tag.
 
-Il job Windows usa `windows-latest` e segue questi passi.
+The Windows job uses `windows-latest` and follows these steps:
 
-0. cache Rust (`Swatinem/rust-cache`, `shared-key: release`): le build su tag
-   la ripristinano ma non la salvano (`save-if` solo su `main`). Le cache dei
-   run su tag non sono visibili ad altri tag, quindi la cache viene scaldata
-   da `.github/workflows/cache-rust-main.yml` (push su `main` che tocca
-   `Cargo.toml`/`Cargo.lock`/workflow, o avvio manuale): fa solo
-   `cargo build --release` con dist segnaposto, senza Release ne' artifact;
+0. Rust cache (`Swatinem/rust-cache`, `shared-key: release`): tag builds restore it but don't save it
+   (`save-if` only on `main`). Tag-run caches aren't visible to other tags, so the cache is warmed by
+   `.github/workflows/cache-rust-main.yml` (push on `main` touching
+   `Cargo.toml`/`Cargo.lock`/workflow, or manual run): it only does `cargo build --release` with a
+   placeholder dist, no Release and no artifacts;
 1. `npm ci` + `npm test` (`node --test tests/*.test.mjs`);
-2. `npx tauri build --ci` con i secret di firma → prima `npm run build`
-   (`tsc && vite build`), poi backend Rust in release + bundle NSIS
-   (`targets=["nsis"]`; NSIS e' scaricato da tauri-bundler automaticamente,
-   niente piu' WiX/MSI) e `<setup>.exe.sig`;
-3. genera `latest.json` (manifest del plugin updater, UTF-8 senza BOM; fallisce
-   se manca la firma);
-4. genera `<asset>.sha256` (singolo hash) per exe e setup;
-5. carica exe + setup + `.sig` + `latest.json` + checksum come artifact CI;
-6. **solo su tag `v*`**: `gh release create` con gli stessi file.
+2. `npx tauri build --ci` with the signing secrets → first `npm run build` (`tsc && vite build`),
+   then the Rust backend in release + NSIS bundle (`targets=["nsis"]`; NSIS is downloaded by
+   tauri-bundler automatically, no more WiX/MSI) and `<setup>.exe.sig`;
+3. generates `latest.json` (the updater plugin manifest, UTF-8 without BOM; fails if the signature
+   is missing);
+4. generates `<asset>.sha256` (single hash) for the exe and the setup;
+5. uploads exe + setup + `.sig` + `latest.json` + checksums as CI artifacts;
+6. **only on `v*` tags**: `gh release create` with the same files.
 
-Asset pubblicati in ogni Release:
+Assets published in every Release:
 
-| Asset | Note |
+| Asset | Notes |
 |---|---|
-| `cli-companion_<ver>_x64-setup.exe` | Installer NSIS (quello scaricato dall'updater) |
-| `cli-companion_<ver>_x64-setup.exe.sig` | Firma minisign dell'installer |
-| `latest.json` | Manifest letto da `tauri-plugin-updater` |
-| `cli-companion.exe` | Eseguibile portable (fallback) |
-| `<asset>.sha256` | Checksum per download manuali (non usato dall'updater) |
+| `cli-companion_<ver>_x64-setup.exe` | NSIS installer (the one the updater downloads) |
+| `cli-companion_<ver>_x64-setup.exe.sig` | minisign signature of the installer |
+| `latest.json` | Manifest read by `tauri-plugin-updater` |
+| `cli-companion.exe` | Portable executable (fallback) |
+| `<asset>.sha256` | Checksum for manual downloads (not used by the updater) |
 
-## 4. Come l'updater consuma le release
+## 4. How the updater consumes releases
 
-Flusso della GUI (`tauri-plugin-updater`, `UpdateCheck.tsx`):
+GUI flow (`tauri-plugin-updater`, `UpdateCheck.tsx`):
 
-1. `check()` scarica
+1. `check()` downloads
    `https://github.com/necos98/cli-companion/releases/latest/download/latest.json`
-   (endpoint in `src-tauri/tauri.conf.json`) e confronta `version` con
-   quella installata;
-2. se e' piu' nuova, `downloadAndInstall` scarica il setup NSIS e verifica la
-   firma con la `pubkey` in `tauri.conf.json` (firma errata = update rifiutato);
-3. l'installer parte in modalita' `passive`, l'app si chiude e si riapre da
-   sola. I server MCP delle sessioni agent aperte vengono riavviati.
+   (endpoint in `src-tauri/tauri.conf.json`) and compares `version` with the installed one;
+2. if it's newer, `downloadAndInstall` downloads the NSIS setup and verifies the signature with the
+   `pubkey` in `tauri.conf.json` (a bad signature = update rejected);
+3. the installer starts in `passive` mode, the app closes and reopens itself. The MCP servers of
+   open agent sessions are restarted.
 
-La CLI `--check-update` (`src-tauri/src/updater.rs`) fa solo un controllo
-leggero su `releases/latest` via curl, senza scaricare nulla.
+The `--check-update` CLI (`src-tauri/src/updater.rs`) only does a lightweight check on
+`releases/latest` via curl, downloading nothing.
 
-Comandi utili senza GUI:
+Useful commands without the GUI:
 
 ```powershell
-cargo run -p cli-companion -- --check-update   # exit 0 ok / 2 disponibile / 1 errore
+cargo run -p cli-companion -- --check-update   # exit 0 ok / 2 available / 1 error
 cargo run -p cli-companion -- --check-update --json
 ```
 
-## 5. Note di rilascio
+## 5. Release notes
 
-La CI crea la Release con `--generate-notes` (elenco dei commit/PR); le note a mano si
-aggiungono dopo con `gh release edit vX.Y.Z --notes-file <file>`. Le novità da riportare
-vanno scritte qui sotto, per versione, prima del tag.
+CI creates the Release with `--generate-notes` (a list of commits/PRs); hand-written notes are added
+afterwards with `gh release edit vX.Y.Z --notes-file <file>`. The changes to report are written
+below, per version, before the tag.
 
-### v0.32.0 (in preparazione): un'app più essenziale
+### v0.32.0 (in preparation): a leaner app
 
-- **Funzioni tolte.** Agents HUB (canali, thread e segretari), connettori (Gmail,
-  Telegram) e vista Ufficio non ci sono più. Le domande dei worker restano: si risponde
-  nel terminale della sessione del worker.
-- **I dati non vanno persi.** Al primo avvio `hub_settings.json`, `connectors.json`, i
-  file di `threads/` e quelli di `connector_state/` vengono copiati in un backup datato
-  **accanto all'originale**, nella stessa cartella, con il nome
-  `<file>.bak-<AAAAMMGG-OOMMSSmmm>` (ora UTC, per esempio
-  `hub_settings.json.bak-20261216-093000000`); poi l'originale si cancella. La cartella
-  dei dati è `%APPDATA%\cli-companion` su Windows, `~/.local/share/cli-companion` su
-  Linux. I thread non si possono esportare né riaprire: il backup serve solo a chi vuole
-  leggerli a mano.
-- **Cancellati senza backup.** Gli allegati dei thread (la cartella `hub_attachments`),
-  le immagini dei bot e la pool dei nomi delle sessioni (i Bot restano).
-- **Portachiavi.** La chiave API dei segretari e i segreti dei connettori (token di
-  Gmail e Telegram) vengono tolti dal portachiavi del sistema. Su Linux, la prima volta,
-  può comparire una richiesta di sblocco del portachiavi: se la annulli l'app parte lo
-  stesso e riprova all'avvio successivo. Fatta la pulizia, l'app crea nella cartella dei
-  dati il file vuoto `legacy_secrets_removed` e non tocca più il portachiavi.
-- **Niente ritorno alla 0.31.** Il downgrade non è supportato: la 0.31 troverebbe l'HUB
-  e i connettori vuoti.
-- **Pulizia a mano.** Le cartelle `threads` e `connector_state` restano con i soli file
-  `.bak-…`; quando non servono più si possono cancellare a mano, insieme agli altri
-  `*.bak-…` di HUB e connettori.
+- **Removed features.** Agents HUB (channels, threads, and secretaries), connectors (Gmail,
+  Telegram), and the Office view are gone. Worker questions remain: they are answered in the
+  worker's session terminal.
+- **Data is not lost.** On first launch `hub_settings.json`, `connectors.json`, the files in
+  `threads/` and those in `connector_state/` are copied into a dated backup **next to the original**,
+  in the same folder, named `<file>.bak-<YYYYMMDD-HHMMSSmmm>` (UTC, e.g.
+  `hub_settings.json.bak-20261216-093000000`); then the original is deleted. The data folder is
+  `%APPDATA%\cli-companion` on Windows, `~/.local/share/cli-companion` on Linux. Threads can't be
+  exported or reopened: the backup is only for those who want to read them by hand.
+- **Deleted without backup.** Thread attachments (the `hub_attachments` folder), bot images, and the
+  session name pool (the Bots remain).
+- **Keychain.** The secretaries' API key and the connector secrets (Gmail and Telegram tokens) are
+  removed from the system keychain. On Linux, the first time, an unlock prompt may appear: if you
+  cancel it the app starts anyway and retries on the next launch. Once cleaned, the app creates the
+  empty `legacy_secrets_removed` file in the data folder and no longer touches the keychain.
+- **No return to 0.31.** Downgrade is unsupported: 0.31 would find the HUB and the connectors empty.
+- **Manual cleanup.** The `threads` and `connector_state` folders remain with only the `.bak-…`
+  files; when no longer needed they can be deleted by hand, along with the other `*.bak-…` files of
+  the HUB and the connectors.
 
-### v0.21.0: i Bot-agente
+### v0.21.0: agent Bots
 
-- **Dai preset ai Bot.** Task Intake, Project Setup e Skill Wizard non sono più preset
-  di agenti con voci rapide proprie ma **Bot** (`Intake`, `Setup`, `Skill Wizard`),
-  più il Bot `General` per il lavoro senza specializzazione. Ogni Bot ha compito, agente,
-  modello, effort e skill e si gestisce da Impostazioni › Generale › Bot; ogni task
-  della board nomina un Bot (snapshot preso all'accettazione).
-- **Migrazione automatica.** Gli avvii predefiniti (globale e dei workspace) e le
-  proposte di impostazioni in attesa che puntavano ai vecchi preset passano al Bot
-  corrispondente al primo avvio. Le voci `@agente` diventano **Bot derivati**
-  (es. “Intake (OpenCode)”), creati una volta sola.
-- **Effort solo su Claude Code.** Il livello di sforzo del modello (`low` … `max`) vale
-  solo per gli agenti che lo dichiarano, oggi Claude Code; sugli altri è ignorato con
-  una nota.
-- **Rischio downgrade.** Passando a una versione precedente, `bots.json`,
-  `workspaces.json` e `launch_settings.json` migrati risultano più recenti di quanto
-  quella versione conosce: vengono messi da parte (rinominati `*.bak-<timestamp>`, mai
-  cancellati) e l'app riparte con le impostazioni predefinite. I dati si recuperano
-  rimettendo a posto il file dal backup, ma i Bot creati e gli avvii scelti dopo
-  l'aggiornamento non sono leggibili dalla versione vecchia.
+- **From presets to Bots.** Task Intake, Project Setup, and Skill Wizard are no longer agent presets
+  with their own quick launches but **Bots** (`Intake`, `Setup`, `Skill Wizard`), plus the `General`
+  Bot for work without specialisation. Each Bot has a purpose, an agent, a model, an effort, and a
+  skill and is managed from Settings › General › Bots; every board task names a Bot (snapshot taken
+  on acceptance).
+- **Automatic migration.** The default launches (global and per-workspace) and the pending settings
+  proposals that pointed at the old presets move to the corresponding Bot on first launch. The
+  `@agent` entries become **derived Bots** (e.g. "Intake (OpenCode)"), created once.
+- **Effort only on Claude Code.** The model effort level (`low` … `max`) applies only to agents that
+  declare it, today Claude Code; on the others it's ignored with a note.
+- **Downgrade risk.** Going back to an earlier version, the migrated `bots.json`, `workspaces.json`,
+  and `launch_settings.json` look newer than that version knows: they're set aside (renamed
+  `*.bak-<timestamp>`, never deleted) and the app restarts with default settings. The data is
+  recovered by restoring the file from the backup, but the Bots created and the launches chosen
+  after the update aren't readable by the old version.
 
-### v0.22.0: tipi di task dei Bot
+### v0.22.0: Bot task kinds
 
-- **Bot per tipo di task.** Ogni Bot ha i **Tipi di task** che può eseguire (Lavoro, Review,
-  Pianificazione; nessuno = solo terminali interattivi), modificabili da Impostazioni › Bot.
-  Un task può avere solo un Bot che ne esegue il tipo: proposte, accettazione, creazione e
-  cambio di Bot o di tipo lo verificano e non ripiegano mai su `General`.
-- **Bot Reviewer e Planner.** Due nuovi Bot predefiniti, `Reviewer` (review) e `Planner`
-  (pianificazione, fascia `strong`, effort `high`). `General` esegue il lavoro; Intake, Setup
-  e Skill Wizard restano solo interattivi.
-- **Migrazione automatica.** I Bot esistenti (derivati e creati dall'utente) ricevono tutti i
-  tipi, così nulla cambia; Reviewer e Planner si aggiungono una volta sola (un Bot cancellato
-  non ricompare, un nome già preso diventa «Reviewer 2»). `bots.json` passa alla versione 3:
-  una versione precedente dell'app lo mette da parte come `bots.json.bak-<timestamp>`.
-- **Segretari dell'HUB.** Vedono solo i Bot che possono pianificare; senza Bot con
-  Pianificazione abilitato non possono aprire pianificazioni.
-- **Badge dei task.** Review, Pianificazione, verdetto, E2E, Bot e Agente: la mappa è in
-  `docs/BOARD.MD`, «Badge dei task».
+- **A Bot per task kind.** Every Bot has the **Task kinds** it can run (Work, Review, Planning;
+  none = interactive terminals only), editable from Settings › Bots. A task can only have a Bot that
+  runs its kind: proposals, acceptance, creation, and Bot/kind changes verify this and never fall
+  back to `General`.
+- **Reviewer and Planner Bots.** Two new default Bots, `Reviewer` (review) and `Planner` (planning,
+  `strong` tier, `high` effort). `General` runs the work; Intake, Setup, and Skill Wizard remain
+  interactive-only.
+- **Automatic migration.** Existing Bots (derived and user-created) receive all the kinds, so
+  nothing changes; Reviewer and Planner are added once (a deleted Bot doesn't come back, a taken name
+  becomes "Reviewer 2"). `bots.json` moves to version 3: an earlier version of the app sets it aside
+  as `bots.json.bak-<timestamp>`.
+- **HUB secretaries.** They see only the Bots that can plan; without a Bot with Planning enabled they
+  can't open plannings.
+- **Task badges.** Review, Planning, verdict, E2E, Bot, and Agent: the map is in `docs/BOARD.MD`,
+  "Task badges".
 
-### v0.22.0: la pool predefinita (domande e bug)
+### v0.22.0: the default pool (questions and bugs)
 
-- **Domande sul codice.** Si può chiedere al Coordinatore «dove si imposta il tema?»: apre un
-  task di pianificazione in sola lettura con il nuovo Bot **Quick Answer** (fascia `standard`,
-  effort `low`, skill `code-answer`), che risponde senza proporre nulla. Nel thread arriva
-  «Risposta: <titolo>» con la risposta intera; nel dettaglio del task il badge «Risposta».
-- **Bot Bug Fixer.** Nuovo Bot per la correzione dei bug (skill `bug-fix`: riproduce, aggiunge
-  un test di regressione, corregge la causa). È `strong`/`high`: il costo medio di un bug sale
-  rispetto a `General` con il modello del workspace; si regola in Impostazioni › Generale › Bot.
-- **Coordinatore come punto d'ingresso.** Smista le richieste: stato del lavoro dalla board,
-  domande al Bot che risponde, modifiche al Bot che pianifica, gestione della coda rimandata a un
-  segretario che la gestisce. L'Analista non intervista più chi fa solo una domanda.
-- **Chi ha già i file.** `bots.json` passa alla versione 5: Quick Answer e Bug Fixer si creano
-  **una volta sola** (un Bot cancellato non ricompare, un nome già preso diventa «Quick Answer 2»);
-  il `task` di `General` e `Planner` cambia solo se era ancora il testo del preset. Una versione
-  precedente dell'app mette da parte il file come `bots.json.bak-<timestamp>`.
-- **I prompt dei segretari non si aggiornano da soli.** Coordinatore e Analista già salvati
-  tengono il prompt vecchio: la riga e l'editor del segretario mostrano «È disponibile una
-  versione aggiornata: Ripristina predefinito». Il ripristino riporta prompt e tool al preset e
-  perde eventuali modifiche fatte a mano.
-- **Skill del plugin.** `code-answer` e `bug-fix`, e le skill da worker per i Bot che verranno
-  (`code-research`, `test-qa`, `docs-writer`, `safe-refactor`, `git-ops`, `release-prep`), arrivano con l'aggiornamento del
-  pacchetto dell'agente, Claude Code e OpenCode (prontezza «da aggiornare» finché non lo si
-  aggiorna).
+- **Questions about the code.** You can ask the Coordinator "where is the theme set?": it opens a
+  read-only planning task with the new **Quick Answer** Bot (`standard` tier, `low` effort, skill
+  `code-answer`), which answers without proposing anything. The thread receives "Answer: <title>"
+  with the full answer; the task detail shows the "Answer" badge.
+- **Bug Fixer Bot.** New Bot for bug fixes (skill `bug-fix`: reproduce, add a regression test, fix
+  the cause). It's `strong`/`high`: the average cost of a bug rises compared to `General` with the
+  workspace model; it's adjusted in Settings › General › Bots.
+- **Coordinator as the entry point.** It routes requests: work status from the board, questions to
+  the Bot that answers, changes to the Bot that plans, queue management handed off to a secretary
+  that operates it. The Analyst no longer interviews someone who just asks a question.
+- **Who already has the files.** `bots.json` moves to version 5: Quick Answer and Bug Fixer are
+  created **once** (a deleted Bot doesn't come back, a taken name becomes "Quick Answer 2"); the
+  `task` of `General` and `Planner` changes only if it was still the preset text. An earlier version
+  of the app sets the file aside as `bots.json.bak-<timestamp>`.
+- **Secretary prompts don't update themselves.** Already-saved Coordinator and Analyst keep the old
+  prompt: the secretary's row and editor show "An updated version is available: Restore default".
+  Restoring brings prompt and tools back to the preset and loses any manual edits.
+- **Plugin skills.** `code-answer` and `bug-fix`, and the worker skills for the Bots to come
+  (`code-research`, `test-qa`, `docs-writer`, `safe-refactor`, `git-ops`, `release-prep`), arrive with
+  the agent package update, Claude Code and OpenCode (readiness "to update" until you update it).
 
-### v0.22.0: Bot per ricerca, test, documentazione e refactoring
+### v0.22.0: Bots for research, testing, documentation, and refactoring
 
-- **Quattro Bot nuovi, accesi.** **Researcher** (pianificazione, `strong`/`high`, skill
-  `code-research`) risponde a una domanda tecnica con un report su opzioni, fattibilità, rischi
-  ed effort, e propone task solo se richiesto; **Test Writer** (`standard`/`medium`, `test-qa`)
-  aggiunge o migliora i test; **Docs Writer** (`standard`/`medium`, `docs-writer`) scrive la
-  documentazione per il lettore indicato; **Refactorer** (`strong`/`high`, `safe-refactor`)
-  ristruttura il codice senza cambiarne il comportamento. Il segretario vede Researcher fra i Bot
-  che pianificano; il pianificatore e Intake scelgono gli altri dal loro compito.
-- **Costo.** Researcher e Refactorer sono `strong`/`high`: una ricerca costa più di una domanda a
-  Quick Answer e un refactoring più di `General` con il modello del workspace. Si regolano o si
-  spengono in Impostazioni › Generale › Bot.
-- **Chi ha già i file.** `bots.json` passa alla versione 6: i quattro Bot si creano **una volta
-  sola** in fondo all'elenco (un Bot cancellato non ricompare, un nome già preso diventa «Test
-  Writer 2»; un segretario chiamato `researcher` fa diventare il Bot «Researcher 2»). Una versione
-  precedente dell'app mette da parte il file come `bots.json.bak-<timestamp>`.
-- **Skill del plugin.** Le quattro skill sono già nel pacchetto dell'agente: se la prontezza è
-  «da aggiornare», l'aggiornamento del pacchetto le rende disponibili.
+- **Four new Bots, on.** **Researcher** (planning, `strong`/`high`, skill `code-research`) answers a
+  technical question with a report on options, feasibility, risks, and effort, and proposes tasks
+  only if asked; **Test Writer** (`standard`/`medium`, `test-qa`) adds or improves tests; **Docs
+  Writer** (`standard`/`medium`, `docs-writer`) writes documentation for the stated reader;
+  **Refactorer** (`strong`/`high`, `safe-refactor`) restructures code without changing its
+  behaviour. The secretary sees Researcher among the planning Bots; the planner and Intake choose the
+  others by their purpose.
+- **Cost.** Researcher and Refactorer are `strong`/`high`: a research costs more than a Quick Answer
+  question and a refactor more than `General` with the workspace model. They're adjusted or turned
+  off in Settings › General › Bots.
+- **Who already has the files.** `bots.json` moves to version 6: the four Bots are created **once**
+  at the end of the list (a deleted Bot doesn't come back, a taken name becomes "Test Writer 2"; a
+  secretary named `researcher` makes the Bot "Researcher 2"). An earlier version of the app sets the
+  file aside as `bots.json.bak-<timestamp>`.
+- **Plugin skills.** The four skills are already in the agent package: if readiness is "to update",
+  updating the package makes them available.
 
-### v0.22.0: Bot Git Operator e Release, spenti
+### v0.22.0: Git Operator and Release Bots, off
 
-- **Due Bot nuovi, spenti di serie.** **Git Operator** (`strong`/`medium`, skill `git-ops`) fa la
-  manutenzione git chiesta dall'utente (pulizia dei branch, conflitti, annullare un cambiamento)
-  senza mai riscrivere la storia condivisa né fare push forzati; **Release** (`strong`/`high`,
-  `release-prep`) prepara version bump, changelog e note di rilascio e non pubblica, non crea tag
-  remoti e non fa deploy senza la conferma esplicita dell'utente.
-- **Perché spenti.** Sono gli unici Bot con effetti fuori dal flusso di consegna: Git Operator
-  tocca il repository condiviso (branch, storia), Release porta a pubblicazioni e deploy
-  irreversibili che dipendono dal progetto. Spenti, il segretario non li vede e la board li
-  rifiuta; se una richiesta ne ha bisogno, il pianificatore non propone nulla e chiede di
-  accendere il Bot che nomina.
-- **Come accenderli.** Impostazioni › Generale › Bot, editor del Bot, casella «Attivo». Per
-  Release conviene prima documentare nel repository i comandi di rilascio (senza, la skill chiude
-  il task come fallito chiedendo di scriverli) o dargli una skill utente con quei comandi.
-- **Chi ha già i file.** `bots.json` passa alla versione 7: i due Bot si creano **una volta sola**,
-  spenti, in fondo all'elenco (un Bot cancellato non ricompare, un nome già preso diventa «Git
-  Operator 2»; un segretario chiamato `release` fa diventare il Bot «Release 2»). «Ripristina i
-  predefiniti mancanti» li ricrea spenti; «Ripristina predefinito» non cambia l'accensione di un
-  Bot esistente. Una versione precedente dell'app mette da parte il file come
-  `bots.json.bak-<timestamp>`.
-- **Skill del plugin.** `git-ops` e `release-prep` sono già nel pacchetto dell'agente.
+- **Two new Bots, off by default.** **Git Operator** (`strong`/`medium`, skill `git-ops`) does the
+  git maintenance asked by the user (branch cleanup, conflicts, reverting a change) without ever
+  rewriting shared history or force-pushing; **Release** (`strong`/`high`, `release-prep`) prepares
+  version bump, changelog, and release notes and never publishes, creates remote tags, or deploys
+  without the user's explicit confirmation.
+- **Why off.** They're the only Bots with effects outside the delivery flow: Git Operator touches
+  the shared repository (branches, history), Release leads to irreversible publications and deploys
+  that depend on the project. Off, the secretary doesn't see them and the board rejects them; if a
+  request needs one, the planner proposes nothing and asks to enable the Bot it names.
+- **How to enable them.** Settings › General › Bots, Bot editor, the "Active" checkbox. For Release
+  it's best to first document the release commands in the repository (without them, the skill closes
+  the task as failed asking to write them) or give it a user skill with those commands.
+- **Who already has the files.** `bots.json` moves to version 7: the two Bots are created **once**,
+  off, at the end of the list (a deleted Bot doesn't come back, a taken name becomes "Git Operator
+  2"; a secretary named `release` makes the Bot "Release 2"). "Restore missing defaults" recreates
+  them off; "Restore default" doesn't change the enabled state of an existing Bot. An earlier
+  version of the app sets the file aside as `bots.json.bak-<timestamp>`.
+- **Plugin skills.** `git-ops` and `release-prep` are already in the agent package.
 
-### v0.22.1: Telegram formattato e pannello HUB più snello
+### v0.22.1: formatted Telegram and a leaner HUB panel
 
-- **Telegram con la formattazione.** Il markdown delle risposte dei modelli arriva su Telegram
-  formattato (grassetto, corsivo, codice, link, citazioni, elenchi, tabelle come blocco di codice)
-  invece che con gli asterischi a vista; il testo semplice dell'app arriva come prima. I messaggi
-  lunghi restano divisi in al più 3 parti, misurate sul testo visibile, e la formattazione
-  prosegue da una parte all'altra. Se Telegram rifiuta una parte per la formattazione, la stessa
-  parte si rimanda una volta in testo semplice. Dettagli in `docs/archivio/CONNECTORS.MD`, «Invio».
-- **Pannello del thread più snello.** Nell'Agents HUB la sezione Task del pannello a destra del
-  thread mostra solo i task in corso e in coda; quelli conclusi o falliti non compaiono più
-  (senza task attivi: «Nessun task in corso o in coda»).
-- **CI su Node 24.** Le azioni `checkout`, `setup-node` e `upload-artifact` dei workflow di
-  GitHub passano alla v7, che gira su Node 24. Nulla cambia per chi usa l'app.
+- **Telegram with formatting.** The markdown of model answers reaches Telegram formatted (bold,
+  italic, code, links, quotes, lists, tables as a code block) instead of with visible asterisks; the
+  app's plain text arrives as before. Long messages stay split into at most 3 parts, measured on the
+  visible text, and the formatting continues across parts. If Telegram rejects a part because of the
+  formatting, the same part is resent once in plain text.
+- **Leaner thread panel.** In the Agents HUB, the Task section of the panel to the right of the
+  thread shows only running and queued tasks; done or failed ones no longer appear (without active
+  tasks: "No running or queued tasks").
+- **CI on Node 24.** The `checkout`, `setup-node`, and `upload-artifact` GitHub actions move to v7,
+  which runs on Node 24. Nothing changes for app users.
 
-### v0.25.0: cambio cartella del workspace e Project Setup con Lampo
+### v0.25.0: workspace folder change and Project Setup with Lampo
 
-- **Cambiare la cartella di un workspace.** Nel menu «⋯» del workspace, «Cambia cartella…»
-  collega il workspace a un'altra cartella, anche passando da Windows a WSL o viceversa, e tiene
-  impostazioni, avvii e task. La nuova posizione si verifica come all'aggiunta di un workspace e
-  non può essere quella di un altro workspace. Si rifiuta finché un task è in esecuzione o ha
-  ancora un worktree (il suo percorso punta alla vecchia cartella). Cambiando ambiente la shell
-  torna quella predefinita. Nessun file viene spostato e i tab già aperti restano dove sono.
-- **Project Setup riconosce i progetti Lampo.** Su un workspace Windows, per un repository PHP
-  registrato in [Lampo](https://github.com/necos98/lampo), Project Setup propone nei comandi di
-  `setup` e `cleanup` `lampo.exe worktree up`/`worktree down`: ogni worktree diventa un sito di
-  anteprima e viene rimosso a fine task. Con la consegna in parallelo e task che toccano lo schema
-  chiede se usare il database condiviso o uno per worktree (`fresh` o `clone:<db>`), avvertendo
-  che il `.env` copiato punta ancora al database del progetto padre.
-- **Variabili dei comandi nella sintassi giusta.** Project Setup scrive le variabili dei comandi
-  di `setup` e `cleanup` nella sintassi della shell del workspace: `%WORKTREE%` con
-  `shell: cmd` (Windows), `$WORKTREE` con `shell: sh` (WSL, Linux, macOS). Le istruzioni MCP dicono il
-  sistema reale e la shell (`Proj (linux, /home/u/p, shell: sh)`); `kind` in `workspaces.json` resta
-  `windows` per il target locale.
-- **Chi ha già le impostazioni.** Nulla da migrare: i file di impostazioni non cambiano. La skill
-  `project-setup` aggiornata arriva con l'aggiornamento del pacchetto dell'agente, Claude Code e
-  OpenCode (prontezza «da aggiornare» finché non lo si aggiorna); le configurazioni già proposte
-  o salvate restano come sono.
+- **Changing a workspace's folder.** In the workspace's "⋯" menu, "Change folder…" links the
+  workspace to another folder, even switching from Windows to WSL or vice versa, keeping settings,
+  launches, and tasks. The new location is verified as when adding a workspace and can't be another
+  workspace's. It's refused while a task is running or still has a worktree (its path points at the
+  old folder). Changing environment resets the shell to the default. No files are moved and already
+  open tabs stay where they are.
+- **Project Setup recognises Lampo projects.** On a Windows workspace, for a PHP repository
+  registered in [Lampo](https://github.com/necos98/lampo), Project Setup proposes
+  `lampo.exe worktree up`/`worktree down` in the `setup` and `cleanup` commands: every worktree
+  becomes a preview site and is removed at task end. With parallel delivery and tasks touching the
+  schema it asks whether to use the shared database or one per worktree (`fresh` or `clone:<db>`),
+  warning that the copied `.env` still points at the parent project's database.
+- **Command variables in the right syntax.** Project Setup writes the `setup` and `cleanup` command
+  variables in the workspace shell's syntax: `%WORKTREE%` with `shell: cmd` (Windows), `$WORKTREE`
+  with `shell: sh` (WSL, Linux, macOS). The MCP instructions state the real system and shell
+  (`Proj (linux, /home/u/p, shell: sh)`); `kind` in `workspaces.json` stays `windows` for the local
+  target.
+- **Who already has the settings.** Nothing to migrate: the settings files don't change. The updated
+  `project-setup` skill arrives with the agent package update, Claude Code and OpenCode (readiness
+  "to update" until you update it); already-proposed or saved configurations stay as they are.
 
-### v0.26.0: goal (obiettivi) e Headroom
+### v0.26.0: goals and Headroom
 
-- **Goal sopra i task.** Le proposte possono nascere dentro un **goal**: un obiettivo con il suo
-  branch `goal/<id>` per repository, da cui partono i worktree dei task e in cui si integrano con
-  un fast-forward. La board mostra fase e giro del goal, la sezione «Serve a te», il filtro per
-  goal e il dettaglio con registro delle decisioni e note. Il design è in `docs/GOALS.MD`.
-- **Consegna del goal.** Un goal pronto si consegna sulla base come lotto unico con il pulsante
-  «Consegna» (o da solo con la consegna automatica): un task di consegna riallinea, ripete la
-  verifica, applica la modalità del workspace (PR, fast-forward locale o push) e chiude il goal
-  con il rapporto finale e la notifica «Goal consegnato».
-- **Correzione automatica con tetto.** Per ogni goal si può scegliere quanti giri (0–3, di serie
-  0) di correzioni proposte dal revisore l'app accetta da sola; oltre il tetto il goal aspetta
-  l'utente.
-- **Follow-up raccolti.** Alla chiusura del goal i follow-up dei report e i findings delle review
-  si raccolgono nel goal; da «Serve a te» si scartano o si mandano all'Intake.
-- **Perché un task è fallito.** I task falliti mostrano il motivo (worker fallito, uscito,
-  fermato, interrotto, avvio fallito) e quelli in coda bloccati da un task fallito lo dicono con
-  «bloccato da». I worker ricevono nel `get_task` i report delle dipendenze e il contesto del goal.
-- **Headroom (solo Windows, solo Claude Code).** In Impostazioni › Integrazioni si attiva
-  [Headroom](https://github.com/headroomlabs-ai/headroom): worker, Bot e avvii integrati di Claude
-  Code su Windows passano dal proxy locale (porta di serie 8787) con `ANTHROPIC_BASE_URL`. Con il
-  proxy spento o con `ANTHROPIC_BASE_URL` già impostato la sessione parte diretta con un avviso.
-  La dashboard si apre in una finestra dedicata dalla barra dei mondi o dal piede della sidebar.
-  WSL e OpenCode restano esclusi.
-- **Chi ha già i file.** I file delle board passano alla versione 3 dello schema (si aggiunge
-  l'elenco dei goal, nulla da fare). Una versione precedente dell'app li mette da parte come
-  `*.bak-<timestamp>`: i task creati dopo l'aggiornamento non sono leggibili da quella versione.
-  Le skill aggiornate (`task-intake` e le altre del flusso) arrivano con l'aggiornamento del
-  pacchetto dell'agente (prontezza «da aggiornare» finché non lo si aggiorna).
+- **Goals above tasks.** Proposals can be born inside a **goal**: an objective with its own
+  `goal/<id>` branch per repository, from which the task worktrees start and into which they're
+  integrated with a fast-forward. The board shows the goal's phase and round, the "Needs you"
+  section, the goal filter, and the detail with a log of decisions and notes. The design is in
+  `docs/GOALS.MD`.
+- **Goal delivery.** A ready goal is delivered onto the base as a single batch with the "Deliver"
+  button (or by itself with automatic delivery): a delivery task realigns, re-runs verification,
+  applies the workspace mode (PR, local fast-forward, or push), and closes the goal with the final
+  report and a "Goal delivered" notification.
+- **Automatic correction with a cap.** For each goal you can choose how many rounds (0–3, default 0)
+  of reviewer-proposed corrections the app accepts on its own; beyond the cap the goal waits for the
+  user.
+- **Collected follow-ups.** On goal close, the report follow-ups and the review findings are
+  collected into the goal; from "Needs you" they're discarded or sent to Intake.
+- **Why a task failed.** Failed tasks show the reason (worker failed, exited, stopped, interrupted,
+  start failed) and queued tasks blocked by a failed task say so with "blocked by". Workers receive
+  the dependency reports and the goal context in `get_task`.
+- **Headroom (Windows only, Claude Code only).** In Settings › Integrations you enable
+  [Headroom](https://github.com/headroomlabs-ai/headroom): workers, Bots, and integrated Claude Code
+  launches on Windows go through the local proxy (default port 8787) with `ANTHROPIC_BASE_URL`. With
+  the proxy off or `ANTHROPIC_BASE_URL` already set the session starts direct with a warning. The
+  dashboard opens in a dedicated window from the worlds bar or the sidebar footer. WSL and OpenCode
+  remain excluded.
+- **Who already has the files.** Board files move to schema version 3 (the goals list is added,
+  nothing to do). An earlier version of the app sets them aside as `*.bak-<timestamp>`: the tasks
+  created after the update aren't readable by that version. The updated skills (`task-intake` and the
+  others of the flow) arrive with the agent package update (readiness "to update" until you update
+  it).
 
-### v0.26.1: avvio automatico del proxy Headroom e goal secondo la consegna
+### v0.26.1: Headroom proxy autostart and goals following delivery
 
-- **Il proxy Headroom parte da solo.** Con Headroom attivo e «Avvia il proxy automaticamente»
-  acceso (di serie), l'app lancia `headroom proxy` sulla porta scelta all'avvio e quando si
-  attiva l'integrazione; l'eseguibile si può indicare a mano se non è nel `PATH`. L'output va in
-  `logs/headroom-proxy.log`. Il proxy impiega circa un minuto a rispondere: la scheda mostra
-  «Proxy in avvio…», i worker lo aspettano fino a 120 s, i terminali interattivi aperti nel
-  frattempo partono diretti con un avviso e lo usano dalla sessione successiva. L'app ferma il
-  proxy che ha avviato quando si chiude o quando si spegne l'integrazione; un proxy avviato a
-  mano o da altri non viene mai toccato.
-- **I goal seguono la configurazione di consegna.** Con `parallel: false` (e sempre con le
-  modalità commit e push) un goal nuovo lavora in place: i suoi task partono uno alla volta sul
-  branch corrente e consegnano subito con la modalità del workspace, senza branch `goal/` né
-  worktree; il goal si chiude appena pronto, senza «Consegna». Con worktree attive resta il
-  comportamento della v0.26.0. I goal già esistenti non cambiano.
+- **The Headroom proxy starts by itself.** With Headroom active and "Start the proxy automatically"
+  on (default), the app launches `headroom proxy` on the chosen port at startup and when the
+  integration is enabled; the executable can be set by hand if it's not in the `PATH`. Output goes to
+  `logs/headroom-proxy.log`. The proxy takes about a minute to answer: the card shows "Proxy
+  starting…", workers wait for it up to 120 s, interactive terminals opened meanwhile start direct
+  with a warning and use it from the next session. The app stops the proxy it started when it closes
+  or when the integration is disabled; a proxy started by hand or by others is never touched.
+- **Goals follow the delivery configuration.** With `parallel: false` (and always with commit and
+  push modes) a new goal works in place: its tasks start one at a time on the current branch and
+  deliver immediately with the workspace mode, without `goal/` branches or worktrees; the goal closes
+  as soon as it's ready, without "Deliver". With worktrees active, the v0.26.0 behaviour remains.
+  Existing goals don't change.
 
-### v0.27.0: integrazione con Pi
+### v0.27.0: Pi integration
 
-- **Pi come terzo coding agent.** Pi (pi coding agent, solo la 1.x) si abilita in
-  **Impostazioni → Generale → Integrazioni** e si installa dalla riga dell'ambiente. Il pacchetto
-  è un'estensione in `extensions/cli-companion-notify/` dentro la cartella dell'agente
-  (`PI_CODING_AGENT_DIR` o `~/.pi/agent`): nessun file di configurazione di Pi viene toccato, e un
-  `pi` lanciato fuori da cli-companion funziona come prima.
-- **Cosa funziona con Pi**: notifiche di fine turno e di domanda, server MCP, skill dei preset,
-  ripresa delle sessioni (`--session`), worker e Bot, consumi della sessione. I modelli si
-  scrivono `provider/modello`; l'effort diventa `--thinking`.
-- **Pi non ha permessi.** I worker in modalità Plan hanno solo gli strumenti di lettura
-  (`--tools read,grep,find,ls`, più quelli MCP); nelle altre modalità lavorano senza conferme. I
-  limiti del piano non sono mostrati.
+- **Pi as a third coding agent.** Pi (pi coding agent, 1.x only) is enabled in **Settings → General →
+  Integrations** and installed from the environment's row. The package is an extension in
+  `extensions/cli-companion-notify/` inside the agent's folder (`PI_CODING_AGENT_DIR` or
+  `~/.pi/agent`): no Pi configuration file is touched, and a `pi` launched outside cli-companion
+  works as before.
+- **What works with Pi**: end-of-turn and question notifications, MCP server, preset skills, session
+  resume (`--session`), workers and Bots, session usage. Models are written `provider/model`; effort
+  becomes `--thinking`.
+- **Pi has no permissions.** Workers in Plan mode only have the read tools
+  (`--tools read,grep,find,ls`, plus the MCP ones); in the other modes they work without prompts.
+  Plan limits aren't shown.
 
-### v0.28.0: via i goal, Pi passa da Headroom
+### v0.28.0: goals removed, Pi through Headroom
 
-- **I goal non ci sono più.** Spariscono goal, branch `goal/`, task di consegna e pulsante
-  «Consegna», correzione automatica a giri e follow-up alla chiusura, insieme a filtro,
-  raggruppamento e dettaglio del goal e alle voci relative in «Serve a te». Le proposte dell'Intake
-  sono di nuovo task semplici con le loro dipendenze. Restano il motivo del fallimento, il
-  «bloccato da» e il passaggio dei report delle dipendenze ai task che ne dipendono.
-- **Board esistenti.** Al primo avvio la board passa allo schema 4: i goal e i task di consegna
-  vengono tolti, i task che stavano in un goal restano come task normali con il loro stato. Un
-  worktree rimasto su un branch `goal/<id>` viene rimosso, ma il branch non viene mai cancellato:
-  se conteneva lavoro integrato e non consegnato, è ancora lì. Meglio aggiornare senza goal in
-  corso.
-- **Pi passa dal proxy Headroom.** Con Headroom attivo, l'estensione di Pi ridireziona sul proxy
-  i provider Anthropic e quelli OpenAI-compatibili il cui `baseUrl` coincide con l'**Upstream
-  OpenAI** (nuovo campo delle impostazioni di Headroom, per esempio `https://api.deepseek.com`).
-  Claude Code continua con `ANTHROPIC_BASE_URL`; OpenCode parte diretto.
+- **Goals are gone.** Goals, `goal/` branches, delivery tasks, and the "Deliver" button disappear,
+  along with round-based automatic correction and close follow-ups, and the goal filter, grouping,
+  detail, and related "Needs you" entries. Intake proposals are again plain tasks with their
+  dependencies. The failure reason, the "blocked by", and the passing of dependency reports to
+  dependent tasks remain.
+- **Existing boards.** On first launch the board moves to schema 4: goals and delivery tasks are
+  removed, the tasks that were in a goal remain as normal tasks with their state. A worktree left on
+  a `goal/<id>` branch is removed, but the branch is never deleted: if it contained integrated,
+  undelivered work, it's still there. Better to update with no goals in progress.
+- **Pi goes through the Headroom proxy.** With Headroom active, Pi's extension redirects to the proxy
+  the Anthropic providers and the OpenAI-compatible ones whose `baseUrl` matches the **OpenAI
+  upstream** (a new field of the Headroom settings, e.g. `https://api.deepseek.com`). Claude Code
+  continues with `ANTHROPIC_BASE_URL`; OpenCode starts direct.
 
-### v0.28.1: Headroom non comprime più i tool di cli-companion
+### v0.28.1: Headroom no longer compresses cli-companion tools
 
-- **Fine del loop «non ho letto il task».** Il proxy Headroom comprimeva il risultato di `get_task`:
-  il modello lo recuperava, il proxy lo ricomprimeva alla richiesta successiva e il modello tornava a
-  credere di non aver letto il task, si scusava e ricominciava. Ora l'app avvia il proxy con
-  `--protect-tool-results`, che esclude dalla compressione tutti i tool MCP di cli-companion per
-  qualunque agente (Claude Code, Pi, OpenCode). Effetto collaterale di Headroom: anche i risultati
-  vecchi di Read/Grep/Edit restano interi, quindi si risparmia un po' meno ma il contesto è affidabile.
-- **Proxy avviati fuori dall'app.** Un proxy avviato a mano, o rimasto orfano dopo un crash, non
-  riceve l'opzione: va fermato (l'app ne avvia uno nuovo) oppure avviato con
+- **End of the "I didn't read the task" loop.** The Headroom proxy compressed the result of
+  `get_task`: the model recovered it, the proxy recompressed it on the next request, and the model
+  again believed it hadn't read the task, apologised, and restarted. Now the app starts the proxy
+  with `--protect-tool-results`, which excludes from compression all the cli-companion MCP tools for
+  every agent (Claude Code, Pi, OpenCode). Headroom side effect: even old Read/Grep/Edit results stay
+  whole, so a little less is saved but the context is reliable.
+- **Proxies started outside the app.** A proxy started by hand, or left orphaned after a crash,
+  doesn't receive the option: stop it (the app starts a new one) or start it with
   `HEADROOM_PROTECT_TOOL_RESULTS=*cli-companion*`.
 
-### v0.31.1 — Codex CLI e Linux
+### v0.31.1 — Codex CLI and Linux
 
-- Codex CLI per terminali, Bot e worker, con profilo dedicato, MCP, skill, notifiche e ripresa.
-  [Configurazione e limiti](../README.md#codex-cli).
-- La barra di stato mostra i limiti di Codex a 5 ore e settimanali quando il piano li comunica.
-- Pacchetti Linux x86-64 per installazione manuale e installer Windows x64 con aggiornamento firmato.
-- La vista Progetto e il Bot Project Manager collegano obiettivi e task della board.
+- Codex CLI for terminals, Bots, and workers, with a dedicated profile, MCP, skills, notifications,
+  and resume. [Configuration and limits](../README.md#codex-cli).
+- The status bar shows Codex's 5-hour and weekly limits when the plan reports them.
+- Linux x86-64 packages for manual installation and a Windows x64 installer with signed updates.
+- The Project view and the Project Manager Bot connect goals and board tasks.
 
-### v0.31.2 — il profilo di Codex resta installato
+### v0.31.2 — the Codex profile stays installed
 
-- Codex salva nel profilo `cli-companion.config.toml` modello, hook approvati, progetti fidati e
-  tool approvati. L'app lo dava per non installato e la reinstallazione lo rifiutava con
-  "esiste già o è stato modificato". Ora installazione e aggiornamento riscrivono solo il server MCP
-  `cli-companion` e i suoi hook, lasciando il resto; gli hook già approvati restano approvati se
-  l'eseguibile non cambia. Non serve spostare il profilo esistente: basta aggiornare l'app.
+- Codex saves model, approved hooks, trusted projects, and approved tools in the
+  `cli-companion.config.toml` profile. The app treated it as not installed and reinstallation
+  refused it with "already exists or was modified". Now installation and update rewrite only the
+  `cli-companion` MCP server and its hooks, leaving the rest; already-approved hooks stay approved if
+  the executable doesn't change. No need to move the existing profile: just update the app.
 
-### v1.1.0 — stand-by, coda globale, favicon, predefiniti e suoni
+### v1.1.0 — standby, global queue, project icons, defaults and sounds
 
-- **Stand-by dei task.** Un task può restare pronto senza partire finché non lo rilasci: "Metti in
-  stand-by" su un task in coda, "Accetta in stand-by" su una proposta, "Riprova in stand-by" su un
-  fallito. Al rilascio torna in fondo alla coda. Compare in Coda, Bacheca, dettaglio, In attesa di te
-  e Home (#6).
-- **Coda globale.** In Impostazioni › App › Orari la nuova "Modalità della coda" sceglie tra Per
-  progetto (come prima) e Globale, con un limite di task in corso fra tutti i workspace. In Globale la
-  Home mostra la coda unica, da riordinare trascinando, con "In cima" o con Alt+↑/↓ (#9).
-- **Favicon dei progetti** nella sidebar e nell'intestazione del workspace, cercata solo dentro il
-  progetto, mai in rete (#8).
-- **Predefiniti per i nuovi workspace**: livello dei permessi dei worker e consegna, in Impostazioni ›
-  App › Workspace › Nuovi workspace. Valgono solo per i workspace aggiunti dopo (#7).
-- **Suoni personalizzati**: il ding di fine lavoro e il richiamo "serve una risposta" si sostituiscono
-  con un file audio o una registrazione dal microfono, al massimo 8 secondi (Impostazioni › App ›
-  Generale › Suoni) (#10).
-- **Formato dei dati.** Le board passano allo schema 6 (stato stand-by e rango globale dei task). Una
-  versione precedente dell'app, se riaperta, mette da parte la board come "più recente" invece di
-  leggerla male: il downgrade non è supportato.
+- **Task standby (#6)** lets you hold a queued task, accept a proposal on standby or retry a failed
+  task on standby. Release adds it to the back of the queue.
+- **Global queue (#9)** adds a shared concurrency limit in Settings → App → Hours. Reorder tasks
+  on Home by dragging, moving to the top or pressing Alt+↑/↓. Per-project queues remain the default.
+- **Project icons (#8)** appear in the sidebar and workspace header. Lookup stays inside the project.
+- **New workspace defaults (#7)** for delivery and worker permissions apply only to future workspaces.
+- **Custom sounds (#10)** replace either notification with an audio file or microphone recording
+  of up to eight seconds under Settings → App → General → Sounds.
+- **Storage compatibility** — board schema 6 adds standby and global rank. Older versions set newer
+  boards aside. Downgrading is unsupported.
 
-## 6. Checklist release
+### v1.2.0 — chat drafts, reasoning controls and usage
 
-- [ ] `updater.config.json`: `owner`/`repo` reali
-- [ ] versione aggiornata con `npm run bump -- X.Y.Z` (package.json, Cargo.toml e
-      lockfile; il test `updater: versioni sincronizzate` fallisce se divergono)
-- [ ] `npm test` verde in locale
-- [ ] tag `vX.Y.Z` creato e pushato, Release apparsa su GitHub
-- [ ] secret `TAURI_SIGNING_PRIVATE_KEY` / `_PASSWORD` presenti su GitHub
-- [ ] asset attesi presenti (setup + `.sig` + `latest.json` + exe + `.sha256`)
-- [ ] `latest.json` raggiungibile da `releases/latest/download/latest.json`
-- [ ] smoke test: da un'installazione precedente, «Controlla aggiornamenti»
-      rileva la nuova versione e «Aggiorna e riavvia» la installa
+> [!WARNING]
+> New manual Codex sessions start with full access. Codex can execute commands without approval prompts or sandbox restrictions. Use this mode only in trusted workspaces. Automated workers keep their configured permission policy.
+
+- Compose a prompt, attach files and choose a model and reasoning level before the agent starts. The first send launches the session.
+- The New Session menu is shorter and reasoning levels have a separate selector.
+- Click the context ring to see capacity, usage, remaining context and input/output tokens where the provider reports them.
+- Chat messages appear immediately. Claude Code can recover history when a transcript becomes readable after startup.
+- Compact dialogs and English project documentation.
+
+## 6. Release checklist
+
+- [ ] `updater.config.json`: real `owner`/`repo`
+- [ ] version updated with `npm run bump -- X.Y.Z` (package.json, Cargo.toml, and lockfiles; the
+      `updater: versioni sincronizzate` test fails if they diverge)
+- [ ] `npm test` green locally
+- [ ] `vX.Y.Z` tag created and pushed, Release appeared on GitHub
+- [ ] secrets `TAURI_SIGNING_PRIVATE_KEY` / `_PASSWORD` present on GitHub
+- [ ] expected assets present (setup + `.sig` + `latest.json` + exe + `.sha256`)
+- [ ] `latest.json` reachable from `releases/latest/download/latest.json`
+- [ ] smoke test: from a previous installation, "Check for updates" detects the new version and
+      "Update and restart" installs it

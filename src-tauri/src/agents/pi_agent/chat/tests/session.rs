@@ -7,7 +7,7 @@ use crate::agents::pi_agent::chat::protocol::{abort_line, send_line, ATTACH, COM
 use crate::agents::pi_agent::chat::session::PiChat;
 use crate::agents::{ChatSession, ChatSink};
 use crate::chat::outgoing::{OutgoingAttachment, ATTACHMENTS_HEADER};
-use crate::chat::{ChatCommand, ChatEvent, ChatItem, NoticeLevel, OutgoingMessage, PermissionDecision};
+use crate::chat::{ChatCommand, ChatEvent, ChatItem, ChatOrigin, NoticeLevel, OutgoingMessage, PermissionDecision};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -45,6 +45,19 @@ fn has_notice(events: &Events, wanted: NoticeLevel) -> bool {
         ChatEvent::Upsert { item: ChatItem::Notice { level, .. } } => *level == wanted,
         _ => false,
     })
+}
+
+/// Gli id dei messaggi dell'utente emessi, in ordine (un `Upsert` per riga).
+fn user_ids(events: &Events) -> Vec<String> {
+    events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|event| match event {
+            ChatEvent::Upsert { item: ChatItem::User { id, .. } } => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Il testo dell'ultimo upsert della risposta `id`, se c'e'.
@@ -99,8 +112,42 @@ fn the_chat_links_on_the_hello_mirrors_history_and_live_events_and_sends_command
 }
 
 #[test]
+fn a_sent_message_appears_immediately_and_the_echo_replaces_it_without_duplication() {
+    let mut bridge = Bridge::start();
+    let (chat, events) = chat();
+    link(&bridge, &chat);
+
+    assert!(user_ids(&events).is_empty());
+    send(&chat, "ciao").unwrap();
+    assert_eq!(user_ids(&events), ["user:local:1"], "l'anteprima arriva subito");
+
+    bridge.emit(r#"{"t":"msg_start","m":{"role":"user","ts":123,"text":"ciao","origin":"chat"}}"#);
+    wait_until("eco sostituita", || user_ids(&events).len() == 2);
+    assert_eq!(user_ids(&events), ["user:local:1", "user:local:1"], "l'eco riusa l'id e non duplica");
+
+    let last_user = {
+        let events = events.lock().unwrap();
+        events
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                ChatEvent::Upsert { item: ChatItem::User { id, text, origin, .. } } => {
+                    Some((id.clone(), text.clone(), *origin))
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(last_user, ("user:local:1".to_string(), "ciao".to_string(), ChatOrigin::Chat));
+
+    chat.close();
+    bridge.finish();
+}
+
+#[test]
 fn commands_before_the_link_or_with_bad_content_are_refused_with_a_reason() {
     let (chat, _events) = chat();
+    assert!(!chat.ready_to_send());
     let unlinked = send(&chat, "ciao").unwrap_err();
     assert!(unlinked.contains("non e' ancora collegato"), "{unlinked}");
     assert!(chat.send(ChatCommand::Interrupt).unwrap_err().contains("non e' ancora collegato"));
@@ -116,6 +163,7 @@ fn the_largest_message_full_of_escapes_still_reaches_the_extension() {
     let mut bridge = Bridge::start();
     let (chat, _events) = chat();
     link(&bridge, &chat);
+    assert!(chat.ready_to_send());
     // Ogni carattere di controllo diventa 6 byte in JSON: la riga supera di molto i vecchi 64 KiB.
     let heavy = "\x01".repeat(SEND_TEXT_MAX);
     let line = send_line(&heavy);

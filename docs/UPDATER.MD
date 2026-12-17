@@ -1,65 +1,59 @@
 # Updater (tauri-plugin-updater)
 
-L'app si aggiorna con il plugin ufficiale `tauri-plugin-updater` (Tauri v2):
-aggiornamenti **firmati** (minisign), installer NSIS in modalità `passive` e
-riavvio automatico. La CLI `--check-update` resta un controllo leggero a parte.
+The app updates itself with the official `tauri-plugin-updater` plugin (Tauri v2): **signed**
+updates (minisign), the NSIS installer in `passive` mode, and automatic restart. The
+`--check-update` CLI remains a separate lightweight check.
 
-## Come funziona
+## How it works
 
-1. All'avvio (e col pulsante «Controlla aggiornamenti» in Impostazioni →
-   Aggiornamenti) la GUI chiama `check()`, che scarica
+1. On launch (and with the "Check for updates" button in Settings → Updates) the GUI calls
+   `check()`, which downloads
    `https://github.com/necos98/cli-companion/releases/latest/download/latest.json`
-   e confronta la versione con quella installata.
-2. Se c'è una versione più nuova compare il pallino su «Impostazioni» e il
-   pannello mostra versione, data e note brevi.
-3. «Aggiorna e riavvia» chiama `downloadAndInstall`: scarica il setup NSIS
-   (barra di progresso), verifica la **firma** con la chiave pubblica in
-   `tauri.conf.json` e lancia l'installer in modalità `passive` (solo barra di
-   avanzamento, nessuna domanda). Su Windows l'app si chiude da sola quando
-   parte l'installer e viene riaperta a fine installazione; `relaunch()` è il
-   fallback se il processo è ancora vivo.
-4. **MCP server**: al riavvio i server MCP delle sessioni agent aperte vengono
-   riavviati (le sessioni perdono la connessione MCP finché l'app non riparte).
-   La UI lo segnala accanto al pulsante.
+   and compares the version with the installed one.
+2. If a newer version exists, a dot appears on "Settings" and the panel shows version, date, and
+   brief notes.
+3. "Update and restart" calls `downloadAndInstall`: it downloads the NSIS setup (progress bar),
+   verifies the **signature** with the public key in `tauri.conf.json`, and runs the installer in
+   `passive` mode (progress bar only, no prompts). On Windows the app closes itself when the
+   installer starts and is reopened at the end; `relaunch()` is the fallback if the process is still
+   alive.
+4. **MCP server**: on restart, the MCP servers of open agent sessions are restarted (the sessions
+   lose the MCP connection until the app is back). The UI says so next to the button.
 
-## File coinvolti
+## Files involved
 
-| File | Ruolo |
+| File | Role |
 |---|---|
 | `src-tauri/tauri.conf.json` | `bundle.targets=["nsis"]`, `createUpdaterArtifacts`, `plugins.updater` (`pubkey`, `endpoints`, `windows.installMode=passive`) |
-| `src-tauri/capabilities/default.json` | Permessi `updater:default` e `process:allow-restart` |
-| `src-tauri/src/lib.rs` | Registra i plugin `updater` e `process` |
-| `src/components/UpdateCheck.tsx` | Pannello GUI: check, progresso, installazione, riavvio |
-| `src/App.tsx` | Check silenzioso all'avvio (pallino su Impostazioni) |
-| `.github/workflows/build-windows.yml` | Build firmata + generazione `latest.json` + Release |
-| `src-tauri/src/updater.rs` | Solo CLI `--check-update` (nessun download/installazione) |
-| `updater.config.json` | `owner`/`repo` per la CLI (la GUI non lo usa) |
-| `src/lib/updater.ts` | Confronto versioni, in parità con il Rust |
-| `tests/updater.test.mjs` | Test: config, sync versioni, integrazione plugin, vettori |
+| `src-tauri/capabilities/default.json` | `updater:default` and `process:allow-restart` permissions |
+| `src-tauri/src/lib.rs` | Registers the `updater` and `process` plugins |
+| `src/components/UpdateCheck.tsx` | GUI panel: check, progress, install, restart |
+| `src/App.tsx` | Silent check on launch (dot on Settings) |
+| `.github/workflows/build-windows.yml` | Signed build + `latest.json` generation + Release |
+| `src-tauri/src/updater.rs` | Only the `--check-update` CLI (no download/install) |
+| `updater.config.json` | `owner`/`repo` for the CLI (the GUI doesn't use it) |
+| `src/lib/updater.ts` | Version comparison, in parity with Rust |
+| `tests/updater.test.mjs` | Tests: config, version sync, plugin integration, vectors |
 
-## Chiave di firma
+## Signing key
 
-Gli update sono firmati con una chiave minisign generata con
-`npx tauri signer generate`.
+Updates are signed with a minisign key generated with `npx tauri signer generate`.
 
-- **Chiave pubblica**: in `plugins.updater.pubkey` di `tauri.conf.json`
-  (committata, è pubblica).
-- **Chiave privata**: in locale `~/.tauri/cli-companion.key` (password in
-  `~/.tauri/cli-companion.key.password`). **Non va mai committata** né copiata
-  nel repository o nei log.
-- **Secret GitHub** (Settings → Secrets and variables → Actions):
-  - `TAURI_SIGNING_PRIVATE_KEY`: contenuto del file `.key`;
-  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: password della chiave.
-- **Se la chiave privata va persa** (o la password) le installazioni esistenti
-  non potranno più verificare nuovi aggiornamenti: servirebbe una nuova coppia
-  di chiavi e un'installazione manuale una tantum su ogni macchina. Tenere un
-  backup sicuro fuori dal repository.
+- **Public key**: in `plugins.updater.pubkey` of `tauri.conf.json` (committed; it's public).
+- **Private key**: locally at `~/.tauri/cli-companion.key` (password in
+  `~/.tauri/cli-companion.key.password`). **Never commit it** or copy it into the repository or
+  logs.
+- **GitHub secrets** (Settings → Secrets and variables → Actions):
+  - `TAURI_SIGNING_PRIVATE_KEY`: contents of the `.key` file;
+  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the key's password.
+- **If the private key is lost** (or the password), existing installations can no longer verify new
+  updates: a new key pair and a one-off manual install on every machine would be needed. Keep a
+  safe backup outside the repository.
 
 ## latest.json
 
-Generato dalla CI (formato statico del plugin) e pubblicato come asset della
-Release; l'endpoint `releases/latest/download/latest.json` punta sempre
-all'ultima release.
+Generated by CI (the plugin's static format) and published as a Release asset; the
+`releases/latest/download/latest.json` endpoint always points at the latest release.
 
 ```json
 {
@@ -68,38 +62,36 @@ all'ultima release.
   "pub_date": "2026-01-01T12:00:00Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "<contenuto di cli-companion_0.8.1_x64-setup.exe.sig>",
+      "signature": "<contents of cli-companion_0.8.1_x64-setup.exe.sig>",
       "url": "https://github.com/necos98/cli-companion/releases/download/v0.8.1/cli-companion_0.8.1_x64-setup.exe"
     },
-    "windows-x86_64-nsis": { "...": "stesso contenuto" }
+    "windows-x86_64-nsis": { "...": "same contents" }
   }
 }
 ```
 
-- `version` viene da `Cargo.toml` (senza `v`; `tauri.conf.json` la eredita); il tag della Release deve
-  essere `v<version>`.
-- Il file è UTF-8 **senza BOM**; se il `.sig` manca la CI fallisce.
-- Asset di ogni Release: `*-setup.exe`, `*-setup.exe.sig`, `*-setup.exe.sha256`,
-  `latest.json`, `cli-companion.exe` (+ `.sha256`). Niente più MSI: due tipi di
-  installer creavano installazioni e collegamenti duplicati.
+- `version` comes from `Cargo.toml` (without `v`; `tauri.conf.json` inherits it); the Release tag
+  must be `v<version>`.
+- The file is UTF-8 **without BOM**; if the `.sig` is missing, CI fails.
+- Assets of every Release: `*-setup.exe`, `*-setup.exe.sig`, `*-setup.exe.sha256`, `latest.json`,
+  `cli-companion.exe` (+ `.sha256`). No more MSI: two installer types created duplicated
+  installations and shortcuts.
 
-## CLI `--check-update` (leggera)
+## CLI `--check-update` (lightweight)
 
-`cli-companion --check-update [--json]` interroga
-`GET /repos/{owner}/{repo}/releases/latest` via `curl`, confronta il `tag_name`
-con la versione locale e stampa l'esito. Non scarica né installa nulla.
-Exit: `0` aggiornato, `2` update disponibile, `1` errore. Le build release
-Windows non hanno console: usare `cargo run -- --check-update`.
+`cli-companion --check-update [--json]` queries `GET /repos/{owner}/{repo}/releases/latest` via
+`curl`, compares the `tag_name` with the local version, and prints the result. It downloads and
+installs nothing. Exit: `0` up to date, `2` update available, `1` error. Release Windows builds have
+no console: use `cargo run -- --check-update`.
 
-- Config: `updater.config.json` (`owner`/`repo`/`apiUrl`), compilato nel binario;
-  override via env `CLI_COMPANION_UPDATE_OWNER` / `_REPO` / `_API_URL`.
-- Richiede `curl` nel PATH (`curl.exe` su Windows 10+); override
-  `CLI_COMPANION_UPDATER_CURL`. Hook per test: `CLI_COMPANION_UPDATE_LATEST_URL`.
+- Config: `updater.config.json` (`owner`/`repo`/`apiUrl`), compiled into the binary; overrides via
+  env `CLI_COMPANION_UPDATE_OWNER` / `_REPO` / `_API_URL`.
+- Requires `curl` in the PATH (`curl.exe` on Windows 10+); override `CLI_COMPANION_UPDATER_CURL`.
+  Test hook: `CLI_COMPANION_UPDATE_LATEST_URL`.
 
-## Versione
+## Version
 
-La versione locale vive in `package.json` e `src-tauri/Cargo.toml`
-(`tauri.conf.json` non ha `version`: Tauri usa quella di Cargo.toml).
-Si cambia solo con `npm run bump -- X.Y.Z`, che aggiorna anche `package-lock.json`
-e `src-tauri/Cargo.lock`; il test `updater: versioni sincronizzate` fallisce se
-divergono.
+The local version lives in `package.json` and `src-tauri/Cargo.toml` (`tauri.conf.json` has no
+`version`: Tauri uses Cargo.toml's). It's changed only with `npm run bump -- X.Y.Z`, which also
+updates `package-lock.json` and `src-tauri/Cargo.lock`; the `updater: versioni sincronizzate` test
+fails if they diverge.

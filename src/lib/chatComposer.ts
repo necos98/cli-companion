@@ -111,6 +111,8 @@ const EFFORT_LABELS: Readonly<Record<string, string>> = {
   high: "Alto",
   xhigh: "Molto alto",
   max: "Massimo",
+  ultra: "Ultra",
+  persistent: "Persistente",
 };
 
 export function effortLabel(effort: string): string {

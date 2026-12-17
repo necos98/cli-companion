@@ -191,6 +191,28 @@ describe("restoredTabs", () => {
     tabs,
   });
 
+  it("mantiene in sospeso un nuovo tab chat salvato prima del primo invio", () => {
+    const saved = savedTab("t1", {
+      launchId: "builtin:claude-code",
+      agentId: "claude-code",
+      command: "claude",
+      pendingLaunch: true,
+    });
+    const { tabs } = restoredTabs(dataOf([saved]), [], POOL, [CLAUDE], first);
+    assert.equal(tabs[0].pendingLaunch, true);
+    assert.equal(tabs[0].restored, undefined);
+    assert.equal(toSessionTab(tabs[0], undefined, true).pendingLaunch, true);
+  });
+
+  it("ripristina il modello e il ragionamento scelti al lancio", () => {
+    const launchSettings = { model: "test-model", effort: "high" };
+    const launched = tab("t1", "w1", { agentId: "claude-code", launchSettings });
+    const json = buildSessionJson([launched], {}, layoutOf(launched), true);
+    const data = parseSession(json, new Set(["w1"]));
+    const { tabs } = restoredTabs(data, [], POOL, [CLAUDE], first);
+    assert.deepEqual(tabs[0].launchSettings, launchSettings);
+  });
+
   it("riporta chiave, avvio, comando di ripresa e marca il tab come ripristinato", () => {
     const data = dataOf([
       savedTab("t1", {
