@@ -412,6 +412,19 @@ below, per version, before the tag.
 - Chat messages appear immediately. Claude Code can recover history when a transcript becomes readable after startup.
 - Compact dialogs and English project documentation.
 
+### v1.4.0 — workspace search, Home icons and defaults for every workspace
+
+- **Workspace search** in the sidebar and on Home filters by workspace or folder name, ignoring case
+  and accents. Enter opens the first result, Esc clears the field.
+- **Project icons on Home.** Workspace cards show the project's favicon. Without one, the app looks for
+  the project icon (Tauri icons, `apple-touch-icon.png`, `icon.*`, `logo.*`) and then shows the initials.
+  Lookup stays inside the project.
+- **New workspace defaults are easier to find (#15)**: worker permissions and delivery are now at the top
+  of Settings → App → Workspace.
+- **Apply the defaults to every workspace (#15).** "Applica a tutti i workspace" copies worker permissions
+  and delivery to all existing workspaces, archived ones included, after a confirmation. It applies to
+  tasks started from then on and can't be undone; the other workspace settings don't change.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`
