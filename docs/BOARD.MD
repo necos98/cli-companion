@@ -443,7 +443,8 @@ removal).
 
 ## Delivery (workspace setting)
 
-New workspaces copy delivery and worker permission defaults from Settings → App → Workspaces.
+New workspaces copy delivery and worker permission defaults from Settings → App → Workspaces, where
+the same values can also be applied to all existing workspaces.
 Factory defaults are `commit` and `accept-edits`. Later changes leave existing workspaces intact.
 
 New `Workspace` field `delivery` (`#[serde(default)]`), Tauri command `set_delivery(id, delivery) ->

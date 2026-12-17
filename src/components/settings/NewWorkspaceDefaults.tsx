@@ -11,13 +11,15 @@ import { effectiveWorkerAgentId } from "../../lib/workerAgent";
 import { normalizeWorkerPermission } from "../../lib/workerPermission";
 import { configStore } from "../../stores/config";
 import { workspaceDefaultsStore } from "../../stores/workspaceDefaults";
+import ApplyDefaultsRow from "./ApplyDefaultsRow";
 import DeliveryOptionRows from "./DeliveryOptionRows";
 import WorkerPermissionRow from "./WorkerPermissionRow";
 import { SettingRow, SettingsGroup, rowSelectClass } from "./shared";
 
 /**
  * App › Workspace, gruppo “Nuovi workspace”: permessi dei worker e consegna copiati in ogni workspace quando lo si
- * aggiunge. Poi si cambiano nelle sue pagine Automazione e Consegna; quelli già presenti non cambiano.
+ * aggiunge. Poi si cambiano nelle sue pagine Automazione e Consegna; quelli già presenti cambiano solo con
+ * “Applica a tutti i workspace” (`ApplyDefaultsRow`).
  */
 export default function NewWorkspaceDefaults() {
   const defaults = useStore(workspaceDefaultsStore, (s) => s.defaults);
@@ -36,7 +38,7 @@ export default function NewWorkspaceDefaults() {
       <SettingsGroup>Nuovi workspace</SettingsGroup>
       <p className="pb-1 text-[12px] text-muted-foreground">
         Ogni workspace aggiunto da ora ne riceve una copia, che poi si cambia nelle sue pagine Automazione e Consegna.
-        Quelli già presenti non cambiano.
+        Quelli già presenti cambiano solo con “Applica a tutti i workspace”.
       </p>
       {!defaults && !loadError && <p className="py-3 text-[12px] text-muted-foreground">Caricamento…</p>}
       {loadError && <p className="py-3 text-xs text-destructive">{loadError}</p>}
@@ -64,6 +66,7 @@ export default function NewWorkspaceDefaults() {
             </select>
           </SettingRow>
           <DeliveryOptionRows delivery={defaults.delivery} onChange={(patch) => void saveDefaultDelivery(patch)} />
+          <ApplyDefaultsRow defaults={defaults} />
         </>
       )}
     </>

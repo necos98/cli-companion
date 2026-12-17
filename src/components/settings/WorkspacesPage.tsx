@@ -12,8 +12,8 @@ import NewWorkspaceDefaults from "./NewWorkspaceDefaults";
 import { SettingRow, SettingsGroup, workspaceWhere } from "./shared";
 
 /**
- * App › Workspace: tutti i workspace, archiviati compresi, con il collegamento alle loro impostazioni, e i predefiniti
- * dei nuovi workspace.
+ * App › Workspace: in cima i predefiniti dei nuovi workspace, poi tutti i workspace, archiviati compresi, con il
+ * collegamento alle loro impostazioni.
  */
 export default function WorkspacesPage() {
   const list = useStore(workspacesStore, (s) => s.list);
@@ -52,6 +52,9 @@ export default function WorkspacesPage() {
 
   return (
     <div className="flex flex-col">
+      <NewWorkspaceDefaults />
+
+      <SettingsGroup>I tuoi workspace</SettingsGroup>
       {active.length === 0 && archived.length === 0 && (
         <p className="text-[13px] text-muted-foreground">Nessun workspace. Aggiungi una cartella dalla sidebar.</p>
       )}
@@ -104,8 +107,6 @@ export default function WorkspacesPage() {
         </SettingRow>
       ))}
       {error && <p className="pt-2 text-xs text-destructive">{error}</p>}
-
-      <NewWorkspaceDefaults />
     </div>
   );
 }

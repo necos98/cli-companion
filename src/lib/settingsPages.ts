@@ -39,7 +39,7 @@ const APP_PAGES: readonly PageInfo[] = [
   {
     id: "workspaces",
     label: "Workspace",
-    description: "Tutti i workspace, anche quelli archiviati, e come nascono quelli nuovi.",
+    description: "Come nascono i workspace nuovi, e tutti quelli che hai, anche archiviati.",
   },
   { id: "updates", label: "Aggiornamenti", description: "Versione dell'app e plugin degli agenti." },
 ];

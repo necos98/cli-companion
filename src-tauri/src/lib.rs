@@ -110,6 +110,7 @@ pub fn run() {
             workspaces::get_workspace_defaults,
             workspaces::set_default_worker_permission,
             workspaces::set_default_delivery,
+            workspaces::apply_workspace_defaults,
             workspaces::rename_workspace,
             workspaces::set_workspace_location,
             workspaces::set_worker_permission,
