@@ -1571,8 +1571,15 @@ src/
   `hooks/useSessionPersistence.ts` (`flushBeforeExit`: saves session and scrollback), never a direct
   `destroy()`. Capabilities: `core:window:allow-{minimize, toggle-maximize, close, start-dragging,
   is-maximized}`.
+- `components/WorkspaceSearchField.tsx`: the "Cerca workspace…" field under the sidebar header and next to
+  the "Workspace" title of the Home (`shell/HomeView.tsx`), each with its own search
+  (`hooks/useWorkspaceSearch.ts`). It filters as you type by workspace name or folder name (the last path
+  segment, not the whole path: "projects" would match everything), ignoring case and accents and keeping
+  the user's order (`lib/workspaceSearch.ts`; words and normalisation in `lib/textSearch.ts`, shared with
+  the command palette). Enter opens the first match, Esc or the × clears the field; without workspaces
+  the field is not shown.
 - `components/sidebar/Sidebar.tsx` (260px; `AppSidebar.tsx` mounts it): a "WORKSPACE" header + "+"
-  (add workspace); a row = environment chip (`WIN`/`WSL`), name, mono path. The non-active rows are
+  (add workspace) and the search field; a row = environment chip (`WIN`/`WSL`), name, mono path. The non-active rows are
   compact (on hover: "+" new terminal, folder, the "⋯" menu); the selected workspace is a card with
   the list of its terminals (state, label, pin; click uses `focusTab`) and the split "+ Terminal"
   button (default launch) with a caret for the launches menu. The "⋯" menu: launches, "Manage

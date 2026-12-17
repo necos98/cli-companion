@@ -1,6 +1,8 @@
 // Palette dei comandi: filtro e navigazione da tastiera. Le voci (con le loro azioni) le costruisce il
 // componente; qui c'è solo la parte pura, testata con `node --test`.
 
+import { matchesWords, searchWords } from "./textSearch.ts";
+
 export type PaletteGroup = "Azioni" | "Vai a" | "Sessioni" | "Task";
 
 /** Ordine dei gruppi nella lista. */
@@ -19,26 +21,17 @@ export interface PaletteEntry {
 /** Quante voci mostra al massimo la lista. */
 export const PALETTE_MAX = 40;
 
-const normalize = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
 /**
  * Voci da mostrare per il testo cercato, raggruppate nell'ordine di `PALETTE_GROUPS`. Senza testo i task
  * non compaiono (sono troppi): si cercano per numero o titolo. Ogni parola cercata deve comparire
  * nell'etichetta, nel suggerimento o nelle parole chiave (senza badare a maiuscole e accenti).
  */
 export function filterPalette<T extends PaletteEntry>(entries: readonly T[], query: string): T[] {
-  const words = normalize(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   const matching =
     words.length === 0
       ? entries.filter((e) => e.group !== "Task")
-      : entries.filter((e) => {
-          const text = normalize(`${e.label} ${e.hint ?? ""} ${e.keywords ?? ""}`);
-          return words.every((w) => text.includes(w));
-        });
+      : entries.filter((e) => matchesWords(`${e.label} ${e.hint ?? ""} ${e.keywords ?? ""}`, words));
   const rank = (e: T) => PALETTE_GROUPS.indexOf(e.group);
   return matching
     .map((e, i) => ({ e, i }))

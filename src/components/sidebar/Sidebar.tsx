@@ -1,22 +1,27 @@
 import { memo, useEffect } from "react";
 import { Plus } from "lucide-react";
 import { openAddWorkspace } from "../../app/actions/settings";
+import { openWorkspace } from "../../app/actions/view";
 import { useStore } from "../../hooks/useStore";
 import { useViewWorkspaceId } from "../../hooks/useView";
+import { useWorkspaceSearch } from "../../hooks/useWorkspaceSearch";
+import { noWorkspaceMatch } from "../../lib/workspaceSearch";
 import { navStore } from "../../stores/nav";
 import { uiStore } from "../../stores/ui";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
 import { usePanelNow } from "../tasks/usePanelNow";
+import WorkspaceSearchField from "../WorkspaceSearchField";
 import WorkspaceRow from "./WorkspaceRow";
 import { sidebarStore } from "./sidebarState";
 import { ICON_BTN } from "./styles";
 
 /**
- * Albero dei workspace con intestazione e avvisi: workspace → sessioni. Le righe leggono da sole i propri
- * dati: qui cambia solo l'elenco (aggiunta, rimozione, ordine).
+ * Albero dei workspace con intestazione, ricerca e avvisi: workspace → sessioni. Le righe leggono da sole i
+ * propri dati: qui cambia solo l'elenco (aggiunta, rimozione, ordine, ricerca).
  */
 function Sidebar() {
   const workspaces = useStore(workspacesStore, visibleWorkspaces);
+  const { query, setQuery, shown } = useWorkspaceSearch(workspaces);
   const shownId = useViewWorkspaceId();
   // Errore dell'ultima operazione, oppure avviso dell'app (es. avvio rifiutato).
   const error = useStore(sidebarStore, (s) => s.error);
@@ -49,6 +54,15 @@ function Sidebar() {
         </button>
       </div>
 
+      {workspaces.length > 0 && (
+        <WorkspaceSearchField
+          value={query}
+          onChange={setQuery}
+          onSubmit={() => shown[0] && openWorkspace(shown[0].id)}
+          className="mx-2 mb-1.5"
+        />
+      )}
+
       {(error ?? notice) && <p className="px-4 pb-2 text-xs text-destructive">{error ?? notice}</p>}
 
       <div className="flex flex-1 flex-col gap-px overflow-y-auto px-2 pb-2">
@@ -57,7 +71,10 @@ function Sidebar() {
             Nessun workspace. Aggiungi una cartella per iniziare.
           </p>
         )}
-        {workspaces.map((ws) => (
+        {workspaces.length > 0 && shown.length === 0 && (
+          <p className="mt-2 px-2 text-[13px] text-muted-foreground">{noWorkspaceMatch(query)}</p>
+        )}
+        {shown.map((ws) => (
           <WorkspaceRow key={ws.id} ws={ws} now={now} />
         ))}
       </div>

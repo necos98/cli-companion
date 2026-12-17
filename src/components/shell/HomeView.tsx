@@ -4,6 +4,7 @@ import { useInboxCounts } from "../../hooks/useInbox";
 import { useScheduleState } from "../../hooks/useScheduleState";
 import { useAllSessions } from "../../hooks/useSessions";
 import { useStore } from "../../hooks/useStore";
+import { useWorkspaceSearch } from "../../hooks/useWorkspaceSearch";
 import { displayStatus, queuedTasks, runningTasks, standbyTasks } from "../../lib/board";
 import type { BoardView } from "../../lib/board";
 import { globalQueue } from "../../lib/globalQueue";
@@ -12,11 +13,14 @@ import { isGlobalQueue } from "../../lib/schedule";
 import type { StatusTone } from "../../lib/status";
 import { runningElapsed } from "../../lib/taskPanel";
 import type { Workspace } from "../../lib/tauri";
+import { cn } from "../../lib/utils";
+import { noWorkspaceMatch } from "../../lib/workspaceSearch";
 import { boardsStore } from "../../stores/boards";
 import type { SidebarTerminal } from "../../stores/selectors";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
 import StatusDot from "../StatusDot";
 import StatusState from "../StatusState";
+import WorkspaceSearchField from "../WorkspaceSearchField";
 import { usePanelNow } from "../tasks/usePanelNow";
 import GlobalQueue from "./GlobalQueue";
 
@@ -122,11 +126,13 @@ function SessionsTable({ sessions, names }: { sessions: SidebarTerminal[]; names
 /**
  * Home, la vista con cui si apre l'app: in testa una frase ("3 cose aspettano te. 2 agenti al lavoro in 2
  * workspace."), poi i workspace con i task in corso e il prossimo in coda, e le sessioni aperte di tutti i
- * workspace (un clic porta alla sessione). Con la coda globale (App › Orari) anche la coda unica di tutti i
- * workspace, da riordinare qui. Sostituisce la vista Globale.
+ * workspace (un clic porta alla sessione). I workspace si filtrano per nome o cartella dal campo di ricerca.
+ * Con la coda globale (App › Orari) anche la coda unica di tutti i workspace, da riordinare qui. Sostituisce
+ * la vista Globale.
  */
 function HomeView() {
   const workspaces = useStore(workspacesStore, visibleWorkspaces);
+  const { query, setQuery, shown } = useWorkspaceSearch(workspaces);
   const boards = useStore(boardsStore, (s) => s.boards);
   const sessions = useAllSessions();
   const counts = useInboxCounts();
@@ -163,12 +169,24 @@ function HomeView() {
       </div>
 
       <section>
-        <h2 className={SECTION_TITLE}>Workspace</h2>
+        <div className="mb-2.5 flex flex-wrap items-center gap-3">
+          <h2 className={cn(SECTION_TITLE, "mb-0")}>Workspace</h2>
+          {workspaces.length > 0 && (
+            <WorkspaceSearchField
+              value={query}
+              onChange={setQuery}
+              onSubmit={() => shown[0] && openWorkspace(shown[0].id, "tasks")}
+              className="ml-auto w-full max-w-[280px]"
+            />
+          )}
+        </div>
         {workspaces.length === 0 ? (
           <p className="text-[13px] text-faint">Nessun workspace. Aggiungine uno con + nella sidebar.</p>
+        ) : shown.length === 0 ? (
+          <p className="text-[13px] text-faint">{noWorkspaceMatch(query)}</p>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-            {workspaces.map((ws) => (
+            {shown.map((ws) => (
               <WorkspaceCard
                 key={ws.id}
                 ws={ws}
