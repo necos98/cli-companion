@@ -284,12 +284,15 @@ impl Host for TauriHost {
     }
 
     fn emit_spawn(&self, ev: &SpawnEvent) {
+        // Il frontend apre subito il terminale: prepara la chat prima dell'evento.
+        crate::chat::stage_launch(&self.0, &ev.tab_id, &ev.agent_id);
         let _ = self.0.emit(SPAWN_EVENT, ev);
     }
 
     fn emit_close(&self, tab_id: &str) {
         // Se il tab non e' mai stato aperto, le sue variabili non servono piu'.
         crate::pty::discard_staged_env(&self.0, tab_id);
+        crate::chat::discard_staged_launch(&self.0, tab_id);
         let _ = self.0.emit(CLOSE_EVENT, TabEvent { tab_id: tab_id.to_string() });
     }
 
