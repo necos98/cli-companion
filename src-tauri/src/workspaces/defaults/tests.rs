@@ -120,3 +120,57 @@ fn invalid_values_from_the_frontend_are_refused() {
         assert!(serde_json::from_value::<Delivery>(delivery.clone()).is_err(), "{delivery}");
     }
 }
+
+#[test]
+fn applying_to_all_changes_only_permission_and_delivery() {
+    let dir = temp_dir("apply-all");
+    let store = WorkspaceStore::default();
+    let mut custom = new_workspace(WorkspaceDefaults::default());
+    custom.worker.rules = "niente test".into();
+    custom.use_schedule = true;
+    let mut archived = Workspace::new("ws-2".into(), "q".into(), TargetKind::Windows, "C:\\q".into());
+    archived.archived = true;
+    let before = vec![custom, archived];
+    store
+        .update(&dir, |list| {
+            *list = before.clone();
+            Ok(())
+        })
+        .unwrap();
+
+    // `parallel` con il solo push non ha senso: si normalizza anche qui.
+    let delivery = Delivery { mode: DeliveryMode::Push, parallel: true, ..Default::default() };
+    let defaults = WorkspaceDefaults { worker_permission: PermissionMode::Bypass, delivery };
+    let after = apply_to_all(&store, &dir, &defaults).unwrap();
+
+    let mut expected = before;
+    for ws in &mut expected {
+        ws.worker.permission = PermissionMode::Bypass;
+        ws.delivery = Delivery { parallel: false, ..delivery };
+    }
+    assert_eq!(after, expected);
+    let reloaded = WorkspaceStore::default();
+    reloaded.load(&dir);
+    assert_eq!(reloaded.all(), expected);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failed_save_changes_no_workspace() {
+    let dir = temp_dir("apply-all-failed");
+    let store = WorkspaceStore::default();
+    store
+        .update(&dir, |list| {
+            list.push(new_workspace(WorkspaceDefaults::default()));
+            Ok(())
+        })
+        .unwrap();
+    let before = store.all();
+    // Un file al posto della cartella dei dati: il salvataggio non puo' riuscire.
+    let not_a_dir = dir.join("occupato");
+    std::fs::write(&not_a_dir, "").unwrap();
+    let bypass = WorkspaceDefaults { worker_permission: PermissionMode::Bypass, ..Default::default() };
+    assert!(apply_to_all(&store, &not_a_dir, &bypass).is_err());
+    assert_eq!(store.all(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}

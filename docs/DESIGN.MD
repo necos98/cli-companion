@@ -422,7 +422,10 @@ icon in the sidebar and to the project's initials (`lib/initials.ts`) in the Hom
 
 `defaults.rs` stores delivery and worker permission defaults in `workspace_defaults.json`.
 `settings/NewWorkspaceDefaults.tsx` uses the same controls as the workspace settings pages.
-Adding a workspace copies these values once. Existing workspaces and the default launch are independent.
+Adding a workspace copies these values once; the default launch is independent. Existing workspaces
+change only through `apply_workspace_defaults` ("Applica a tutti i workspace",
+`settings/ApplyDefaultsRow.tsx`): after a confirmation it copies both values into every workspace,
+archived ones included, in a single save, and then reconciles the scheduler.
 
 A workspace is a work folder (Windows or WSL distro) with its settings. File:
 `<app_data>/workspaces.json` (on `store/`, schema version 1; the list is read entry by entry, so an
@@ -1618,9 +1621,9 @@ src/
   requested page and workspace are in `uiStore.settings` (`openSettings(tab, workspaceId)`). App:
   General (default launch, notifications with test, usage limits), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
-  Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace (the
-  archived ones too), Updates. Workspace: General (name, folder, shell, archive, remove), Sessions,
-  Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
+  Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
+  (the defaults for new workspaces, then all of them, archived ones too), Updates. Workspace: General
+  (name, folder, shell, archive, remove), Sessions, Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
   and choices on change, text fields on field exit with `settings/SaveFields.tsx`) and goes through
   `trackSave` (`app/actions/settingsSave.ts`, state in `stores/settingsSave.ts`, rules in
   `lib/settingsSave.ts`, test `tests/settings-save.test.mjs`): a single "Saved" confirmation

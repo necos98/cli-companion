@@ -239,6 +239,8 @@ export const api = {
   setDefaultWorkerPermission: (mode: PermissionMode) =>
     invoke<WorkspaceDefaults>("set_default_worker_permission", { mode }),
   setDefaultDelivery: (delivery: Delivery) => invoke<WorkspaceDefaults>("set_default_delivery", { delivery }),
+  /** Copia i predefiniti in tutti i workspace, archiviati compresi; torna l'elenco aggiornato. */
+  applyWorkspaceDefaults: () => invoke<Workspace[]>("apply_workspace_defaults"),
 
   getLaunchSettings: () => invoke<LaunchSettings>("get_launch_settings"),
 
