@@ -2,7 +2,7 @@
 //! legge il worker in `get_task`. L'esistenza di una skill utente la verifica
 //! l'avvio (vedi `worktrees::start`), perche' serve il disco.
 
-use crate::agents::{registry, worker_skill_invocation};
+use crate::agents::{presets::PRESETS, registry, worker_skill_invocation, LaunchSkill};
 use crate::board::{texts, Task};
 use serde_json::Value;
 
@@ -13,6 +13,14 @@ pub(super) fn invocation(task: &Task) -> Option<String> {
     worker_skill_invocation(registry::find(&task.agent).ok()?, skill.launch_skill())
 }
 
+fn plugin_skill_file(task: &Task) -> Option<String> {
+    let LaunchSkill::Plugin(id) = task.skill.as_ref()?.launch_skill() else {
+        return None;
+    };
+    let preset = PRESETS.iter().find(|p| p.id == id)?;
+    registry::find(&task.agent).ok()?.capabilities().plugin_skills?.worker_skill_file(preset)
+}
+
 /// Aggiunge a una risposta di `get_task` il campo `skill` e, in testa alle
 /// istruzioni, la riga che chiede di caricarla. Senza skill non cambia nulla.
 pub(super) fn add_to_task_json(out: &mut Value, task: &Task) {
@@ -20,7 +28,8 @@ pub(super) fn add_to_task_json(out: &mut Value, task: &Task) {
         return;
     };
     if let Some(instructions) = out["instructions"].as_str() {
-        out["instructions"] = format!("{}\n\n{instructions}", texts::skill_instruction(&invocation)).into();
+        let line = texts::skill_instruction(&invocation, plugin_skill_file(task).as_deref());
+        out["instructions"] = format!("{line}\n\n{instructions}").into();
     }
     out["skill"] = invocation.into();
 }

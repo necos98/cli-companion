@@ -74,6 +74,21 @@ fn an_effort_the_agent_does_not_support_is_dropped_with_a_warning_in_the_note() 
 }
 
 #[test]
+fn get_task_points_codex_to_the_installed_plugin_skill() {
+    let (st, h) = (AutomationState::default(), FakeHost::with_delivery(DeliveryMode::Commit, false));
+    queue(&st, &h, vec![with_bot("a", "intake")]);
+    st.run(&h, |r| {
+        let task = &mut r.boards.get_mut("ws-1").unwrap().tasks[0];
+        task.agent = "codex".into();
+        task.skill = Some(SkillRef::Plugin("docs-writer".into()));
+    });
+    let out = get_task(&st, &h, "a");
+    assert_eq!(out["skill"], "docs-writer");
+    let line = out["instructions"].as_str().unwrap().lines().next().unwrap();
+    assert!(line.contains("skills/cli-companion/docs-writer/SKILL.md"), "{line}");
+}
+
+#[test]
 fn get_task_of_a_work_task_names_the_skill_and_leads_with_the_instruction() {
     let (st, h) = (AutomationState::default(), FakeHost::with_delivery(DeliveryMode::Commit, false));
     queue(&st, &h, vec![with_bot("a", "intake")]);

@@ -243,6 +243,9 @@ impl PluginSkills for Codex {
     fn skill_path(&self, skill: &Preset) -> String {
         format!("skills/cli-companion/{}/SKILL.md", skill.id)
     }
+    fn worker_skill_file(&self, skill: &Preset) -> Option<String> {
+        Some(format!("{} under CODEX_HOME (default ~/.codex)", self.skill_path(skill)))
+    }
     fn skill_name(&self, id: &str) -> String {
         id.to_string()
     }

@@ -11,6 +11,11 @@ pub trait PluginSkills: Sync {
     /// Dove il pacchetto spedisce la skill (letto dalla conformita').
     fn skill_path(&self, skill: &Preset) -> String;
 
+    /// Dove leggere direttamente la skill per gli agenti senza uno strumento dedicato.
+    fn worker_skill_file(&self, _skill: &Preset) -> Option<String> {
+        None
+    }
+
     /// Il nome con cui l'agente carica la skill `id` con il proprio strumento
     /// delle skill (e che il worker legge in `get_task`). Solo caratteri semplici
     /// (lettere, cifre e `-_.:`), senza prefissi di comando come `/`: la conformita' lo verifica.
