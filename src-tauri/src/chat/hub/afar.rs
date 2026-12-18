@@ -7,6 +7,7 @@ use crate::chat::terminal_gate::Writing;
 use crate::chat::turns::TurnWatch;
 use crate::ipc::{NotifyPayload, EVENT_CHAT, EVENT_NEEDS_INPUT};
 use std::collections::hash_map::Entry;
+use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,6 +24,16 @@ pub enum AfarError {
     Busy,
     /// La chat non c'e', non e' pronta o ha rifiutato.
     Unavailable(String),
+}
+
+impl fmt::Display for AfarError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            AfarError::Dialog => "L'agente aspetta una risposta nel terminale.",
+            AfarError::Busy => "L'agente sta ancora rispondendo a un altro messaggio.",
+            AfarError::Unavailable(reason) => reason,
+        })
+    }
 }
 
 impl ChatHub {
@@ -81,9 +92,11 @@ impl ChatHub {
 
     /// Un hook ammesso del tab dice se l'agente si e' fermato su un dialogo. Lo sblocca
     /// cio' che lo esclude: la fine del turno o della sessione, l'attesa di un messaggio.
+    /// Un agente che parla con gli hook non e' piu' fermo prima di cominciare.
     pub fn note_hook(&self, tab_id: &str, payload: &NotifyPayload) {
         if payload.event != EVENT_CHAT {
             let waits = payload.event == EVENT_NEEDS_INPUT && payload.wait_kind() != Some(WaitKind::Idle);
+            self.startups.restart(tab_id);
             self.afar.gate.set_dialog(tab_id, waits);
         }
     }

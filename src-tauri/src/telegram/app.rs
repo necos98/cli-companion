@@ -77,7 +77,7 @@ impl AppPort for TauriApp {
         let tab_id = &session.tab_id;
         open_unattended(&self.0, tab_id, &session.agent_id).map_err(AfarError::Unavailable)?;
         let hub = self.0.state::<ChatHub>();
-        hub.wait_to_send(tab_id).map_err(AfarError::Unavailable)?;
+        hub.wait_to_send(tab_id)?;
         let watch = hub.send_from_afar(tab_id, text)?;
         automation::announce_reply(&self.0, tab_id);
         Ok(watch)

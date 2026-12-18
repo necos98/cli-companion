@@ -15,6 +15,8 @@ pub(crate) mod outgoing;
 mod permissions;
 mod remote;
 mod sessions;
+mod startup;
+mod startup_commands;
 mod state;
 mod terminal;
 mod terminal_gate;
@@ -37,4 +39,7 @@ pub use outgoing::OutgoingMessage;
 pub use permissions::PermissionPrompt;
 pub use remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};
 pub use sessions::*;
+#[cfg(test)]
+pub use startup::{ChatStartup, StartupProbe};
+pub use startup_commands::*;
 pub use turns::{TurnReply, TurnWatch, WatchCancel, WatchEnd, WatchLimits};

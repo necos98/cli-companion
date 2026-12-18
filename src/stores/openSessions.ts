@@ -7,6 +7,7 @@ import type { AgentProfile } from "../bindings/AgentProfile.ts";
 import type { CommandProfileLike } from "../lib/agents.ts";
 import { tabAgentId } from "../lib/agents.ts";
 import { awaitsTerminalAnswer, chatAvailable } from "../lib/chat.ts";
+import { isStartupWaiting } from "../lib/chatStartup.ts";
 import { firstPromptTitle, sessionTitle } from "../lib/chatSession.ts";
 import type { LayoutState } from "../lib/layout.ts";
 import type { BuiltinLaunch, Workspace } from "../lib/tauri.ts";
@@ -49,7 +50,7 @@ export function openSessions(s: OpenSessionsSources): OpenSession[] {
         agent_id: agentId,
         title,
         activity: session.tone,
-        awaits_terminal: awaitsTerminalAnswer(rt?.agent),
+        awaits_terminal: awaitsTerminalAnswer(rt?.agent) || isStartupWaiting(rt?.startup),
         worker: session.worker,
       },
     ];

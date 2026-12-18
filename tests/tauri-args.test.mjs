@@ -32,6 +32,7 @@ function rustCommands() {
     "chat/commands.rs",
     "chat/launch.rs",
     "chat/sessions.rs",
+    "chat/startup_commands.rs",
     "attachments/commands.rs",
     "updater.rs",
     "ipc/server.rs",

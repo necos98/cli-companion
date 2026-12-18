@@ -106,6 +106,7 @@ impl AgentIntegration for PiAgent {
             // Nessun sotto-agente esploratore: il worker esplora da solo.
             exploration_delegation: None,
             chat_bridge: Some(self),
+            startup_dialogs: None,
         }
     }
 }

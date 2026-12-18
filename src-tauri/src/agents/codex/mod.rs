@@ -61,6 +61,7 @@ impl AgentIntegration for Codex {
             proxy_routing: None,
             exploration_delegation: None,
             chat_bridge: Some(self),
+            startup_dialogs: None,
         }
     }
 }

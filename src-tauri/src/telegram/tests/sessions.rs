@@ -237,6 +237,30 @@ fn a_permission_open_in_the_chat_is_never_answered_by_a_message() {
 }
 
 #[test]
+fn an_agent_stuck_before_its_session_starts_is_never_answered_by_a_message() {
+    with_sessions("sessions-startup", |phone| {
+        use crate::agents::testing::fake_dialog_screen;
+        use crate::agents::StartupContext;
+        use crate::chat::{ChatStartup, StartupProbe};
+        use crate::platform::Target;
+        phone.choose("Menu");
+        let app = &phone.bench.app;
+        app.agent.0.chat.not_ready.store(true, std::sync::atomic::Ordering::SeqCst);
+        let screen = fake_dialog_screen("no");
+        let probe = StartupProbe {
+            screen: &screen,
+            dialogs: Some(&app.agent.0),
+            ctx: StartupContext { target: &Target::Windows, dir: "C:/work" },
+            now: std::time::Instant::now(),
+        };
+        assert!(matches!(app.hub.startup("tab-m", &probe), ChatStartup::Waiting { .. }));
+        let answer = text(&only(phone.write("sì")));
+        assert!(answer.contains("permesso") && answer.ends_with("«sì»"), "{answer}");
+        assert!(phone.received().is_empty());
+    });
+}
+
+#[test]
 fn interrupting_works_only_on_a_turn_and_only_if_the_agent_can() {
     with_sessions("sessions-stop", |phone| {
         assert!(text(&only(phone.write("/ferma"))).starts_with("Nessuna sessione scelta"));

@@ -4,7 +4,7 @@
 use crate::agents::contracts::{ChatBridge, ChatContext, ChatSession, ChatSink, LaunchContext};
 use crate::chat::{ChatCommand, ChatEvent, ChatFeatures, ChatItem};
 use serde_json::Value;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Cio' che la chat finta ricorda. Tutti i campi sono condivisi con le sessioni
@@ -37,6 +37,12 @@ pub struct FakeChat {
     pub launch_env: Mutex<Vec<(String, String)>>,
     /// Quante volte il core ha chiamato `release_launch`.
     pub launch_releases: AtomicUsize,
+    /// La sessione non accetta ancora messaggi.
+    pub not_ready: AtomicBool,
+    /// Cio' che `already_accepted` risponde.
+    pub startup_accepted: Mutex<Option<bool>>,
+    /// Quante volte il core l'ha chiesto.
+    pub startup_checks: AtomicUsize,
 }
 
 impl Default for FakeChat {
@@ -55,6 +61,9 @@ impl Default for FakeChat {
             closes: AtomicUsize::new(0),
             launch_env: Mutex::default(),
             launch_releases: AtomicUsize::new(0),
+            not_ready: AtomicBool::new(false),
+            startup_accepted: Mutex::default(),
+            startup_checks: AtomicUsize::new(0),
         }
     }
 }
@@ -112,6 +121,10 @@ impl ChatSession for FakeSession {
             return Err(error);
         }
         Ok(lock(&self.0.items).clone())
+    }
+
+    fn ready_to_send(&self) -> bool {
+        !self.0.not_ready.load(Ordering::SeqCst)
     }
 
     fn send(&self, command: ChatCommand) -> Result<(), String> {

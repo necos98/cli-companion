@@ -2,8 +2,8 @@
 
 use super::{
     ChatBridge, EffortLevels, ExplorationDelegation, HookEvents, InputProfileSource, IntegrationPackage,
-    InteractiveLauncher, ModelCatalog, PluginSkills, ProxyRouting, SessionResume, SessionUsageReader, UsageLimits,
-    UserSkills, WorkerAutomation, WorkerPermissions,
+    InteractiveLauncher, ModelCatalog, PluginSkills, ProxyRouting, SessionResume, SessionUsageReader, StartupDialogs,
+    UsageLimits, UserSkills, WorkerAutomation, WorkerPermissions,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -29,6 +29,7 @@ pub struct Capabilities<'a> {
     pub proxy_routing: Option<&'a dyn ProxyRouting>,
     pub exploration_delegation: Option<&'a dyn ExplorationDelegation>,
     pub chat_bridge: Option<&'a dyn ChatBridge>,
+    pub startup_dialogs: Option<&'a dyn StartupDialogs>,
 }
 
 /// Nome di un contratto, come lo vede il frontend (kebab-case).
@@ -52,6 +53,7 @@ pub enum Capability {
     ProxyRouting,
     ExplorationDelegation,
     ChatBridge,
+    StartupDialogs,
 }
 
 impl Capabilities<'_> {
@@ -75,6 +77,7 @@ impl Capabilities<'_> {
             proxy_routing,
             exploration_delegation,
             chat_bridge,
+            startup_dialogs,
         } = self;
         [
             (package.is_some(), Capability::Package),
@@ -93,6 +96,7 @@ impl Capabilities<'_> {
             (proxy_routing.is_some(), Capability::ProxyRouting),
             (exploration_delegation.is_some(), Capability::ExplorationDelegation),
             (chat_bridge.is_some(), Capability::ChatBridge),
+            (startup_dialogs.is_some(), Capability::StartupDialogs),
         ]
         .into_iter()
         .filter_map(|(on, capability)| on.then_some(capability))
@@ -123,6 +127,7 @@ mod tests {
         assert_eq!(json(Capability::ProxyRouting), "proxy-routing");
         assert_eq!(json(Capability::ExplorationDelegation), "exploration-delegation");
         assert_eq!(json(Capability::ChatBridge), "chat-bridge");
+        assert_eq!(json(Capability::StartupDialogs), "startup-dialogs");
     }
 
     #[test]
@@ -144,6 +149,7 @@ mod tests {
             proxy_routing: None,
             exploration_delegation: None,
             chat_bridge: None,
+            startup_dialogs: None,
         };
         assert!(none.declared().is_empty());
     }

@@ -21,6 +21,7 @@ mod plugin_skills;
 mod proxy_routing;
 mod session_resume;
 mod session_usage;
+mod startup_dialogs;
 mod usage_limits;
 mod user_skills;
 mod worker_permissions;
@@ -51,6 +52,7 @@ pub use session_resume::{ResumeFlag, ResumeSpec, SessionResume};
 #[cfg(test)]
 pub use session_resume::{COMMAND_PLACEHOLDER, SESSION_ID_PLACEHOLDER};
 pub use session_usage::{SessionUsage, SessionUsageReader, TokenTotals};
+pub use startup_dialogs::{StartupChoice, StartupContext, StartupDialog, StartupDialogs, StartupKeys, StartupScreen};
 pub use usage_limits::{LimitWindow, UsageLimits, UsageLimitsReply};
 pub use user_skills::UserSkills;
 pub use worker_permissions::{PermissionsGuide, RuleFormat, WorkerPermissions};

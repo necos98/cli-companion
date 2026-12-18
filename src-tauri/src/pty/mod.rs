@@ -24,6 +24,7 @@ use crate::agents::LaunchContext;
 use crate::workspaces::WorkspaceStore;
 use env::env_vars;
 use io::{spawn_reader, spawn_writer};
+pub use registry::TabPlace;
 use registry::{PtySession, Reservation, ReserveError, SharedRegistry};
 use spawn::{check_start_dir, open_pty, pty_size, session_command, start_dir};
 use staged_env::StagedEnv;
@@ -127,6 +128,7 @@ fn open_session(app: &AppHandle, request: &SpawnRequest, on_event: Channel<PtyEv
             resize_seq: Arc::new(AtomicU64::new(0)),
             writer: spawn_writer(opened.writer),
             child: Mutex::new(opened.child),
+            dir,
         })
         .inspect_err(|_| crate::chat::release_launch(app, &request.tab_id, session_id))?;
 
@@ -162,6 +164,11 @@ pub fn workspace_of_tab(app: &AppHandle, tab_id: &str) -> Option<String> {
     let state = app.state::<PtyState>();
     let registry = state.registry.lock().unwrap();
     registry.workspace_of_tab(tab_id).map(str::to_string)
+}
+
+/// Workspace e cartella di partenza del tab `tab_id` (None se non ha un pty vivo).
+pub fn place_of_tab(app: &AppHandle, tab_id: &str) -> Option<TabPlace> {
+    app.state::<PtyState>().registry.lock().unwrap().place_of_tab(tab_id)
 }
 
 /// Scrive `data` nel terminale del tab `tab_id` come se l'utente lo digitasse. Il lock

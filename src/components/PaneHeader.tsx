@@ -1,8 +1,9 @@
 import { spawnTab } from "../app/actions/tabs";
+import { hideTerminalPeek, showTerminalPeek } from "../app/actions/terminalPeek";
 import { tabsStore } from "../stores/tabs";
 import { workspacesStore } from "../stores/workspaces";
 import { configStore } from "../stores/config";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Code2, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, SquareTerminal, X } from "lucide-react";
 import type { TabStatus } from "../lib/agents";
 import { tabBadge } from "../lib/automation";
@@ -38,6 +39,8 @@ interface Props {
   branch?: BranchLabel | null;
   /** Selettore Chat · Terminale; assente = il tab non ha la vista Chat. */
   view?: { current: PaneView; onChange: (view: PaneView) => void };
+  /** Il riquadro del terminale sotto la chat e' aperto; assente = non si vede la chat. */
+  peekOpen?: boolean;
   /** Il pannello riceve la tastiera. */
   focused?: boolean;
   maximized: boolean;
@@ -138,6 +141,7 @@ export default function PaneHeader({
   usage,
   branch,
   view,
+  peekOpen,
   focused = false,
   maximized,
   onToggleMaximize,
@@ -150,6 +154,7 @@ export default function PaneHeader({
   panelOpen = false,
   onTogglePanel,
 }: Props) {
+  const peekChosen = useRef(false);
   const dot = sessionDot(status.tone, automation?.status);
   const badge = tabBadge({ automation, intake });
   // Da fermo si mostra da quanto è aperta (ogni 30 secondi); mentre lavora il tempo sta nella pillola.
@@ -240,7 +245,18 @@ export default function PaneHeader({
             <Ellipsis className="h-4 w-4" aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuContent
+          align="end"
+          className="w-64"
+          onCloseAutoFocus={(e) => {
+            if (!peekChosen.current) return;
+            // Il fuoco va dove porta la scelta, non al pulsante del menu.
+            e.preventDefault();
+            peekChosen.current = false;
+            if (peekOpen) hideTerminalPeek(tabId);
+            else showTerminalPeek(tabId);
+          }}
+        >
           {usage && (
             <>
               <DropdownMenuLabel className="font-mono text-[11px] font-normal text-faint" title={usage.title}>
@@ -261,6 +277,18 @@ export default function PaneHeader({
               }}
             >
               <MessageSquare className="size-3.5" /> Nuova chat con altro ruolo
+            </DropdownMenuItem>
+          )}
+          {peekOpen !== undefined && (
+            <DropdownMenuItem
+              className="flex items-center gap-2"
+              onSelect={() => {
+                peekChosen.current = true;
+              }}
+            >
+              <SquareTerminal className="h-3.5 w-3.5" aria-hidden="true" />
+              {peekOpen ? "Nascondi il terminale sotto la chat" : "Mostra il terminale sotto la chat"}
+              <small className="ml-auto font-mono text-[11px] text-faint">F6</small>
             </DropdownMenuItem>
           )}
           <DropdownMenuItem className="flex items-center gap-2" onSelect={onToggleMaximize}>

@@ -60,6 +60,7 @@ contract is a defect.
 | Proxy routing | `proxy_routing` | `ProxyRouting` | `contracts/proxy_routing.rs` |
 | Exploration delegation | `exploration_delegation` | `ExplorationDelegation` | `contracts/exploration_delegation.rs` |
 | Chat | `chat_bridge` | `ChatBridge` | `contracts/chat_bridge.rs` |
+| Startup dialogs | `startup_dialogs` | `StartupDialogs` | `contracts/startup_dialogs.rs` |
 
 The frontend doesn't know the contracts by agent name: it receives the declarative data
 (`agent_profiles`: declared contracts, input rules, resume data, limits notice, permission texts) and
@@ -966,6 +967,57 @@ from hooks).
   the transcript isn't readable (invalid path, missing file) the chat shows a warning and works from the
   hooks alone.
 
+### 17. Startup dialogs: `StartupDialogs`
+
+Some agents ask something in their terminal before the session starts, when no hook can report it yet
+(for example whether the folder is trusted). The core watches the start of every session that has a chat
+and, with this contract, shows the question as a card in the chat. Without the contract, or when the
+dialog isn't recognised, nothing breaks: the chat shows the real terminal and the user answers there.
+
+**Signature** (`contracts/startup_dialogs.rs`).
+
+```rust
+pub trait StartupDialogs: Sync {
+    /// Reads the screen (one entry per row, from the top). Pure. `None` if nothing is recognised for certain.
+    fn read_screen(&self, screen: &[String], ctx: &StartupContext) -> Option<StartupScreen>;
+    /// Has the agent already recorded a positive answer to `dialog`, according to its files? `None` = unknown.
+    fn already_accepted(&self, dialog: &StartupDialog, ctx: &StartupContext) -> Option<bool>;
+    /// The keys that bring the selection closer to entry `choice` (an index in `dialog.choices`).
+    fn keys(&self, dialog: &StartupDialog, choice: usize) -> StartupKeys;
+}
+```
+
+**Rules.**
+
+- *Recognise only for certain.* A `StartupDialog` drives buttons that press keys. Return it only if it is
+  still open (the last thing on the screen), with exactly one selected entry, every entry known, and its
+  subject equal to what the tab expects (`ctx.dir`). Another version or language of the agent gives
+  `None`, never a guess. `selected` is the entry selected on the screen now.
+- *Say what it implies.* `title`, `subject`, `explanation`, and the labels are shown to the user, in
+  Italian. `ends_session` marks an answer that makes the agent exit.
+- *One key at a time.* `keys` returns `Move` (one position, never an Enter) or `Confirm`, and `Confirm`
+  only when `selected == choice`. The core reads the screen again after every `Move` and recognises the
+  dialog again before every key.
+- *Never answer for the user.* An answer always comes from a click. `already_accepted` only reads the
+  agent's files; `Some(true)` means that what's on the screen isn't an open question, so no card appears.
+  It can block (disk, WSL): the core calls it once per dialog, off the main thread.
+- *Exit.* `StartupScreen::Ended` reports that the agent left without starting, with the reason.
+- The screen can contain anything the user has in the terminal: never log it, never store it.
+
+**What uses it.** `chat/startup.rs` (the state of a start) and `chat/hub/startup.rs` (the answer, the
+refusal of messages while it waits); see "A session that stops before it starts" in
+[DESIGN.MD](../DESIGN.MD).
+
+**Claude Code.** `agents/claude_code/startup_dialogs.rs` recognises the confirmation of a new folder,
+checked against CLI 2.1.352. The selected entry is "No, exit", so a bare Enter would close the session.
+No hook fires before the answer; `SessionStart` follows within a second. With fewer rows the dialog first
+loses its blank lines, then takes a compact form, with a shortened path below the keys. After a refusal the dialog's text stays on the
+screen above the exit message. `trust.rs` reads `.claude.json` (in `CLAUDE_CONFIG_DIR` if set, otherwise
+in the home folder; in WSL the distro's own) and never writes it. A missing or malformed file means
+"unknown".
+
+**OpenCode, Pi, Codex.** Not declared: their dialogs, if any, are answered in the terminal pane.
+
 ## Step-by-step procedure
 
 1. **Read the reference integration.** `agents/claude_code/` has one file per contract (`package.rs`,
@@ -1084,6 +1136,9 @@ Two real cases, both emerged with OpenCode and solved this way (not with an `if`
 - [ ] If you declare `chat_bridge`: you also declare `hook_events`; `features()` stable; the session emits
       elements with a stable `id` (a repeated `Upsert` replaces, doesn't duplicate) and `close()`
       idempotent.
+- [ ] If you declare `startup_dialogs`: tests on real screens (also with few rows, a wrapped path, another
+      folder, an unknown text, after a refusal); `Confirm` only on the selected entry; no writes to the
+      agent's files.
 - [ ] User texts in Italian, model-read texts (skills, presets, rule examples, RPC errors) in English.
 - [ ] No user string interpolated into a shell: prompt, model, and path validated, hook input parsed
       tolerantly.
@@ -1402,6 +1457,7 @@ knowledge of the names is in `wire.rs` (multiple names per field, never an error
 | `effort` | No | no effort flag in the TUI nor in the launch (only `run --model provider/model#variant`, not verified in `OPENCODE_CONFIG_CONTENT`) |
 | `interactive_launch` | Yes | model in `OPENCODE_CONFIG_CONTENT` (the TUI has no `--model`), skill from the first prompt, effort ignored (not declared) |
 | `chat_bridge` | Yes | private server per tab (`opencode serve`) with TUI `--server` and chat as an equal client; Windows and native Linux only |
+| `startup_dialogs` | No | no dialog before the session to recognise; the terminal pane covers it |
 
 What the user sees: enabled from Settings → General → Integrations and with the package installed
 (**Install**) for a detected 2.x, an "OpenCode" card, the `builtin:opencode` launch, OpenCode as an agent
@@ -1694,6 +1750,7 @@ app (PiChat) --TCP 127.0.0.1:<bridge port>, first line {"key":..}--> bridge
 | Interactive launch | yes, with `--append-system-prompt` |
 | Headroom proxy | yes, through the extension (`COMPANION_PROXY_URL`, `COMPANION_PROXY_OPENAI_UPSTREAM`) |
 | Chat | yes, mirror from the extension through the `--chat-bridge` bridge process |
+| Startup dialogs | no, the terminal pane covers them |
 
 ### What was verified and what wasn't
 
@@ -1866,7 +1923,7 @@ only). The tests' fake server (`tests/fake_server.rs`) speaks WebSocket on `127.
 | `usage-limits` | Yes | `app-server --stdio`, `account/rateLimits/read` |
 | `models`, `effort` | Yes | `model/list` of a tab's server, or `models_cache.json` |
 | `interactive-launch` | Yes | with `--model` and `-c model_reasoning_effort=...` |
-| Headroom proxy, usage, input profile | No | — |
+| Headroom proxy, usage, input profile, startup dialogs | No | — |
 | Chat | Yes, shared `app-server` server over WebSocket | Codex 0.178 or later, Windows and native Linux only |
 
 ### What was verified and what wasn't

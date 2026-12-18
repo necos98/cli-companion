@@ -4,6 +4,7 @@
 
 use super::contracts::*;
 use super::presets::{Preset, PRESETS};
+pub use super::testing_startup::{fake_dialog_screen, FAKE_CONFIRM, FAKE_GONE, FAKE_MOVE};
 use crate::platform::{Target, TargetKind};
 use crate::validate::{ErrorCode, ValidationError};
 use std::path::{Path, PathBuf};
@@ -38,6 +39,8 @@ pub enum Flaw {
     InstructionsIgnored,
     /// L'instradamento sul proxy restituisce una variabile d'ambiente con nome non valido.
     ProxyInvalidEnv,
+    /// I tasti di un dialogo di avvio confermano anche una voce non chiesta.
+    StartupConfirmsAnything,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +106,7 @@ impl FakeIntegration {
             Capability::ProxyRouting,
             Capability::ExplorationDelegation,
             Capability::ChatBridge,
+            Capability::StartupDialogs,
         ];
         Self { declares, ..Self::bare(id, "fake --yes") }
     }
@@ -168,6 +172,7 @@ impl AgentIntegration for FakeIntegration {
             proxy_routing: on(Capability::ProxyRouting).then_some(self as &dyn ProxyRouting),
             exploration_delegation: on(Capability::ExplorationDelegation).then_some(self as &dyn ExplorationDelegation),
             chat_bridge: on(Capability::ChatBridge).then_some(self as &dyn ChatBridge),
+            startup_dialogs: on(Capability::StartupDialogs).then_some(self as &dyn StartupDialogs),
         }
     }
 }

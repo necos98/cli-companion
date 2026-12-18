@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { Terminal } from "@xterm/xterm";
+import type { IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import "@xterm/xterm/css/xterm.css";
@@ -20,10 +21,15 @@ import ChatView from "./chat/ChatView";
 import { settleChatLaunch } from "../app/actions/chatLaunch";
 import type { ChatPaneInfo } from "./chat/ChatView";
 import { useInertRef } from "./workbench/useInertRef";
+import { useStore } from "../hooks/useStore";
 import type { PaneView } from "../stores/paneView";
+import { peekOf, terminalPeekStore } from "../stores/terminalPeek";
+import TerminalPeekBar from "./TerminalPeekBar";
+import { useReturnFocus } from "./useReturnFocus";
 import type { PtyEvent } from "../lib/tauri";
 import type { BranchLabel } from "../lib/gitInfo";
 import { clipboardKeyAction, createBusyTracker, resolvePasteAction, sanitizeTerminalTitle } from "../lib/terminal";
+import { paneHandles, screenLines } from "../lib/terminalScreen";
 import { TERMINAL_THEME } from "../lib/terminalTheme";
 import {
   LAUNCH_AFTER_OUTPUT_MS,
@@ -72,6 +78,8 @@ interface Props {
   onExit: (tabId: string) => void;
   onTitle?: (tabId: string, title: string) => void;
   onStatus?: (tabId: string, busy: boolean) => void;
+  /** Il comando di avvio e' arrivato nel terminale. */
+  onLaunched?: (tabId: string) => void;
   /** Input dell'utente nel terminale (`enter` = contiene Invio). */
   onInput?: (tabId: string, enter: boolean) => void;
   /**
@@ -144,6 +152,7 @@ function TerminalView({
   onExit,
   onTitle,
   onStatus,
+  onLaunched,
   onInput,
   imagePasteSeq = null,
   cwd = null,
@@ -167,12 +176,19 @@ function TerminalView({
   onTitleRef.current = onTitle;
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
+  const onLaunchedRef = useRef(onLaunched);
+  onLaunchedRef.current = onLaunched;
   const onInputRef = useRef(onInput);
   onInputRef.current = onInput;
   const imagePasteSeqRef = useRef(imagePasteSeq);
   imagePasteSeqRef.current = imagePasteSeq;
   const registerFlushRef = useRef(registerFlush);
   registerFlushRef.current = registerFlush;
+  const chatShown = chatAgentId !== null && (pendingLaunch || paneView === "chat");
+  const peekOpen = useStore(terminalPeekStore, (s) => peekOf(s, tabId).open);
+  const peekShown = chatShown && !pendingLaunch && peekOpen;
+  const peekShownRef = useRef(peekShown);
+  peekShownRef.current = peekShown;
   const restoreRef = useRef(restore);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -278,6 +294,15 @@ function TerminalView({
     let injectTimer: ReturnType<typeof setTimeout> | undefined;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
     let injected = false;
+    // Da qui in poi lo schermo e' dell'agente (la riga segue il testo quando scorre o va a capo).
+    let launchMarker: IMarker | undefined;
+    const unregisterHandles = paneHandles.register(tabId, {
+      screen: () => {
+        const buffer = term.buffer.active;
+        return screenLines(buffer, buffer.type === "normal" ? (launchMarker?.line ?? null) : null);
+      },
+      focusTerminal: () => term.focus(),
+    });
     // Input prodotto prima di conoscere l'id di sessione (soprattutto la
     // risposta di xterm all'ESC[6n iniziale di ConPTY, che blocca la console
     // finche' non riceve risposta): viene tenuto e inviato subito dopo lo spawn.
@@ -292,12 +317,20 @@ function TerminalView({
       if (s === 0 || !shouldInjectLaunch(wantedCommand)) return;
       injected = true;
       // Sessione ripresa dopo un rimontaggio: il comando potrebbe essere gia' partito.
-      if (!lease?.claimLaunch()) return;
+      if (!lease?.claimLaunch()) {
+        onLaunchedRef.current?.(tabId);
+        return;
+      }
       // L'agente del tab può riscrivere la riga (es. per collegare il TUI al server della chat).
       void resolveLaunchCommand(wantedCommand, (command) => api.chatLaunchCommand(tabId, command))
-        .then((command) => api.ptyWrite(s, buildLaunchInput(command)))
+        .then((command) => {
+          if (!disposed) launchMarker = term.registerMarker(0);
+          return api.ptyWrite(s, buildLaunchInput(command));
+        })
         .then(() => {
-          if (!disposed) settleChatLaunch(tabId);
+          if (disposed) return;
+          onLaunchedRef.current?.(tabId);
+          settleChatLaunch(tabId);
         })
         // Tab chiuso mentre si attendeva la riga: la scrittura fallisce e non e' un errore da mostrare.
         .catch((e) => {
@@ -327,6 +360,12 @@ function TerminalView({
     // l'invio del tasto al PTY; term.paste() riusa onData qui sopra.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
+      // Dal riquadro sotto la chat si esce con F6: Esc serve alla CLI.
+      if (e.key === "F6" && peekShownRef.current) {
+        e.preventDefault();
+        paneHandles.of(tabId).focusComposer?.();
+        return false;
+      }
       const action = clipboardKeyAction(e, term.hasSelection());
       if (action === "copy") {
         const sel = term.getSelection();
@@ -495,6 +534,7 @@ function TerminalView({
       syncSizeRef.current = null;
       if (injectTimer !== undefined) clearTimeout(injectTimer);
       if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
+      unregisterHandles();
       titleDisp.dispose();
       status.dispose();
       sessionRef.current = 0;
@@ -524,9 +564,10 @@ function TerminalView({
     });
   }, [active]);
 
-  // Con la chat mostrata la tastiera e' del composer: xterm resta montato ma inerte.
-  const chatShown = chatAgentId !== null && (pendingLaunch || paneView === "chat");
-  const hostInertRef = useInertRef(chatShown);
+  // Con la chat mostrata la tastiera e' del composer: xterm resta montato ma inerte, a meno che
+  // non si veda nel riquadro sotto la chat (lo stesso elemento, piu' basso).
+  const hostInertRef = useInertRef(chatShown && !peekShown);
+  const trackTerminalFocus = useReturnFocus(tabId, chatShown && focused, peekShown);
   const switcher = useMemo(
     () =>
       chatAgentId !== null && !pendingLaunch && onPaneViewChange
@@ -596,6 +637,7 @@ function TerminalView({
           usage={usage}
           branch={branch}
           view={switcher}
+          peekOpen={switcher && chatShown ? peekOpen : undefined}
           agentName={sessionMeta?.agentName}
           startedAt={sessionMeta?.startedAt}
           changes={sessionMeta?.changes}
@@ -615,11 +657,16 @@ function TerminalView({
           {/* L'host di xterm non deve avere padding: FitAddon misura il
               contenitore e una riga/colonna in più finirebbe fuori vista. */}
           <div className="relative min-h-0 min-w-0 flex-1">
-            <div ref={hostInertRef} className="h-full py-1 pl-2">
+            <div
+              ref={hostInertRef}
+              data-terminal-host={tabId}
+              className={cn("py-1 pl-2", peekShown ? "absolute inset-x-0 bottom-0 top-[calc(52%+1.75rem)]" : "h-full")}
+              {...trackTerminalFocus}
+            >
               <div ref={containerRef} className="h-full w-full" />
             </div>
             {chatShown && (
-              <div className="absolute inset-0 bg-base">
+              <div className={cn("absolute inset-x-0 top-0 bg-base", peekShown ? "h-[52%]" : "bottom-0")}>
                 <ChatView
                   tabId={tabId}
                   agentId={chatAgentId}
@@ -632,6 +679,7 @@ function TerminalView({
                 />
               </div>
             )}
+            {peekShown && <TerminalPeekBar tabId={tabId} agentName={chatInfo?.agentName ?? "questa sessione"} />}
           </div>
           {sidePanel && (
             <aside

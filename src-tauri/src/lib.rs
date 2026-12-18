@@ -215,6 +215,8 @@ pub fn run() {
             chat::chat_set_view,
             chat::chat_close,
             chat::chat_sessions_publish,
+            chat::chat_startup,
+            chat::chat_startup_answer,
             chat::chat_stage_launch,
             chat::chat_launch_command,
             // fase 4a: chat

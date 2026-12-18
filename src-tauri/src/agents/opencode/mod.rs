@@ -111,6 +111,7 @@ impl AgentIntegration for OpenCode {
             exploration_delegation: None,
             // La chat legge la sessione da un server privato del tab (`chat`).
             chat_bridge: Some(self),
+            startup_dialogs: None,
         }
     }
 }

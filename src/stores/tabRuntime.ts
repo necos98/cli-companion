@@ -3,10 +3,12 @@
 // non notifica. Chiave sconosciuta (tab chiuso nel frattempo): nessun effetto.
 
 import { createStore } from "../lib/store.ts";
-import { applyAgentEvent, applyUserInput, tabStatus } from "../lib/agents.ts";
+import { AWAITING_ANSWER, applyAgentEvent, applyUserInput, tabStatus } from "../lib/agents.ts";
 import type { AgentEventLike, AgentTabState, TabStatus } from "../lib/agents.ts";
 import { applyAutomationUpdate } from "../lib/automation.ts";
 import type { AutomationMeta, AutomationUpdateLike } from "../lib/automation.ts";
+import { isStartupWaiting } from "../lib/chatStartup.ts";
+import type { StartupNotice } from "../lib/chatStartup.ts";
 
 export interface TabRuntime {
   /** Titolo OSC. */
@@ -15,6 +17,8 @@ export interface TabRuntime {
   agent?: AgentTabState;
   /** Metadati del worker (assente = tab normale). */
   automation?: AutomationMeta;
+  /** L'agente e' fermo o uscito prima di cominciare la sessione (assente = avvio regolare). */
+  startup?: StartupNotice;
   /** Euristica della shell: sta producendo output. */
   busy: boolean;
 }
@@ -60,6 +64,14 @@ export function setBusy(s: RuntimeState, key: string, busy: boolean): RuntimeSta
   return patch(s, key, (rt) => (rt.busy === busy ? rt : { ...rt, busy }));
 }
 
+export function setStartup(s: RuntimeState, key: string, startup: StartupNotice | undefined): RuntimeState {
+  return patch(s, key, (rt) => {
+    if (rt.startup === startup) return rt;
+    const { startup: _previous, ...rest } = rt;
+    return startup ? { ...rest, startup } : rest;
+  });
+}
+
 /** Aggiorna i metadati del worker; un tab non automatico non ne acquista. */
 export function automationUpdate(s: RuntimeState, key: string, u: AutomationUpdateLike): RuntimeState {
   return patch(s, key, (rt) => {
@@ -77,7 +89,7 @@ export function remove(s: RuntimeState, key: string): RuntimeState {
 
 /** Cosa mostrare per un tab: per i tab-agente lo stato sostituisce l'euristica busy/idle. */
 export function statusOf(rt: TabRuntime | undefined): TabStatus {
-  return tabStatus(rt?.agent, rt?.busy === true);
+  return isStartupWaiting(rt?.startup) ? AWAITING_ANSWER : tabStatus(rt?.agent, rt?.busy === true);
 }
 
 /** Stesso stato mostrato? (`tabStatus` crea un oggetto nuovo a ogni chiamata) */
@@ -95,6 +107,7 @@ export function createRuntimeStore() {
     agentEvent: (key: string, ev: AgentEventLike) => store.update((s) => agentEvent(s, key, ev)),
     userInput: (key: string, enter: boolean) => store.update((s) => userInput(s, key, enter)),
     setBusy: (key: string, busy: boolean) => store.update((s) => setBusy(s, key, busy)),
+    setStartup: (key: string, startup: StartupNotice | undefined) => store.update((s) => setStartup(s, key, startup)),
     automationUpdate: (key: string, u: AutomationUpdateLike) => store.update((s) => automationUpdate(s, key, u)),
     remove: (key: string) => store.update((s) => remove(s, key)),
     get: (key: string): TabRuntime | undefined => (has(store.getState(), key) ? store.getState()[key] : undefined),

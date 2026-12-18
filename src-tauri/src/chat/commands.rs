@@ -17,7 +17,7 @@ use std::sync::Arc;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-fn validate_tab(tab_id: &str) -> Result<(), String> {
+pub(super) fn validate_tab(tab_id: &str) -> Result<(), String> {
     if crate::ipc::is_valid_tab_id(tab_id) {
         Ok(())
     } else {
@@ -64,7 +64,7 @@ pub async fn chat_send(
     crate::blocking(move || {
         let hub = app.state::<ChatHub>();
         if wait_for_ready.unwrap_or_default() {
-            hub.wait_to_send(&tab_id)?;
+            hub.wait_to_send(&tab_id).map_err(|e| e.to_string())?;
         }
         if ids.is_empty() {
             return hub.send(&tab_id, &text);

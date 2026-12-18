@@ -45,7 +45,9 @@ import type { Effort } from "../bindings/Effort.ts";
 import type { ChatFeatures } from "../bindings/ChatFeatures.ts";
 import type { ChatItem } from "../bindings/ChatItem.ts";
 import type { ChatOrigin } from "../bindings/ChatOrigin.ts";
+import type { ChatStartup } from "../bindings/ChatStartup.ts";
 import type { ChatUsage } from "../bindings/ChatUsage.ts";
+import type { StartupAnswer } from "../bindings/StartupAnswer.ts";
 import type { FileDiff } from "../bindings/FileDiff.ts";
 import type { NoticeLevel } from "../bindings/NoticeLevel.ts";
 import type { PermissionDecision } from "../bindings/PermissionDecision.ts";
@@ -353,6 +355,12 @@ export const api = {
   chatClose: (tabId: string) => invoke<void>("chat_close", { tabId }),
   /** Le sessioni aperte con la chat, per chi le guida da fuori (Telegram). */
   chatSessionsPublish: (sessions: OpenSession[]) => invoke<void>("chat_sessions_publish", { sessions }),
+  /** A che punto e' l'avvio dell'agente, dalle righe del suo terminale (restano nel backend locale). */
+  chatStartup: (tabId: string, agentId: string, screen: string[]) =>
+    invoke<ChatStartup>("chat_startup", { tabId, agentId, screen }),
+  /** Un passo della risposta `choice` al dialogo di avvio sullo schermo. */
+  chatStartupAnswer: (tabId: string, agentId: string, choice: string, screen: string[]) =>
+    invoke<StartupAnswer>("chat_startup_answer", { tabId, agentId, choice, screen }),
 
   // fase 4a: chat
   /**

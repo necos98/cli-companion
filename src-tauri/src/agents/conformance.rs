@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod interactive_launch;
+mod startup_dialogs;
 
 use interactive_launch::interactive_launch;
+use startup_dialogs::startup_dialogs;
 
 /// Cartella temporanea unica (pid + contatore + nome), eliminata al drop.
 struct Scratch(PathBuf);
@@ -77,6 +79,7 @@ fn core(i: &dyn AgentIntegration) -> Vec<String> {
         (caps.proxy_routing.is_some(), Capability::ProxyRouting),
         (caps.exploration_delegation.is_some(), Capability::ExplorationDelegation),
         (caps.chat_bridge.is_some(), Capability::ChatBridge),
+        (caps.startup_dialogs.is_some(), Capability::StartupDialogs),
     ];
     let expected: Vec<_> = present.into_iter().filter_map(|(on, c)| on.then_some(c)).collect();
     if caps.declared() != expected {
@@ -597,6 +600,9 @@ fn violations(i: &dyn AgentIntegration) -> Vec<String> {
     if let Some(c) = caps.chat_bridge {
         v.extend(chat_bridge(i, c));
     }
+    if let Some(c) = caps.startup_dialogs {
+        v.extend(startup_dialogs(c));
+    }
     v.into_iter().map(|m| format!("{}: {m}", i.id())).collect()
 }
 
@@ -645,6 +651,13 @@ fn a_multiline_explorer_invocation_is_reported() {
     let broken = FakeIntegration::full("broken-explorer").with_flaw(Flaw::ExplorerInvocationMultiline);
     let found = violations(&broken);
     assert!(found.iter().any(|m| m.contains("exploration_delegation:") && m.contains("una riga")), "{found:?}");
+}
+
+#[test]
+fn startup_keys_that_confirm_another_entry_are_reported() {
+    let broken = FakeIntegration::full("broken-startup").with_flaw(Flaw::StartupConfirmsAnything);
+    let found = violations(&broken);
+    assert!(found.iter().any(|v| v.contains("startup_dialogs: tasti sbagliati")), "{found:?}");
 }
 
 #[test]

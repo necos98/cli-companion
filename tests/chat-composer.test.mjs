@@ -53,13 +53,20 @@ describe("stato del composer", () => {
     assert.equal(composerState({ ...base, working: true, text: "ancora" }).canSend, true);
   });
 
-  it("in sola lettura con il motivo: chat in apertura, sessione finita, risposta nel terminale", () => {
-    assert.equal(composerState({ ...base, ready: false }).blockedReason, "Apertura della chat…");
-    assert.equal(composerState({ ...base, closed: true }).blockedReason, "La sessione è terminata");
-    const waiting = composerState({ ...base, awaitingTerminal: true, text: "x" });
-    assert.deepEqual([waiting.readOnly, waiting.canSend], [true, false]);
-    assert.match(waiting.blockedReason, /terminale/);
+  it("in sola lettura con il motivo: chat in apertura, sessione finita", () => {
+    const opening = composerState({ ...base, ready: false, text: "x" });
+    assert.deepEqual([opening.readOnly, opening.canSend], [true, false]);
+    assert.equal(opening.blockedReason, "Apertura della chat…");
+    const closed = composerState({ ...base, closed: true, text: "x" });
+    assert.deepEqual([closed.readOnly, closed.canSend], [true, false]);
+    assert.equal(closed.blockedReason, "La sessione è terminata");
     assert.equal(composerState(base).blockedReason, null);
+  });
+
+  it("con una risposta da dare nel terminale si scrive ma non si invia", () => {
+    const waiting = composerState({ ...base, awaitingTerminal: true, text: "x" });
+    assert.deepEqual([waiting.readOnly, waiting.canSend], [false, false]);
+    assert.match(waiting.blockedReason, /terminale/);
   });
 });
 

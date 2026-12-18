@@ -9,10 +9,12 @@ import { runtimeStore } from "../../stores/tabRuntime";
 import { paneViewStore } from "../../stores/paneView";
 import type { PaneView } from "../../stores/paneView";
 import { tabsStore } from "../../stores/tabs";
+import { chatSendsStore } from "../../stores/chatSends";
+import { terminalPeekStore } from "../../stores/terminalPeek";
+import { StartupAborted } from "../../lib/chatStartup";
 import { chatKeeper } from "../chatKeeper";
+import { startupMonitor } from "../startupMonitor";
 import { launchChatDraft } from "./chatLaunch";
-
-const sending = new Set<string>();
 
 async function connectNewChat(tabId: string, agentId: string): Promise<void> {
   const unsubscribe = chatKeeper.subscribe(tabId, agentId, () => undefined);
@@ -30,7 +32,8 @@ async function connectNewChat(tabId: string, agentId: string): Promise<void> {
 
 /**
  * Invia un messaggio all'agente del tab, con gli allegati gia' nello staging
- * (`attachmentIds`). Ritorna true a invio riuscito; un errore e' mostrato
+ * (`attachmentIds`). Se l'agente non ha ancora cominciato la sessione lo trattiene, e
+ * l'utente puo' annullarlo. Ritorna true a invio riuscito; un errore e' mostrato
  * all'utente (testo e allegati restano nel composer).
  */
 export async function sendChatMessage(
@@ -38,25 +41,33 @@ export async function sendChatMessage(
   text: string,
   attachmentIds: readonly string[] = [],
 ): Promise<boolean> {
-  if (sending.has(tabId)) return false;
-  sending.add(tabId);
+  const signal = chatSendsStore.begin(tabId);
+  if (!signal) return false;
   try {
     const tab = tabsStore.get(tabId);
     if (tab?.pendingLaunch && tab.agentId) {
       await launchChatDraft(tabId);
       await connectNewChat(tabId, tab.agentId);
     }
+    const starting = startupMonitor.isStarting(tabId);
+    if (starting) {
+      // L'agente puo' essere fermo su un dialogo: il messaggio resta nel composer finche' e' pronto.
+      chatSendsStore.phase(tabId, "held");
+      await startupMonitor.ready(tabId, signal);
+      chatSendsStore.phase(tabId, "sending");
+    }
     const first = tabsStore.get(tabId)?.awaitingFirstMessage === true;
-    await api.chatSend(tabId, text, attachmentIds, first);
+    await api.chatSend(tabId, text, attachmentIds, first || starting);
     if (first) tabsStore.updateTab(tabId, { awaitingFirstMessage: false });
     // Come l'Invio nel terminale: l'agente ora lavora.
     runtimeStore.userInput(tabId, true);
     return true;
   } catch (e) {
-    report("invio del messaggio", e, { notify: true });
+    // Annullato dall'utente, o la chat dice gia' perche' la sessione e' finita.
+    if (!(e instanceof StartupAborted)) report("invio del messaggio", e, { notify: true });
     return false;
   } finally {
-    sending.delete(tabId);
+    chatSendsStore.end(tabId);
   }
 }
 
@@ -78,6 +89,8 @@ export function replyChatPermission(tabId: string, permissionId: string, decisio
  */
 export function choosePaneView(tabId: string, view: PaneView): void {
   paneViewStore.choose(tabId, view);
+  // Con il terminale per intero il riquadro non serve; tornando alla chat si riapre se c'e' un'attesa.
+  if (view === "terminal") terminalPeekStore.forget(tabId);
   announceChatView(tabId, view === "chat");
 }
 
