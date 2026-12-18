@@ -1,7 +1,7 @@
 //! Test delle operazioni sui suoni di notifica, su una cartella temporanea.
 
-use super::wav::tests::wav;
 use super::*;
+use crate::wav::tests::wav;
 
 fn temp_dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("cc-sounds-{name}-{}", std::process::id()));

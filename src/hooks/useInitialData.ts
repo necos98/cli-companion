@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { refreshDictationStatus } from "../app/actions/dictation";
 import { loadHeadroomSettings } from "../app/actions/headroom";
 import { loadNotifySounds } from "../app/actions/notifySounds";
 import { api } from "../lib/tauri";
@@ -9,7 +10,7 @@ import { workspacesStore } from "../stores/workspaces";
 
 /**
  * Dati letti una volta all'avvio e scritti negli archivi: workspace, profili
- * degli agenti, impostazioni degli avvii, suoni di notifica e versione dell'app.
+ * degli agenti, impostazioni degli avvii, suoni di notifica, dettatura e versione dell'app.
  */
 export function useInitialData(): void {
   useEffect(() => {
@@ -46,6 +47,9 @@ export function useInitialData(): void {
   useEffect(() => {
     void loadNotifySounds();
   }, []);
+
+  // Dettatura: se qui funziona e cosa è installato (il microfono del composer).
+  useEffect(refreshDictationStatus, []);
 
   // Versione dell'app (footer della sidebar).
   useEffect(() => {

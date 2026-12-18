@@ -5,6 +5,7 @@ mod awake;
 pub mod board;
 mod bots;
 mod chat;
+mod dictation;
 mod favicon;
 mod files;
 mod git;
@@ -31,6 +32,7 @@ mod ttl_cache;
 pub mod updater;
 pub mod user_skills;
 mod validate;
+mod wav;
 mod workspaces;
 mod wsl;
 
@@ -71,6 +73,8 @@ pub fn run() {
         .manage(launch_settings::new_store())
         .manage(notify_sounds::new_store())
         .manage(notify_sounds::completions::new_store())
+        .manage(dictation::new_store())
+        .manage(dictation::DictationState::default())
         .manage(bots::new_store())
         .manage(favicon::FaviconState::default())
         .manage(project::ProjectState::default())
@@ -89,6 +93,8 @@ pub fn run() {
             startup::timed("launch settings loaded", || launch_settings::load_from_disk(app));
             startup::timed("notify sounds loaded", || notify_sounds::load_from_disk(app));
             startup::timed("completion notices loaded", || notify_sounds::completions::load_from_disk(app));
+            startup::timed("dictation settings loaded", || dictation::load_from_disk(app));
+            dictation::clean_up_in_background(app.handle());
             startup::timed("bots loaded", || bots::load_from_disk(app));
             startup::timed("default launches reconciled", || launch_migration::reconcile_at_startup(app));
             attachments::app::purge_staging_in_background(app.handle());
@@ -142,6 +148,13 @@ pub fn run() {
             notify_sounds::commands::notify_sound_set,
             notify_sounds::commands::notify_sound_reset,
             notify_sounds::commands::notify_sound_read,
+            dictation::commands::dictation_status,
+            dictation::commands::dictation_settings_set,
+            dictation::commands::dictation_install,
+            dictation::commands::dictation_install_cancel,
+            dictation::commands::dictation_remove,
+            dictation::commands::dictation_transcribe,
+            dictation::commands::dictation_transcribe_cancel,
             bots::get_bot_settings,
             bots::commands::list_agent_bots,
             bots::commands::create_agent_bot,
@@ -272,6 +285,8 @@ pub fn run() {
                 chat::close_all(app);
                 // Il proxy di Headroom avviato dall'app non sopravvive all'uscita.
                 headroom::stop_owned();
+                // Ne' un download ne' una trascrizione della dettatura.
+                dictation::stop_on_exit(app);
             }
         });
 }

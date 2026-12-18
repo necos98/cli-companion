@@ -47,12 +47,16 @@ fn next_seq() -> u64 {
     SEQ.fetch_add(1, Ordering::Relaxed)
 }
 
+/// Rinomina un file o una cartella nello stesso volume; su Windows riprova (vedi `RENAME_ATTEMPTS`).
+pub(crate) fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
+    let attempts = if cfg!(windows) { RENAME_ATTEMPTS } else { 1 };
+    retry(attempts, RENAME_RETRY_DELAY, || std::fs::rename(from, to))
+}
+
 /// Scrive `data` in `tmp` (con i permessi dati) e lo rinomina in `path`. Il
 /// temporaneo viene rimosso se qualcosa fallisce. Il rename riprova solo su Windows.
 fn replace_via(tmp: &Path, path: &Path, data: &[u8], permissions: Option<&Permissions>) -> io::Result<()> {
-    let attempts = if cfg!(windows) { RENAME_ATTEMPTS } else { 1 };
-    let result = write_synced(tmp, data, permissions)
-        .and_then(|()| retry(attempts, RENAME_RETRY_DELAY, || std::fs::rename(tmp, path)));
+    let result = write_synced(tmp, data, permissions).and_then(|()| rename_retrying(tmp, path));
     if result.is_err() {
         let _ = std::fs::remove_file(tmp);
     }

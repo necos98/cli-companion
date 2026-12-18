@@ -14,7 +14,7 @@ import {
   sessionMode,
   supportedEffort,
 } from "../src/lib/chatComposer.ts";
-import { EMPTY_DRAFT, createChatDrafts } from "../src/lib/chatDrafts.ts";
+import { EMPTY_DRAFT, createChatDrafts, textAfterSend } from "../src/lib/chatDrafts.ts";
 
 const base = {
   text: "",
@@ -178,5 +178,22 @@ describe("bozze per tab", () => {
     drafts.update("t", (d) => ({ ...d, attachments: [att("ready", "att-1")] }));
     assert.equal(drafts.forget("t").attachments[0].id, "att-1");
     assert.equal(drafts.forget("t"), undefined);
+  });
+
+  it("avvisa chi ascolta a ogni cambiamento, finché non si toglie", () => {
+    const drafts = createChatDrafts();
+    const seen = [];
+    const off = drafts.subscribe(() => seen.push(drafts.get("t").text));
+    drafts.update("t", (d) => ({ ...d, text: "dettato" }));
+    drafts.forget("t");
+    off();
+    drafts.update("t", (d) => ({ ...d, text: "altro" }));
+    assert.deepEqual(seen, ["dettato", ""]);
+  });
+
+  it("dopo l'invio resta solo ciò che è arrivato nel frattempo", () => {
+    assert.equal(textAfterSend("ciao", "ciao"), "");
+    assert.equal(textAfterSend("ciao e poi", "ciao"), "e poi");
+    assert.equal(textAfterSend("prima ciao", "ciao"), "prima ciao");
   });
 });

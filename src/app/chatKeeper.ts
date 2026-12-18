@@ -1,5 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { chatDrafts } from "../lib/chatDrafts";
+import { composerCarets } from "../lib/composerCaret";
 import { createChatKeeper } from "../lib/chatKeeper";
 import { report } from "../lib/errors";
 import { api } from "../lib/tauri";
@@ -18,6 +19,7 @@ export const chatKeeper = createChatKeeper({
   // allegati mai inviati (staging) e quelli della sessione.
   forget: async (tabId) => {
     const draft = chatDrafts.forget(tabId);
+    composerCarets.forget(tabId);
     const staged = (draft?.attachments ?? []).flatMap((a) => (a.id ? [a.id] : []));
     if (staged.length > 0) await api.attachmentsDiscard(staged);
     await api.attachmentsForgetSession(tabId);

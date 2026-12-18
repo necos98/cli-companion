@@ -74,12 +74,17 @@ export function durationError(seconds: number): string | null {
 }
 
 /**
- * I campioni di una registrazione, al più `MAX_SOUND_SECONDS`: il registratore
- * si ferma da solo, ma qualche millisecondo di ritardo non deve farla rifiutare.
+ * I campioni di una registrazione, al più `maxSeconds`: il registratore si ferma
+ * da solo, ma qualche millisecondo di ritardo non deve farla rifiutare.
  */
-export function clipToMax(samples: Float32Array, sampleRate: number): Float32Array {
-  const max = Math.floor(MAX_SOUND_SECONDS * sampleRate);
+export function clipSamples(samples: Float32Array, sampleRate: number, maxSeconds: number): Float32Array {
+  const max = Math.floor(maxSeconds * sampleRate);
   return samples.length > max ? samples.subarray(0, max) : samples;
+}
+
+/** I campioni di un suono di notifica, al più `MAX_SOUND_SECONDS`. */
+export function clipToMax(samples: Float32Array, sampleRate: number): Float32Array {
+  return clipSamples(samples, sampleRate, MAX_SOUND_SECONDS);
 }
 
 /** "3,2 s": durata per l'interfaccia, un decimale. */

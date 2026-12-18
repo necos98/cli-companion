@@ -10,13 +10,14 @@ import { configStore } from "../../stores/config";
 import { Switch } from "../ui/switch";
 import { SettingRow, rowSelectClass } from "./shared";
 import DefaultLaunchOptions from "./DefaultLaunchOptions";
+import DictationSection from "./DictationSection";
 import NotifySoundsSection from "./NotifySoundsSection";
 import UnavailableLaunchNotice from "./UnavailableLaunchNotice";
 
 /** Contratti per cui l'interruttore dei limiti di utilizzo ha senso. */
 const USAGE_CAPABILITIES = ["usage-limits", "session-usage"] as const;
 
-/** App › Generale: avvio predefinito di “Nuova sessione”, limiti di utilizzo e suoni delle notifiche. */
+/** App › Generale: avvio predefinito di “Nuova sessione”, limiti di utilizzo, dettatura e suoni delle notifiche. */
 export default function GeneralPage() {
   const builtins = useStore(configStore, (s) => s.builtinLaunches);
   const bots = useStore(configStore, (s) => s.botLaunches);
@@ -77,6 +78,7 @@ export default function GeneralPage() {
         </SettingRow>
       )}
 
+      <DictationSection />
       <NotifySoundsSection />
     </div>
   );

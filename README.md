@@ -40,6 +40,11 @@ long-running team around your repositories:
   Review proposals in the originating chat, accept or discard them, and track accepted tasks. Open the details to select a subset or accept on standby.
   Manual Codex sessions start with full access, without sandboxing or command approvals. Automated
   workers use the workspace permission policy.
+- **Voice dictation** (Windows) — press the microphone in the chat composer and speak: the text lands in
+  your draft for you to review and send. Transcription runs on your PC with
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp), so audio never leaves it. The first use asks
+  before downloading the engine and a model (about 145 MB, or 470 MB for the more accurate one); after
+  that it works offline. Choose model and language, or free the space, under Settings → App → General.
 - **Workspace preferences** — choose worker permissions and delivery defaults for new workspaces.
   The sidebar and workspace header show project icons found locally.
 - **Notifications** — choose a file or record up to eight seconds for each notification sound under

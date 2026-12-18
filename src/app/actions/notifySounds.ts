@@ -9,13 +9,13 @@
 import { api } from "../../lib/tauri";
 import type { CompletionNotifications } from "../../bindings/CompletionNotifications";
 import type { NotifySoundKind, NotifySounds } from "../../lib/tauri";
+import { decodeAudio, monoSamples } from "../../lib/audioDecode";
 import { errorMessage, ignoreError, report } from "../../lib/errors";
 import { playBuffer, playNotifySound, setCustomSound } from "../../lib/notifySound";
 import {
   SOUND_SAMPLE_RATE,
   UNDECODABLE_FILE,
   clipToMax,
-  downmix,
   durationError,
   encodeWav,
   fileSizeError,
@@ -29,22 +29,11 @@ const UNREADABLE_RECORDING = "La registrazione non è leggibile: riprova.";
 /** Chiave di coda dei salvataggi dei suoni: uno dopo l'altro, nell'ordine dei clic. */
 const SOUNDS_SAVE_KEY = "notify-sounds";
 
-/**
- * Decodifica un audio e lo ricampiona a `SOUND_SAMPLE_RATE`. Un contesto
- * offline non apre il dispositivo d'uscita (nessun vincolo di autoplay).
- * `decodeAudioData` stacca il buffer che riceve: chi chiama passa una copia
- * se gli serve ancora.
- */
-function decode(bytes: ArrayBuffer): Promise<AudioBuffer> {
-  return new OfflineAudioContext(1, 1, SOUND_SAMPLE_RATE).decodeAudioData(bytes);
-}
+/** Decodifica un suono alla frequenza del WAV salvato. */
+const decode = (bytes: ArrayBuffer) => decodeAudio(bytes, SOUND_SAMPLE_RATE);
 
 function copyOf(bytes: Uint8Array): ArrayBuffer {
   return bytes.slice().buffer;
-}
-
-function channelsOf(buffer: AudioBuffer): Float32Array[] {
-  return Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
 }
 
 function draftOf(samples: Float32Array): SoundDraft {
@@ -135,7 +124,7 @@ export async function chooseSoundFile(kind: NotifySoundKind, file: File): Promis
     notifySoundsStore.failed(kind, tooLong);
     return;
   }
-  await saveWav(kind, draftOf(downmix(channelsOf(buffer))).wav);
+  await saveWav(kind, draftOf(monoSamples(buffer)).wav);
 }
 
 /** Prepara da una registrazione, tagliata a 8 secondi, il suono di `kind` da ascoltare e confermare. */
@@ -148,7 +137,7 @@ export async function prepareSoundFromRecording(kind: NotifySoundKind, recording
     notifySoundsStore.failed(kind, UNREADABLE_RECORDING);
     return;
   }
-  const samples = clipToMax(downmix(channelsOf(buffer)), SOUND_SAMPLE_RATE);
+  const samples = clipToMax(monoSamples(buffer), SOUND_SAMPLE_RATE);
   const empty = durationError(samples.length / SOUND_SAMPLE_RATE);
   if (empty) {
     notifySoundsStore.failed(kind, empty);

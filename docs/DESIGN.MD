@@ -21,7 +21,7 @@ on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
   `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
   one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
 - Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
-  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
   `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
   `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
   concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
@@ -170,6 +170,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `project.rs`, `project/` | Project (off by default, `project_enabled` per workspace): a roadmap of milestones, goals, backlog, decisions, and history above the task queue, without touching its execution; user-approved change proposals, a single pure function that applies the operations (`apply_ops`), `projects/<workspace_id>.json` on `store/`, the `project_*` commands and the `project-update` event; model and rules in [PROJECT.MD](PROJECT.MD) |
 | `attachments/` | the files attached to a session: save, list, and cleanup, in an app data folder and never in the user's repository. Extracted in 0.32 from the Agents HUB attachments, which no longer exist |
 | `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. In 0.32 it only serves to delete at startup the Agents HUB key and the removed connectors' secrets; it's removed in 0.33 |
+| `dictation/` | local voice dictation for the chat composer (Windows): consented download of whisper.cpp and its models, verification, transcription in a separate process, settings in `dictation.json` |
+| `wav.rs` | the PCM WAV parser shared by `notify_sounds/` and `dictation/`; each module applies its own limits |
 | `user_skills.rs`, `user_skills/` | the user's global skills: store and synchronisation into the agents' folders |
 | `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | clickable toast (Windows), CLI update check, HTTP client via `curl`, expiring cache, file logging |
 
@@ -183,7 +185,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    `AutomationState`).
 2. `setup`, in this order: `store::install_emitter` (from here a store warning becomes a
    `store-warning` event), `store::legacy::migrate_legacy_data` (copy of the old identifiers),
-   loading of `workspaces.json`, `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `bots.json`, the cleanup of the Agents HUB
+   loading of `workspaces.json`, `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`
+   (with the background cleanup of interrupted dictation installs), `bots.json`, the cleanup of the Agents HUB
    and connector data left by 0.31 (see "Agents HUB and connector data" in `store/`),
    `launch_migration::reconcile_at_startup` (after workspaces, launch settings, and bots: creates
    once, idempotently, the "derived Bot" `<bot>-<agent>` that a migrated default launch points at, a
@@ -207,7 +210,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    realigns the worktrees with the boards; from there every 30 s. That way the first
    `automation-spawn` events find the listeners already registered.
 5. On exit (`RunEvent::Exit`) the E2E runs are cancelled, the boards are saved with a still-queued
-   save (`automation::flush_on_exit`), and all the terminals are closed (`pty::close_all_on_exit`).
+   save (`automation::flush_on_exit`), the dictation engine and downloads are stopped
+   (`dictation::stop_on_exit`), and all the terminals are closed (`pty::close_all_on_exit`).
 
 ### Terminal session
 
@@ -401,6 +405,8 @@ are detailed here or, for the task queue, in [BOARD.MD](BOARD.MD).
   same table row the Italian and English models: a code without the two messages doesn't compile.
 - `net.rs` (HTTP via a `curl` subprocess, without an extra network crate) and `ttl_cache.rs`
   (expiring cache for slow process results, like agent detection) are shared helpers.
+  `net::download` streams a large file to disk with a size limit, progress and cancellation, and
+  removes the partial file when it fails.
 
 ### Project icons
 
@@ -1245,7 +1251,7 @@ active the app blocks standby (Windows `SetThreadExecutionState`, a dedicated th
 
 ### `store/` — common JSON persistence
 
-A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `notify_sounds.json`, `launch_settings.json`,
+A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `notify_sounds.json`, `dictation.json`, `launch_settings.json`,
 `bots.json`, `schedule.json`, one board per workspace (`boards/<workspace_id>.json`), and a
 workspace's Project (`projects/<workspace_id>.json`, only if the Project was enabled and modified). A
 file is described by a static `JsonFile<T>` (name + migration chain, and optionally
@@ -1441,7 +1447,7 @@ Settings → App → General → Sounds lets users preview, replace or reset eac
 `NotifySoundsSection.tsx` and `NotifySoundRow.tsx` use `stores/notifySounds.ts`. Input files are
 limited to 20 MB. Microphone capture uses the webview permission prompt and `MediaRecorder`,
 stops after eight seconds and requires confirmation after preview. Cleanup releases the microphone
-on completion, errors and navigation. File selection remains available if permission is denied.
+on completion, errors and navigation; the microphone is shared with dictation (see `dictation/`). File selection remains available if permission is denied.
 
 `lib/soundClip.ts` encodes 16-bit mono PCM WAV at 44.1 kHz. `notify_sound_set` receives the raw
 body and the `x-notify-sound-kind` header. Rust checks the 1 MiB limit, RIFF/WAVE structure,
@@ -1453,6 +1459,48 @@ to defaults for missing or invalid audio. `notify_sound_reset` restores the buil
 
 At startup `app/actions/notifySounds.ts` decodes custom audio with `OfflineAudioContext` and
 registers it in `lib/notifySound.ts`. Playback uses the synthesized sequence as a fallback.
+
+### `dictation/` — local voice dictation
+
+The microphone button in the chat composer records, transcribes on the PC and inserts the text at the
+caret of that tab's draft. Nothing is ever sent automatically. Audio and transcribed text never leave
+the PC and never reach the logs.
+
+**Engine.** [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT), official Windows x64
+binaries, run as a separate process; multilingual models `base` (default) and `small` from
+`huggingface.co/ggerganov/whisper.cpp` (MIT). `catalog.rs` pins the release, the model repository
+commit, and the size and SHA-256 of the archive, of every engine file and of both models. To update
+the engine, change the version and all its fingerprints together. Neither the engine nor the models
+are in the repository or the installer.
+
+**Install** (`install.rs`). Only `dictation_install` downloads, and only after the user accepts in
+`DictationInstallDialog.tsx`, which shows sizes and sources. Files go to
+`<app_data>/dictation/staging-<pid>`, are checked against the catalog and then renamed into
+`engine-<version>/` and `models/`. `archive.rs` extracts only the files the catalog lists, by name, so an
+archive path can't escape the folder. Cancelling or failing deletes the staging folder; the startup
+cleanup removes what a crash left behind. `verify.rs` rechecks the fingerprints before the files are
+used, once per app run unless they change on disk.
+
+**Transcription** (`engine.rs`). `dictation_transcribe` receives a raw 16 kHz mono 16-bit WAV of at
+most five minutes (`audio.rs`) and pipes it to the engine's stdin: **no temporary audio file is ever
+written**, so there is none to clean up. The model path is relative to the engine folder because the
+engine crashes on absolute paths with accented characters. The process is tied to the app, uses only
+part of the cores, and has a timeout proportional to the duration. `jobs.rs` holds the cancellation
+of the install and of the transcription; a new transcription supersedes the previous one.
+
+**Availability.** `dictation_status` returns `unavailable_reason` on Linux and on Windows PCs without
+the Microsoft Visual C++ runtime; the button stays clickable and shows the reason.
+
+**Frontend.** `lib/microphone.ts` is the app's only access to the microphone: one recording at a time,
+notification sounds included, always released on completion, error, cancel and window close.
+`lib/dictationSession.ts` is the sequence (record, decode, silence check, transcribe, insert) with its
+I/O injected by `app/actions/dictation.ts`; the silence check matters because Whisper invents words
+when there are none. `stores/dictation.ts` holds phase, problem and install progress, never the text.
+Drafts (`lib/chatDrafts.ts`) and carets (`lib/composerCaret.ts`) live outside React, so the text
+reaches the right tab even when its composer isn't mounted. When the chat goes out of view the
+recording stops and is transcribed; closing the tab discards it. <kbd>Esc</kbd> cancels the dictation
+before it can interrupt the agent. Settings → App → General → Voice dictation (`DictationSection.tsx`)
+chooses model and language and frees the disk space.
 
 ## Frontend (`src/`)
 
@@ -1708,7 +1756,7 @@ src/
 - `components/SettingsDialog.tsx`: a dialog with the App · Workspace switch and the pages of the
   chosen scope (defined in `lib/settingsPages.ts`, tested by `tests/settings-pages.test.mjs`). The
   requested page and workspace are in `uiStore.settings` (`openSettings(tab, workspaceId)`). App:
-  General (default launch, notifications with test, usage limits), Agents
+  General (default launch, notifications with test, usage limits, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
   (the defaults for new workspaces, then all of them, archived ones too), Updates. Workspace: General
@@ -1842,6 +1890,7 @@ src/
   only on `127.0.0.1`.
 - Downgrade unsupported: a file with an envelope read by an earlier version is set aside as corrupt
   (see "`store/`").
+- Voice dictation is Windows-only: the app pins only the official Windows x64 build of whisper.cpp.
 - JS bundle ~1.2 MB (React, xterm.js, React Flow): acceptable for a desktop app, code-splitting worth
   evaluating if it grows.
 

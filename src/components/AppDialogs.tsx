@@ -5,6 +5,7 @@ import { flushBeforeExit } from "../app/lifecycle";
 import { uiStore } from "../stores/ui";
 import AddWorkspaceDialog from "./AddWorkspaceDialog";
 import CommandPalette from "./shell/CommandPalette";
+import DictationInstallDialog from "./DictationInstallDialog";
 import NewGroupDialog from "./NewGroupDialog";
 import NoticeCenter from "./NoticeCenter";
 import PluginUpdateDialog from "./PluginUpdateDialog";
@@ -22,6 +23,7 @@ export default function AppDialogs() {
       <AddWorkspaceDialog isOpen={addWorkspaceOpen} onClose={closeAddWorkspace} onAdded={workspaceAdded} />
       <PluginUpdateDialog outdated={outdatedPlugins} onClose={closePluginUpdate} onBeforeRestart={flushBeforeExit} />
       <SettingsDialog />
+      <DictationInstallDialog />
       <WorkspaceLocationDialog />
       <NewGroupDialog />
       <CommandPalette />
