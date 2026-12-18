@@ -53,6 +53,12 @@ pub async fn telegram_alerts_set(app: AppHandle, alerts: TelegramAlerts) -> Resu
     with_service(app, move |service| service.set_alerts(alerts)).await
 }
 
+/// Accende o spegne le decisioni sui permessi da Telegram.
+#[tauri::command]
+pub async fn telegram_remote_permissions_set(app: AppHandle, enabled: bool) -> Result<TelegramStatus, String> {
+    with_service(app, move |service| service.set_remote_permissions(enabled)).await
+}
+
 #[tauri::command]
 pub async fn telegram_send_test(app: AppHandle) -> Result<TelegramStatus, String> {
     with_service(app, TelegramService::send_test).await

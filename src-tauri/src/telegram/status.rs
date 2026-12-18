@@ -68,6 +68,8 @@ pub struct TelegramStatus {
     pub pairing: Option<TelegramPairing>,
     pub pairing_ended: Option<TelegramPairingEnd>,
     pub alerts: TelegramAlerts,
+    /// I permessi degli agenti si decidono anche da Telegram.
+    pub remote_permissions: bool,
     /// L'ultimo messaggio e' stato rifiutato: l'utente ha bloccato il bot.
     pub blocked: bool,
 }

@@ -19,6 +19,8 @@ const TRUNCATED: &str = "\n… elenco interrotto: il resto è nell'app.";
 pub enum Span<'a> {
     Text(&'a str),
     Bold(&'a str),
+    /// Un comando o un percorso, a larghezza fissa e senza link automatici.
+    Code(&'a str),
 }
 
 /// Una parte pronta da inviare, con il suo equivalente senza formattazione.
@@ -43,14 +45,18 @@ impl Message {
         let mut line = Part::default();
         let mut room = LINE_CHARS_MAX;
         for span in spans {
-            let (text, bold) = match span {
-                Span::Text(text) => (text, false),
-                Span::Bold(text) => (text, true),
+            let (text, tag) = match span {
+                Span::Text(text) => (text, None),
+                Span::Bold(text) => (text, Some("b")),
+                Span::Code(text) => (text, Some("code")),
             };
             let text = clip_with_ellipsis(&single_line(text), room);
             room = room.saturating_sub(text.chars().count());
             let escaped = escape(&text);
-            line.html.push_str(&if bold { format!("<b>{escaped}</b>") } else { escaped });
+            line.html.push_str(&match tag {
+                Some(tag) => format!("<{tag}>{escaped}</{tag}>"),
+                None => escaped,
+            });
             line.plain.push_str(&text);
         }
         self.lines.push(line);
@@ -63,6 +69,27 @@ impl Message {
 
     pub fn blank(self) -> Self {
         self.line(&[])
+    }
+
+    /// Un testo su piu' righe, al massimo `max` caratteri. Una riga troppo lunga
+    /// continua nella successiva.
+    pub fn paragraphs(self, text: &str, max: usize) -> Self {
+        let shown = clip_with_ellipsis(text.trim(), max);
+        shown.lines().fold(self, |message, line| {
+            let chars: Vec<char> = line.chars().collect();
+            if chars.is_empty() {
+                return message.blank();
+            }
+            let chunks = chars.chunks(LINE_CHARS_MAX);
+            chunks.fold(message, |m, chunk| m.text(&chunk.iter().collect::<String>()))
+        })
+    }
+
+    /// Accoda le righe di `other`, dopo una riga vuota.
+    pub fn append(self, other: Self) -> Self {
+        let mut message = self.blank();
+        message.lines.extend(other.lines);
+        message
     }
 
     /// Le parti da inviare, in ordine, ognuna entro il limite di Telegram.
@@ -97,10 +124,17 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// Il testo su una riga: a capo, tabulazioni e caratteri di controllo diventano uno spazio.
+/// I caratteri che cambiano il verso di lettura: farebbero leggere un testo diverso
+/// da quello che c'e'.
+pub fn reorders_text(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Il testo su una riga: a capo, tabulazioni e caratteri di controllo diventano uno
+/// spazio; chi cambia il verso di lettura si toglie.
 fn single_line(text: &str) -> String {
     let mut line = String::with_capacity(text.len());
-    for c in text.chars() {
+    for c in text.chars().filter(|c| !reorders_text(*c)) {
         let c = if c.is_whitespace() || c.is_control() { ' ' } else { c };
         if c != ' ' || !line.ends_with(' ') {
             line.push(c);
@@ -147,6 +181,20 @@ mod tests {
         assert_eq!(parts.len(), PARTS_MAX);
         assert!(parts[PARTS_MAX - 1].html.ends_with(TRUNCATED));
         assert!(utf16_len(&parts[PARTS_MAX - 1].html) <= 4096);
+    }
+
+    #[test]
+    fn a_long_text_keeps_its_lines_and_is_clipped() {
+        let text = format!("uno\n\n{}\ntre", "x".repeat(LINE_CHARS_MAX + 5));
+        let plain = Message::new().paragraphs(&text, 5_000).parts().remove(0).plain;
+        assert_eq!(plain, format!("uno\n\n{}\nxxxxx\ntre", "x".repeat(LINE_CHARS_MAX)));
+        assert_eq!(Message::new().paragraphs("abcdef", 3).parts().remove(0).plain, "abc…");
+    }
+
+    #[test]
+    fn characters_that_reverse_the_text_are_removed() {
+        let part = Message::new().line(&[Span::Code("rm \u{202E}txt.a\u{2066}b")]).parts().remove(0);
+        assert_eq!((part.html.as_str(), part.plain.as_str()), ("<code>rm txt.ab</code>", "rm txt.ab"));
     }
 
     #[test]

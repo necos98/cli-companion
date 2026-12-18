@@ -2,11 +2,14 @@
 //! chiede un permesso aspetta la risposta dell'app: se la chat del tab e' in
 //! vista, la richiesta diventa una card Consenti / Nega e l'hook aspetta il
 //! clic; altrimenti si rilascia subito, senza decisione, e l'agente chiede nel
-//! suo terminale. Qui ci sono le viste dei tab, le attese e la loro risposta;
-//! la card la pubblica l'hub.
+//! suo terminale. Con qualcuno che puo' decidere lontano dal PC (`remote`) e la
+//! finestra non in primo piano si trattiene anche senza card, finche' la finestra
+//! torna davanti. Qui ci sono le viste dei tab, le attese e la loro risposta; la
+//! card la pubblica l'hub.
 
 use super::limits::{MAX_CHAT_VIEWS, MAX_PENDING_PERMISSIONS};
 use super::model::{ChatItem, PermissionDecision, PermissionState};
+use super::remote::RemoteDecision;
 use crate::agents::PermissionVerdict;
 use crate::ipc::PERMISSION_REPLY_TIMEOUT;
 use std::collections::{HashMap, HashSet};
@@ -29,6 +32,8 @@ const CARD_PREFIX: &str = "permission:hook:";
 const CARD_OPTIONS: [PermissionDecision; 2] = [PermissionDecision::Once, PermissionDecision::Reject];
 /// Cosa legge l'agente quando l'utente nega (testo per il modello).
 const DENY_MESSAGE: &str = "The user denied this permission from the cli-companion chat.";
+/// Come `DENY_MESSAGE`, per una decisione presa lontano dal PC.
+const REMOTE_DENY_MESSAGE: &str = "The user denied this permission remotely, away from the computer.";
 
 /// Cosa chiede l'agente, per la card.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +41,8 @@ pub struct PermissionPrompt {
     pub tool: String,
     /// Riassunto dell'input del tool (comando, path); puo' essere vuoto.
     pub summary: String,
+    /// Il riassunto dice tutto cio' che il tool fara'.
+    pub complete: bool,
 }
 
 /// La card di una richiesta trattenuta, nello stato `state`.
@@ -64,6 +71,14 @@ pub(super) fn verdict_of(decision: PermissionDecision) -> Result<PermissionVerdi
     }
 }
 
+/// La decisione da consegnare all'hook per una scelta fatta lontano dal PC.
+pub(super) fn remote_verdict(decision: RemoteDecision) -> PermissionVerdict {
+    match decision {
+        RemoteDecision::AllowOnce => PermissionVerdict::Allow,
+        RemoteDecision::Deny => PermissionVerdict::Deny { message: REMOTE_DENY_MESSAGE.to_string() },
+    }
+}
+
 /// Lo stato finale della card: risposta, passata al terminale o scaduta
 /// perche' l'hook non aspetta piu'.
 pub(super) fn final_state(verdict: Option<&PermissionVerdict>, hook_gone: bool) -> PermissionState {
@@ -78,11 +93,16 @@ pub(super) fn final_state(verdict: Option<&PermissionVerdict>, hook_gone: bool) 
 /// Un hook in attesa: il tab e dove consegnare la risposta.
 struct Waiter {
     tab_id: String,
+    /// La richiesta e' una card nella chat in vista.
+    card: bool,
     answer: SyncSender<PermissionVerdict>,
 }
 
 #[derive(Default)]
 struct Desk {
+    /// La finestra dell'app non e' in primo piano. Finche' non si sa, e' davanti:
+    /// nessuna richiesta senza card si trattiene.
+    in_background: bool,
     /// Tab che mostrano la chat (vista scelta dall'utente).
     chat_visible: HashSet<String>,
     /// Hook in attesa, per id della card.
@@ -91,9 +111,22 @@ struct Desk {
 }
 
 impl Desk {
-    /// Rilascia gli hook del tab: chiudere il canale li sveglia senza decisione.
-    fn release_tab(&mut self, tab_id: &str) {
-        self.waiting.retain(|_, waiter| waiter.tab_id != tab_id);
+    /// Rilascia gli hook mostrati nella chat del tab: chiudere il canale li sveglia
+    /// senza decisione. Chi aspetta solo una risposta da lontano non dipende dalla chat.
+    fn release_cards(&mut self, tab_id: &str) {
+        self.waiting.retain(|_, waiter| waiter.tab_id != tab_id || !waiter.card);
+    }
+
+    /// Mette in attesa una richiesta, se c'e' posto.
+    fn hold(&mut self, tab_id: &str, card: bool) -> Option<Pending> {
+        if self.waiting.len() >= MAX_PENDING_PERMISSIONS {
+            return None;
+        }
+        self.next += 1;
+        let id = format!("{CARD_PREFIX}{}", self.next);
+        let (answer, receiver) = sync_channel(1);
+        self.waiting.insert(id.clone(), Waiter { tab_id: tab_id.to_string(), card, answer });
+        Some(Pending { id, card, answer: receiver })
     }
 }
 
@@ -104,6 +137,8 @@ pub(super) struct PermissionDesk(Mutex<Desk>);
 /// Una richiesta registrata: l'id della sua card e da dove arriva la risposta.
 pub(super) struct Pending {
     pub id: String,
+    /// Va mostrata come card nella chat.
+    pub card: bool,
     answer: Receiver<PermissionVerdict>,
 }
 
@@ -118,7 +153,7 @@ impl PermissionDesk {
         let mut desk = self.desk();
         if !visible {
             desk.chat_visible.remove(tab_id);
-            desk.release_tab(tab_id);
+            desk.release_cards(tab_id);
             return;
         }
         if desk.chat_visible.len() >= MAX_CHAT_VIEWS && !desk.chat_visible.contains(tab_id) {
@@ -130,30 +165,53 @@ impl PermissionDesk {
 
     /// Il tab non c'e' piu': si dimentica la vista e si rilasciano le attese.
     pub fn forget_tab(&self, tab_id: &str) {
-        self.set_chat_visible(tab_id, false);
+        let mut desk = self.desk();
+        desk.chat_visible.remove(tab_id);
+        desk.waiting.retain(|_, waiter| waiter.tab_id != tab_id);
     }
 
-    /// La chat del tab si e' chiusa: le sue attese si rilasciano, la vista resta.
-    pub fn release_tab(&self, tab_id: &str) {
-        self.desk().release_tab(tab_id);
+    /// La chat del tab si e' chiusa: le sue card si rilasciano, la vista resta.
+    pub fn release_cards(&self, tab_id: &str) {
+        self.desk().release_cards(tab_id);
     }
 
     pub fn release_all(&self) {
         self.desk().waiting.clear();
     }
 
-    /// Registra una richiesta del tab, solo se la sua chat e' in vista e c'e'
-    /// posto; `None` = l'hook va rilasciato subito.
+    /// La finestra dell'app e' passata in primo piano, o non lo e' piu'. Chi torna al
+    /// PC non deve restare fermo: le richieste senza card passano al terminale.
+    pub fn set_foreground(&self, foreground: bool) {
+        let mut desk = self.desk();
+        desk.in_background = !foreground;
+        if foreground {
+            desk.waiting.retain(|_, waiter| waiter.card);
+        }
+    }
+
+    /// Nessuno puo' piu' decidere da lontano: restano solo le richieste con una card.
+    pub fn release_without_card(&self) {
+        self.desk().waiting.retain(|_, waiter| waiter.card);
+    }
+
+    /// Registra una richiesta del tab come card, solo se la sua chat e' in vista e
+    /// c'e' posto; `None` = la card non la vedrebbe nessuno.
     pub fn enqueue(&self, tab_id: &str) -> Option<Pending> {
         let mut desk = self.desk();
-        if !desk.chat_visible.contains(tab_id) || desk.waiting.len() >= MAX_PENDING_PERMISSIONS {
+        if !desk.chat_visible.contains(tab_id) {
             return None;
         }
-        desk.next += 1;
-        let id = format!("{CARD_PREFIX}{}", desk.next);
-        let (answer, receiver) = sync_channel(1);
-        desk.waiting.insert(id.clone(), Waiter { tab_id: tab_id.to_string(), answer });
-        Some(Pending { id, answer: receiver })
+        desk.hold(tab_id, true)
+    }
+
+    /// Registra una richiesta che solo chi e' lontano dal PC puo' vedere: mai con la
+    /// finestra in primo piano, dove l'utente aspetterebbe il dialogo del terminale.
+    pub fn enqueue_unseen(&self, tab_id: &str) -> Option<Pending> {
+        let mut desk = self.desk();
+        if !desk.in_background {
+            return None;
+        }
+        desk.hold(tab_id, false)
     }
 
     /// Consegna la risposta all'hook in attesa della card `id` del tab.

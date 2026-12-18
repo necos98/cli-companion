@@ -44,7 +44,7 @@ const APP_PAGES: readonly PageInfo[] = [
   {
     id: "telegram",
     label: "Telegram",
-    description: "Ricevi gli avvisi e chiedi lo stato delle code dal telefono, con un bot tutto tuo.",
+    description: "Ricevi gli avvisi, rispondi e gestisci le code dal telefono, con un bot tutto tuo.",
   },
   { id: "updates", label: "Aggiornamenti", description: "Versione dell'app e plugin degli agenti." },
 ];

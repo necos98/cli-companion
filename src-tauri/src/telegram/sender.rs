@@ -3,8 +3,9 @@
 //! Telegram rifiuta si scarta. Se la rete cade dopo la consegna ma prima della
 //! risposta, il messaggio puo' arrivare due volte: la Bot API non permette di saperlo.
 
-use super::api::{ApiError, BotApi, TextFormat};
+use super::api::{ApiError, BotApi, Post, TextFormat};
 use super::backoff::Backoff;
+use super::keyboard::Keyboard;
 use super::message::Part;
 use std::time::Duration;
 
@@ -32,11 +33,37 @@ pub struct Delivery<'a> {
     format: TextFormat,
     backoff: Backoff,
     unexpected: u32,
+    keyboard: Option<&'a Keyboard>,
+    replaces: Option<i64>,
+    message_id: Option<i64>,
 }
 
 impl<'a> Delivery<'a> {
     pub fn new(chat_id: i64, part: &'a Part) -> Self {
-        Self { chat_id, part, format: TextFormat::Html, backoff: Backoff::default(), unexpected: 0 }
+        Self {
+            chat_id,
+            part,
+            format: TextFormat::Html,
+            backoff: Backoff::default(),
+            unexpected: 0,
+            keyboard: None,
+            replaces: None,
+            message_id: None,
+        }
+    }
+
+    pub fn with_keyboard(self, keyboard: Option<&'a Keyboard>) -> Self {
+        Self { keyboard, ..self }
+    }
+
+    /// Prende il posto di un messaggio gia' inviato.
+    pub fn replacing(self, message_id: Option<i64>) -> Self {
+        Self { replaces: message_id, ..self }
+    }
+
+    /// L'id del messaggio consegnato.
+    pub fn message_id(&self) -> Option<i64> {
+        self.message_id
     }
 
     pub fn attempt(&mut self, api: &BotApi) -> Step {
@@ -44,13 +71,26 @@ impl<'a> Delivery<'a> {
             TextFormat::Html => &self.part.html,
             TextFormat::Plain => &self.part.plain,
         };
-        let Err(error) = api.send(self.chat_id, text, self.format) else { return Step::Delivered };
+        let post =
+            Post { chat_id: self.chat_id, text, format: self.format, keyboard: self.keyboard, replaces: self.replaces };
+        let error = match api.post(&post) {
+            Ok(message_id) => {
+                self.message_id = message_id;
+                return Step::Delivered;
+            }
+            Err(error) => error,
+        };
         match error {
             ApiError::Cancelled => Step::Cancelled,
             ApiError::Unauthorized => Step::TokenRejected,
             ApiError::Forbidden => Step::Blocked,
             ApiError::FormatRejected if self.format == TextFormat::Html => {
                 self.format = TextFormat::Plain;
+                Step::Retry(SEND_PACE)
+            }
+            // Il messaggio da sostituire non c'e' piu' (cancellato, o troppo vecchio): l'esito
+            // si manda come messaggio nuovo.
+            ApiError::FormatRejected | ApiError::Rejected(_) if self.replaces.take().is_some() => {
                 Step::Retry(SEND_PACE)
             }
             ApiError::FormatRejected | ApiError::Rejected(_) => {
@@ -82,6 +122,17 @@ mod tests {
         let transport = FakeTransport::new();
         let api = BotApi::new(fake_token(), transport.clone());
         (transport, api, Part { html: "<b>a</b>".into(), plain: "a".into() })
+    }
+
+    #[test]
+    fn an_outcome_that_cannot_replace_its_message_is_sent_as_a_new_one() {
+        let (transport, api, part) = setup();
+        transport.refuse("editMessageText", 400, json!({ "description": "Bad Request: message to edit not found" }));
+        let mut delivery = Delivery::new(USER_ID, &part).replacing(Some(31));
+        assert_eq!(delivery.attempt(&api), Step::Retry(SEND_PACE));
+        assert_eq!(delivery.attempt(&api), Step::Delivered);
+        assert_eq!(transport.calls("editMessageText")[0]["message_id"], 31);
+        assert_eq!(transport.sent_texts(), ["<b>a</b>"]);
     }
 
     #[test]

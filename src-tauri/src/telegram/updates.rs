@@ -1,7 +1,7 @@
 //! La lettura tollerante di `getUpdates` (pura). Il JSON arriva dalla rete: un
 //! aggiornamento incompleto o che non interessa si salta, senza far fallire gli
 //! altri, ma il suo `update_id` conta per non riceverlo di nuovo. Passano solo i
-//! testi scritti da una persona in una chat privata.
+//! testi scritti e i pulsanti toccati da una persona in una chat privata.
 
 use super::status::TelegramAccount;
 use crate::validate::clip_with_ellipsis;
@@ -20,12 +20,26 @@ pub struct PrivateMessage {
     pub sent_at: i64,
 }
 
+/// Un pulsante toccato sotto un messaggio del bot in una chat privata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ButtonTap {
+    /// Da citare per confermare il tocco.
+    pub id: String,
+    pub chat_id: i64,
+    pub user_id: i64,
+    /// Il messaggio che porta il pulsante.
+    pub message_id: i64,
+    /// Il riferimento del pulsante, come torna da Telegram: puo' essere qualunque cosa.
+    pub data: String,
+}
+
 /// Gli aggiornamenti di una risposta.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Batch {
     /// L'offset da chiedere dopo questi aggiornamenti; `None` se non ce n'erano.
     pub next_offset: Option<i64>,
     pub messages: Vec<PrivateMessage>,
+    pub taps: Vec<ButtonTap>,
 }
 
 /// Legge il `result` di `getUpdates`. `None` se non e' un elenco, o se nessuna delle
@@ -37,12 +51,31 @@ pub fn parse(result: &Value) -> Option<Batch> {
         return None;
     }
     let messages = updates.iter().filter_map(|u| private_message(&u["message"])).collect();
-    Some(Batch { next_offset, messages })
+    let taps = updates.iter().filter_map(|u| button_tap(&u["callback_query"])).collect();
+    Some(Batch { next_offset, messages, taps })
+}
+
+fn is_private(chat: &Value, from: &Value) -> bool {
+    chat["type"].as_str() == Some(PRIVATE_CHAT) && from["is_bot"].as_bool() == Some(false)
+}
+
+fn button_tap(query: &Value) -> Option<ButtonTap> {
+    let (message, from) = (&query["message"], &query["from"]);
+    if !is_private(&message["chat"], from) {
+        return None;
+    }
+    Some(ButtonTap {
+        id: query["id"].as_str()?.to_string(),
+        chat_id: message["chat"]["id"].as_i64()?,
+        user_id: from["id"].as_i64()?,
+        message_id: message["message_id"].as_i64()?,
+        data: query["data"].as_str()?.to_string(),
+    })
 }
 
 fn private_message(message: &Value) -> Option<PrivateMessage> {
     let (chat, from) = (&message["chat"], &message["from"]);
-    if chat["type"].as_str() != Some(PRIVATE_CHAT) || from["is_bot"].as_bool() != Some(false) {
+    if !is_private(chat, from) {
         return None;
     }
     Some(PrivateMessage {
@@ -71,7 +104,7 @@ fn full_name(from: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::telegram::testing::{private_message as text_update, NOW_MS, USER_ID};
+    use crate::telegram::testing::{private_message as text_update, tap_update, NOW_MS, USER_ID};
     use serde_json::json;
 
     #[test]
@@ -93,7 +126,28 @@ mod tests {
         let mut photo = text_update(23, USER_ID, "");
         photo["message"].as_object_mut().unwrap().remove("text");
         let batch = parse(&json!([group, channel, bot, photo, { "update_id": 24 }, "x"])).unwrap();
-        assert_eq!(batch, Batch { next_offset: Some(25), messages: Vec::new() });
+        assert_eq!(batch, Batch { next_offset: Some(25), ..Batch::default() });
+    }
+
+    #[test]
+    fn a_tapped_button_is_read_only_from_a_person_in_a_private_chat() {
+        let update = tap_update(30, USER_ID, "riferimento");
+        let batch = parse(&json!([update])).unwrap();
+        let tap = ButtonTap {
+            id: "tap-30".into(),
+            chat_id: USER_ID,
+            user_id: USER_ID,
+            message_id: 1,
+            data: "riferimento".into(),
+        };
+        assert_eq!((batch.next_offset, batch.taps), (Some(31), vec![tap]));
+        let mut group = update.clone();
+        group["callback_query"]["message"]["chat"]["type"] = json!("group");
+        let mut bot = update.clone();
+        bot["callback_query"]["from"]["is_bot"] = json!(true);
+        let mut orphan = update;
+        orphan["callback_query"].as_object_mut().unwrap().remove("message");
+        assert!(parse(&json!([group, bot, orphan])).unwrap().taps.is_empty());
     }
 
     #[test]

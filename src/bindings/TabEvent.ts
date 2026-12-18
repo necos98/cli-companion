@@ -2,6 +2,7 @@
 
 /**
  * Payload degli eventi che nominano solo un tab: `automation-close` (chiudi il
- * tab worker) e `notification-activated` (click su un toast).
+ * tab worker), `notification-activated` (click su un toast) e `user-replied`
+ * (l'agente del tab ha avuto la risposta che aspettava).
  */
 export type TabEvent = { tab_id: string, };

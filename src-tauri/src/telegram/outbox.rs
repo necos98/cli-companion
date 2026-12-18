@@ -1,6 +1,7 @@
 //! I messaggi da inviare, in ordine. La coda e' limitata: con la rete assente a
 //! lungo si perdono i piu' vecchi, mai la memoria.
 
+use super::keyboard::Keyboard;
 use super::message::Message;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -11,6 +12,25 @@ const OUTBOX_MAX: usize = 100;
 pub struct Outgoing {
     pub chat_id: i64,
     pub message: Message,
+    pub keyboard: Option<Keyboard>,
+    /// Il messaggio gia' inviato di cui prendere il posto.
+    pub replaces: Option<i64>,
+    /// Chi lo manda vuole sapere com'e' andata la consegna.
+    pub receipt: Option<String>,
+}
+
+impl Outgoing {
+    pub fn new(chat_id: i64, message: Message) -> Self {
+        Self { chat_id, message, keyboard: None, replaces: None, receipt: None }
+    }
+
+    pub fn with_keyboard(self, keyboard: Keyboard) -> Self {
+        Self { keyboard: Some(keyboard), ..self }
+    }
+
+    pub fn with_receipt(self, receipt: String) -> Self {
+        Self { receipt: Some(receipt), ..self }
+    }
 }
 
 #[derive(Default)]
@@ -31,6 +51,10 @@ impl Outbox {
     }
 
     pub fn push(&self, chat_id: i64, message: Message) {
+        self.post(Outgoing::new(chat_id, message));
+    }
+
+    pub fn post(&self, outgoing: Outgoing) {
         let mut queue = self.queue();
         if queue.closed {
             return;
@@ -39,7 +63,7 @@ impl Outbox {
             queue.items.pop_front();
             log::warn!("telegram: troppi messaggi in attesa, scartato il più vecchio");
         }
-        queue.items.push_back(Outgoing { chat_id, message });
+        queue.items.push_back(outgoing);
         drop(queue);
         self.changed.notify_one();
     }
@@ -53,6 +77,14 @@ impl Outbox {
         } else {
             queue.items.pop_front()
         }
+    }
+
+    /// Toglie dalla coda il messaggio con questa ricevuta. `false`: non c'e', o e' gia' in consegna.
+    pub fn withdraw(&self, receipt: &str) -> bool {
+        let mut queue = self.queue();
+        let before = queue.items.len();
+        queue.items.retain(|item| item.receipt.as_deref() != Some(receipt));
+        queue.items.len() < before
     }
 
     /// Scarta cio' che resta e sveglia chi aspetta.
@@ -85,6 +117,16 @@ mod tests {
         assert_eq!(outbox.next().unwrap().message, text(2));
         assert_eq!(outbox.next().unwrap().message, text(3));
         assert_eq!(outbox.drain().len(), OUTBOX_MAX - 2);
+    }
+
+    #[test]
+    fn only_a_message_still_waiting_can_be_withdrawn() {
+        let outbox = Outbox::default();
+        outbox.post(Outgoing::new(1, text(1)).with_receipt("a".into()));
+        outbox.post(Outgoing::new(1, text(2)).with_receipt("b".into()));
+        assert!(outbox.withdraw("b") && !outbox.withdraw("b"));
+        assert_eq!(outbox.next().unwrap().message, text(1));
+        assert!(!outbox.withdraw("a"), "gia' in consegna");
     }
 
     #[test]

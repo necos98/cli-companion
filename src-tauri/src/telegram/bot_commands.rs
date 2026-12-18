@@ -1,7 +1,7 @@
 //! Chi puo' parlare con il bot e cosa puo' chiedere (puro).
 
 use super::settings::Owner;
-use super::updates::PrivateMessage;
+use super::updates::{ButtonTap, PrivateMessage};
 
 /// Un comando piu' vecchio non si esegue: chi l'ha mandato non se lo aspetta piu'.
 pub const COMMAND_MAX_AGE_MS: i64 = 2 * 60 * 1000;
@@ -11,6 +11,8 @@ pub enum BotCommand {
     Status,
     Workspaces,
     Queue,
+    /// Cio' che aspetta una decisione dell'utente.
+    Waiting,
     Help,
     /// Un comando che non esiste, o un testo qualunque.
     Unknown,
@@ -25,6 +27,7 @@ impl BotCommand {
             "/stato" => Self::Status,
             "/workspace" => Self::Workspaces,
             "/coda" => Self::Queue,
+            "/attesa" => Self::Waiting,
             // `/start` lo manda Telegram quando si apre la chat.
             "/aiuto" | "/help" | "/start" => Self::Help,
             _ => Self::Unknown,
@@ -40,6 +43,11 @@ pub enum Admission {
     /// Arrivato troppo tardi: non si esegue.
     Stale,
     Command(BotCommand),
+}
+
+/// Solo l'account collegato, nella sua chat, puo' usare i pulsanti.
+pub fn may_tap(owner: &Owner, tap: &ButtonTap) -> bool {
+    tap.user_id == owner.account.user_id && tap.chat_id == owner.chat_id
 }
 
 pub fn admit(owner: &Owner, message: &PrivateMessage, now: i64) -> Admission {
@@ -77,6 +85,7 @@ mod tests {
             ("/STATO", BotCommand::Status),
             ("/workspace@esempio_bot", BotCommand::Workspaces),
             ("/coda adesso", BotCommand::Queue),
+            ("/attesa", BotCommand::Waiting),
             ("/aiuto", BotCommand::Help),
             ("/start ABCD2345", BotCommand::Help),
             ("/statoo", BotCommand::Unknown),

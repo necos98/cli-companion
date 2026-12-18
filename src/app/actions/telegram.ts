@@ -42,6 +42,10 @@ export const changeTelegramAlerts = (patch: Partial<TelegramAlerts>) =>
     return api.telegramAlertsSet({ ...current, ...patch });
   });
 
+/** Accende o spegne le decisioni sui permessi da Telegram. */
+export const changeTelegramPermissions = (enabled: boolean) =>
+  change("permessi da Telegram", () => api.telegramRemotePermissionsSet(enabled));
+
 /** Manda il messaggio di prova; restituisce l'errore da mostrare, `null` se è partito. */
 export async function sendTelegramTest(): Promise<string | null> {
   try {

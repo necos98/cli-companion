@@ -2,6 +2,7 @@
 //! errori. La `description` di Telegram si confronta ma non si riporta: gli errori
 //! sono classi fisse, senza testo dalla rete e senza token.
 
+use super::keyboard::Keyboard;
 use super::token::BotToken;
 use super::transport::{NoReply, Reply, Transport};
 use serde_json::{json, Value};
@@ -14,8 +15,10 @@ const POLL_WAIT: Duration = Duration::from_secs(50);
 const POLL_MARGIN: Duration = Duration::from_secs(15);
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 const UPDATES_MAX: u32 = 100;
-/// L'unico tipo di aggiornamento che interessa.
-const ALLOWED_UPDATES: [&str; 1] = ["message"];
+/// Una conferma di tocco serve solo finche' l'utente guarda il pulsante.
+const ACK_TIMEOUT: Duration = Duration::from_secs(5);
+/// I soli tipi di aggiornamento che interessano: messaggi e pulsanti.
+const ALLOWED_UPDATES: [&str; 2] = ["message", "callback_query"];
 
 const CODE_BAD_REQUEST: u64 = 400;
 const CODE_UNAUTHORIZED: u64 = 401;
@@ -60,6 +63,16 @@ pub struct BotProfile {
 pub enum TextFormat {
     Html,
     Plain,
+}
+
+/// Un messaggio da inviare, o da mettere al posto di uno gia' inviato.
+#[derive(Debug, Clone, Copy)]
+pub struct Post<'a> {
+    pub chat_id: i64,
+    pub text: &'a str,
+    pub format: TextFormat,
+    pub keyboard: Option<&'a Keyboard>,
+    pub replaces: Option<i64>,
 }
 
 /// La Bot API per un token.
@@ -109,11 +122,38 @@ impl BotApi {
     }
 
     pub fn send(&self, chat_id: i64, text: &str, format: TextFormat) -> Result<(), ApiError> {
-        let mut params = json!({ "chat_id": chat_id, "text": text, "link_preview_options": { "is_disabled": true } });
-        if format == TextFormat::Html {
+        self.post(&Post { chat_id, text, format, keyboard: None, replaces: None }).map(drop)
+    }
+
+    /// Invia o sostituisce un messaggio; restituisce il suo id, se Telegram lo dice.
+    /// Sostituendolo senza pulsanti, quelli che aveva spariscono.
+    pub fn post(&self, post: &Post) -> Result<Option<i64>, ApiError> {
+        let mut params =
+            json!({ "chat_id": post.chat_id, "text": post.text, "link_preview_options": { "is_disabled": true } });
+        if post.format == TextFormat::Html {
             params["parse_mode"] = json!("HTML");
         }
-        self.call("sendMessage", &params, CALL_TIMEOUT).map(drop)
+        if let Some(keyboard) = post.keyboard {
+            params["reply_markup"] = keyboard.markup();
+        }
+        let method = match post.replaces {
+            Some(message_id) => {
+                params["message_id"] = json!(message_id);
+                "editMessageText"
+            }
+            None => "sendMessage",
+        };
+        self.call(method, &params, CALL_TIMEOUT).map(|sent| sent["message_id"].as_i64())
+    }
+
+    /// Dice a Telegram che il tocco `tap_id` e' arrivato; `notice` si apre sul telefono.
+    pub fn acknowledge(&self, tap_id: &str, notice: Option<&str>) -> Result<(), ApiError> {
+        let mut params = json!({ "callback_query_id": tap_id });
+        if let Some(notice) = notice {
+            params["text"] = json!(notice);
+            params["show_alert"] = json!(true);
+        }
+        self.call("answerCallbackQuery", &params, ACK_TIMEOUT).map(drop)
     }
 }
 
@@ -194,6 +234,34 @@ mod tests {
         assert_eq!(ask(json!({ "id": 42, "is_bot": true, "username": "esempio_bot" })), Ok(profile));
         assert_eq!(ask(json!({ "id": 42, "username": "x/../y" })), Err(ApiError::Unexpected(0)));
         assert_eq!(ask(json!({ "id": 42 })), Err(ApiError::Unexpected(0)));
+    }
+
+    #[test]
+    fn a_message_can_carry_buttons_and_take_the_place_of_another() {
+        use crate::telegram::keyboard::Button;
+        let transport = FakeTransport::new();
+        transport.reply_ok("sendMessage", json!({ "message_id": 31 }));
+        let api = BotApi::new(fake_token(), transport.clone());
+        let keyboard = Keyboard { rows: vec![vec![Button { label: "Sì".into(), data: "ref".into() }]] };
+        let post = Post { chat_id: 7, text: "a", format: TextFormat::Html, keyboard: Some(&keyboard), replaces: None };
+        assert_eq!(api.post(&post), Ok(Some(31)));
+        let buttons = json!({ "inline_keyboard": [[{ "text": "Sì", "callback_data": "ref" }]] });
+        assert_eq!(transport.calls("sendMessage")[0]["reply_markup"], buttons);
+        api.post(&Post { keyboard: None, replaces: Some(31), ..post }).unwrap();
+        let edited = &transport.calls("editMessageText")[0];
+        assert_eq!(edited["message_id"], 31);
+        assert!(edited.get("reply_markup").is_none(), "i pulsanti spariscono");
+    }
+
+    #[test]
+    fn a_tap_is_acknowledged_with_or_without_a_notice() {
+        let transport = FakeTransport::new();
+        let api = BotApi::new(fake_token(), transport.clone());
+        api.acknowledge("t-1", None).unwrap();
+        api.acknowledge("t-2", Some("scaduto")).unwrap();
+        let sent = transport.calls("answerCallbackQuery");
+        assert_eq!(sent[0], json!({ "callback_query_id": "t-1" }));
+        assert_eq!(sent[1], json!({ "callback_query_id": "t-2", "text": "scaduto", "show_alert": true }));
     }
 
     #[test]

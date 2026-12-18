@@ -315,6 +315,7 @@ pub(super) fn build_payload(event: &str, agent: &str, tab_id: Option<&str>, deta
         transcript_path: details.transcript_path,
         tool_name: details.tool_name,
         tool_summary: permission_summary(event, details.tool_summary),
+        tool_summary_complete: event == EVENT_PERMISSION_REQUEST && details.tool_summary_complete,
         chat: None,
     }
 }

@@ -12,6 +12,7 @@ use crate::workspaces::{AgentWorkerSettings, DeliveryMode, MergeMethod, RepoConf
 use serde_json::json;
 
 mod agent_ready;
+mod answer;
 mod archive;
 mod auth;
 mod board_flow;
@@ -76,6 +77,11 @@ type Job = Box<dyn FnOnce() + Send>;
 #[derive(Clone, Default)]
 struct FakeHost {
     log: Arc<Mutex<Vec<String>>>,
+    /// Cio' che e' stato scritto nei terminali (tab, testo) e l'errore forzato.
+    typed: Arc<Mutex<Vec<(String, String)>>>,
+    type_err: Arc<Mutex<Option<String>>>,
+    /// Cosa succede durante la prossima `pause`.
+    during_pause: Arc<Mutex<Option<Job>>>,
     /// "<dir>|<args>" di ogni git eseguito.
     git_log: Arc<Mutex<Vec<String>>>,
     /// Risposte git forzate: la prima il cui testo e' contenuto in "<dir>|<args>".
@@ -364,6 +370,19 @@ impl Host for FakeHost {
             return;
         }
         job();
+    }
+    fn write_to_tab(&self, tab_id: &str, data: &[u8]) -> Result<(), String> {
+        if let Some(error) = self.type_err.lock().unwrap().clone() {
+            return Err(error);
+        }
+        self.typed.lock().unwrap().push((tab_id.to_string(), String::from_utf8_lossy(data).into_owned()));
+        Ok(())
+    }
+    fn pause(&self, _: Duration) {
+        let job = self.during_pause.lock().unwrap().take();
+        if let Some(job) = job {
+            job();
+        }
     }
     fn workspace(&self, id: &str) -> Option<Workspace> {
         self.ws_for(id)

@@ -6,7 +6,9 @@ use crate::agents::{ChatContext, PermissionVerdict, TerminalInput};
 use crate::chat::hub::{ChatHub, ChatOutput};
 use crate::chat::limits::MAX_PENDING_PERMISSIONS;
 use crate::chat::permissions::{PermissionDesk, PermissionPrompt, PERMISSION_WAIT};
+use crate::chat::remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};
 use crate::platform::Target;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -81,7 +83,7 @@ fn ctx() -> ChatContext {
 }
 
 fn prompt() -> PermissionPrompt {
-    PermissionPrompt { tool: "Bash".to_string(), summary: "rm -rf build".to_string() }
+    PermissionPrompt { tool: "Bash".to_string(), summary: "rm -rf build".to_string(), complete: true }
 }
 
 /// Hub con la chat del tab aperta e in vista.
@@ -305,4 +307,168 @@ fn only_a_hook_that_can_receive_the_decision_holds_the_request() {
     // Un hook che non applica la decisione (base del contratto) o un agente senza hook non trattiene nulla.
     assert!(!hook_applies_decisions(Some(&FakeIntegration::full(AGENT))));
     assert!(!hook_applies_decisions(None));
+}
+
+/// Chi decide da lontano, finto: segna le richieste annunciate e i loro esiti.
+#[derive(Default)]
+struct FakeRemote {
+    away: AtomicBool,
+    held: Mutex<Vec<HeldPermission>>,
+    settled: Mutex<Vec<(String, HeldOutcome)>>,
+}
+
+impl RemoteApprover for FakeRemote {
+    fn available(&self) -> bool {
+        !self.away.load(Ordering::SeqCst)
+    }
+
+    fn held(&self, request: &HeldPermission) {
+        self.held.lock().unwrap().push(request.clone());
+    }
+
+    fn settled(&self, id: &str, outcome: HeldOutcome) {
+        self.settled.lock().unwrap().push((id.to_string(), outcome));
+    }
+}
+
+impl FakeRemote {
+    /// Aspetta che una richiesta gli arrivi.
+    fn request(&self) -> HeldPermission {
+        let started = Instant::now();
+        loop {
+            if let Some(request) = self.held.lock().unwrap().last() {
+                return request.clone();
+            }
+            assert!(started.elapsed() < DEADLINE, "nessuna richiesta annunciata");
+            std::thread::yield_now();
+        }
+    }
+
+    fn outcomes(&self) -> Vec<HeldOutcome> {
+        self.settled.lock().unwrap().iter().map(|(_, outcome)| *outcome).collect()
+    }
+}
+
+/// Hub senza chat aperte, con la finestra non in primo piano e qualcuno che decide da lontano.
+fn away_from_the_pc() -> (Arc<ChatHub>, Arc<FakeRemote>) {
+    let (hub, remote) = (Arc::new(ChatHub::default()), Arc::new(FakeRemote::default()));
+    hub.set_remote_approver(remote.clone());
+    hub.set_foreground(false);
+    (hub, remote)
+}
+
+#[test]
+fn a_remote_decision_answers_the_hook_without_an_open_chat() {
+    let cases = [
+        (RemoteDecision::AllowOnce, PermissionVerdict::Allow, HeldOutcome::Allowed),
+        (
+            RemoteDecision::Deny,
+            PermissionVerdict::Deny {
+                message: "The user denied this permission remotely, away from the computer.".into(),
+            },
+            HeldOutcome::Denied,
+        ),
+    ];
+    for (decision, verdict, outcome) in cases {
+        let (hub, remote) = away_from_the_pc();
+        let hook = ask(&hub, LONG);
+        let request = remote.request();
+        assert_eq!((request.tab_id.as_str(), request.agent_id.as_str()), (TAB, AGENT));
+        assert_eq!((request.prompt.clone(), request.expires_in), (prompt(), LONG));
+        assert!(!hub.decide_remotely("altro", &request.id, decision), "il tab deve essere quello");
+        assert!(hub.decide_remotely(TAB, &request.id, decision));
+        assert!(!hub.decide_remotely(TAB, &request.id, decision), "una sola risposta");
+        assert_eq!(hook.join().unwrap(), Some(verdict));
+        assert_eq!(remote.outcomes(), vec![outcome]);
+    }
+}
+
+#[test]
+fn the_window_coming_back_releases_only_the_requests_without_a_card() {
+    let (hub, remote) = away_from_the_pc();
+    let (fake, received) = (FakeIntegration::full(AGENT), Received::default());
+    let unseen = ask(&hub, LONG);
+    let request = remote.request();
+    hub.open(&fake, AGENT, ctx(), received.output()).unwrap();
+    hub.set_chat_visible(TAB, true);
+    let carded = ask(&hub, LONG);
+    let card = received.open_card();
+    hub.set_foreground(true);
+    assert_eq!(unseen.join().unwrap(), None, "il terminale mostra il suo dialogo");
+    assert_eq!(remote.outcomes(), vec![HeldOutcome::InTerminal]);
+    assert!(!hub.decide_remotely(TAB, &request.id, RemoteDecision::AllowOnce), "ormai la decide il terminale");
+    // La card resta rispondibile.
+    hub.reply_permission(TAB, &card, Once).unwrap();
+    assert_eq!(carded.join().unwrap(), Some(PermissionVerdict::Allow));
+    assert_eq!(remote.outcomes(), vec![HeldOutcome::InTerminal, HeldOutcome::Allowed]);
+}
+
+#[test]
+fn nothing_is_held_for_the_remote_with_the_window_in_the_foreground_or_nobody_available() {
+    let remote = Arc::new(FakeRemote::default());
+    // Di fabbrica la finestra si considera davanti.
+    let hub = ChatHub::default();
+    hub.set_remote_approver(remote.clone());
+    assert_eq!(hub.ask_permission(TAB, AGENT, &prompt(), LONG, &|| false), None);
+    // Nessuno puo' decidere da lontano: come oggi.
+    hub.set_foreground(false);
+    remote.away.store(true, Ordering::SeqCst);
+    assert_eq!(hub.ask_permission(TAB, AGENT, &prompt(), LONG, &|| false), None);
+    // Nessuno si e' mai registrato.
+    let alone = ChatHub::default();
+    alone.set_foreground(false);
+    assert_eq!(alone.ask_permission(TAB, AGENT, &prompt(), LONG, &|| false), None);
+    assert!(remote.held.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_card_and_the_remote_share_one_request_and_the_first_answer_wins() {
+    // Decide chi e' lontano: la card lo mostra.
+    let (hub, _fake, received) = visible_chat();
+    let remote = Arc::new(FakeRemote::default());
+    hub.set_remote_approver(remote.clone());
+    let hook = ask(&hub, LONG);
+    let id = received.open_card();
+    assert_eq!(remote.request().id, id);
+    assert!(hub.decide_remotely(TAB, &id, RemoteDecision::Deny));
+    assert!(matches!(hook.join().unwrap(), Some(PermissionVerdict::Deny { .. })));
+    assert_eq!(received.card(), Some((id.clone(), PermissionState::Answered { decision: Reject })));
+    assert!(hub.reply_permission(TAB, &id, Once).is_err());
+    // Decide la card: chi e' lontano lo viene a sapere e non puo' piu' rispondere.
+    let hook = ask(&hub, LONG);
+    let id = received.open_card();
+    hub.reply_permission(TAB, &id, Once).unwrap();
+    assert_eq!(hook.join().unwrap(), Some(PermissionVerdict::Allow));
+    assert!(!hub.decide_remotely(TAB, &id, RemoteDecision::Deny));
+    assert_eq!(remote.outcomes(), vec![HeldOutcome::Denied, HeldOutcome::Allowed]);
+}
+
+#[test]
+fn an_unanswered_remote_request_never_becomes_a_consent() {
+    let (hub, remote) = away_from_the_pc();
+    assert_eq!(hub.ask_permission(TAB, AGENT, &prompt(), Duration::ZERO, &|| false), None);
+    assert_eq!(hub.ask_permission(TAB, AGENT, &prompt(), LONG, &|| true), None);
+    assert_eq!(remote.outcomes(), vec![HeldOutcome::TimedOut, HeldOutcome::Abandoned]);
+}
+
+#[test]
+fn a_remote_request_survives_the_chat_but_not_its_tab_nor_its_approver() {
+    let (hub, remote) = away_from_the_pc();
+    let hook = ask(&hub, LONG);
+    let request = remote.request();
+    // Non e' una card: chiudere la chat o scegliere il terminale non la tocca.
+    hub.close(TAB);
+    hub.set_chat_visible(TAB, false);
+    assert!(hub.decide_remotely(TAB, &request.id, RemoteDecision::AllowOnce));
+    assert_eq!(hook.join().unwrap(), Some(PermissionVerdict::Allow));
+
+    let leave: [fn(&ChatHub); 2] = [|hub| hub.forget_tab(TAB), |hub| hub.remote_approver_left()];
+    for leave in leave {
+        let (hub, remote) = away_from_the_pc();
+        let hook = ask(&hub, LONG);
+        remote.request();
+        leave(&hub);
+        assert_eq!(hook.join().unwrap(), None);
+        assert_eq!(remote.outcomes(), vec![HeldOutcome::InTerminal]);
+    }
 }

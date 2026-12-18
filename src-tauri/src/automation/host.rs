@@ -51,6 +51,10 @@ pub trait Host: Clone + Send + 'static {
     fn emit_update(&self, info: &AutomationTabInfo);
     /// Esegue `job` dopo `delay` su un altro thread.
     fn defer(&self, delay: Duration, job: Box<dyn FnOnce() + Send>);
+    /// Mette `data` nella coda di scrittura del terminale del tab: non blocca.
+    fn write_to_tab(&self, tab_id: &str, data: &[u8]) -> Result<(), String>;
+    /// Ferma il thread che chiama per `delay`. Mai sotto un lock.
+    fn pause(&self, delay: Duration);
     /// Workspace per id.
     fn workspace(&self, id: &str) -> Option<Workspace>;
     /// Esegue `git <args>` in `dir` nell'ambiente del workspace (argv, mai
@@ -302,6 +306,14 @@ impl Host for TauriHost {
 
     fn defer(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
         defer(delay, job);
+    }
+
+    fn write_to_tab(&self, tab_id: &str, data: &[u8]) -> Result<(), String> {
+        crate::pty::write_to_tab(&self.0, tab_id, data)
+    }
+
+    fn pause(&self, delay: Duration) {
+        std::thread::sleep(delay);
     }
 
     fn workspace(&self, id: &str) -> Option<Workspace> {

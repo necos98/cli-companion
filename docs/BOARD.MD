@@ -737,8 +737,7 @@ the workspace cancels the whole workspace's.
   in the terminal while the worker is `awaiting_answer`, `pty_write` closes the question (`answered_at`
   without `answer`) and resumes the worker. A permission requested during the question takes the
   worker to `needs_input` → `attention`: there Enter approves the permission and doesn't close the
-  question. Until 0.31 it could also be answered from the Agents HUB (`answer_question`); in 0.32 that
-  path was removed with the HUB.
+  question. It can also be answered from Telegram (see "Answering a question").
 - System notifications (in Italian): a reviewer that queues fixes (`kind: "fixes"`, see "Review
   tasks"); when a task enters `attention` ("<title> needs attention"), in `failed` ("<title> failed"),
   or its worker starts waiting for an answer ("<title> has a question"). No notification for `done`.
@@ -906,9 +905,28 @@ user a blocking question.
 
 The user answers in the worker's session, like any other agent message. Enter in the terminal closes
 the question (`answered_at` without `answer`) and the worker returns to `running` (see "Question to
-the user" in the lifecycle). Until 0.31 there was also `automation::answer_question`, an internal API
-with which the Agents HUB wrote the answer into the worker's terminal. In 0.32 it was removed with the
-HUB: the UI leads to the worker's session and the answer is written there.
+the user" in the lifecycle). The UI leads to the worker's session and the answer is written there.
+
+From Telegram the answer takes the same road (`automation/answer.rs`): it is written into the worker's
+terminal and then submitted, and the submit closes the question like the user's Enter.
+- The text is stripped of control characters (at most 8,000 characters) and pasted as one block, so an
+  answer on several lines arrives as a single message.
+- It is delivered only if that question is still open in that session and the worker is
+  `awaiting_answer`. The check is repeated before the submit, and both writes happen under the registry
+  lock that a permission hook also needs before the agent can show its dialog: the text can't end up in
+  a permission dialog and approve it.
+- If the worker isn't waiting yet (its turn is still ending, or it asks for a permission) nothing is
+  written and the user is asked to try again. If something changed between paste and submit, the text
+  stays in the terminal, unsent, and the user is sent to the PC.
+
+### Deciding from Telegram
+
+`automation/remote.rs` exposes the other decisions taken outside the window: proposals
+(`boards::proposal_decide_selected`, always on the whole proposal), settings proposals
+(`settings::settings_proposal_decide`; the ones with sensitive fields can only be discarded), `retry` and
+`stop` (`boards::task_action`), pause and resume (`boards::board_set`). They are the functions behind the
+Tauri commands, with the same validation and revisions. What Telegram offers, and when, is in DESIGN.MD,
+"`telegram/`".
 
 Planner (worker of a `plan` task; tools in `mcp/tools/planner.rs`; never `update_task`, `delete_task`,
 E2E, `propose_settings`, or skill tools):

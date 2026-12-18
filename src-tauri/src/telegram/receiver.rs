@@ -7,7 +7,6 @@
 use super::api::{ApiError, BotApi};
 use super::backoff::Backoff;
 use super::link::Link;
-use super::outbox::Outbox;
 use super::status::TelegramHealth;
 use super::updates::{self, Batch};
 use serde_json::Value;
@@ -29,15 +28,14 @@ pub enum Next {
 pub struct Receiver<'a> {
     api: &'a BotApi,
     link: &'a Link,
-    outbox: &'a Outbox,
     backoff: Backoff,
     /// I messaggi scritti ad app spenta sono stati saltati.
     caught_up: bool,
 }
 
 impl<'a> Receiver<'a> {
-    pub fn new(api: &'a BotApi, link: &'a Link, outbox: &'a Outbox) -> Self {
-        Self { api, link, outbox, backoff: Backoff::default(), caught_up: false }
+    pub fn new(api: &'a BotApi, link: &'a Link) -> Self {
+        Self { api, link, backoff: Backoff::default(), caught_up: false }
     }
 
     pub fn round(&mut self) -> Next {
@@ -63,10 +61,21 @@ impl<'a> Receiver<'a> {
         let batch = read(&self.api.poll(self.link.settings.get().offset)?)?;
         self.save_offset(&batch)?;
         self.link.set_health(TelegramHealth::Online);
-        for (chat_id, message) in self.link.receive(&batch.messages) {
-            self.outbox.push(chat_id, message);
+        // Prima i tocchi: "Scrivi la risposta" vale gia' per un testo dello stesso giro.
+        for tap in &batch.taps {
+            if let Some(notice) = self.link.tapped(tap) {
+                self.acknowledge(&tap.id, notice);
+            }
         }
+        self.link.receive(&batch.messages);
         Ok(())
+    }
+
+    /// Ferma l'attesa sul pulsante. Se non arriva il telefono la smette da solo: non si riprova.
+    fn acknowledge(&self, tap_id: &str, notice: Option<&str>) {
+        if let Err(error) = self.api.acknowledge(tap_id, notice) {
+            log::warn!("telegram: tocco non confermato ({error:?})");
+        }
     }
 
     fn save_offset(&self, batch: &Batch) -> Result<(), Failure> {

@@ -65,6 +65,9 @@ pub struct HookEvent {
     pub tool_name: Option<String>,
     /// Riassunto breve dell'input del tool (comando, path, URL).
     pub tool_summary: Option<String>,
+    /// Il riassunto dice tutto cio' che il tool fara', senza tagli ne' parti omesse:
+    /// chi lo legge lontano dal PC puo' decidere. Nel dubbio `false`.
+    pub tool_summary_complete: bool,
 }
 
 /// Decisione dell'utente su una richiesta di permesso, in forma neutra: viaggia

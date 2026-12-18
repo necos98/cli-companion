@@ -7,7 +7,7 @@ use super::pairing::Confirmed;
 use super::status::TelegramAccount;
 use crate::store::{adopt_envelope, JsonFile, JsonStore};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
 /// Gli avvisi da mandare.
@@ -51,6 +51,9 @@ pub struct TelegramConfig {
     /// Il prossimo `update_id` da chiedere.
     pub offset: i64,
     pub alerts: TelegramAlerts,
+    /// I permessi degli agenti si decidono anche da Telegram. Di fabbrica no: chi
+    /// controlla l'account potrebbe autorizzare comandi sul PC.
+    pub remote_permissions: bool,
 }
 
 static CONFIG_FILE: JsonFile<TelegramConfig> = JsonFile::new("telegram.json", &[adopt_envelope]);
@@ -87,6 +90,8 @@ impl Settings {
             if config.bot.as_ref().map(|bot| bot.id) != Some(profile.id) {
                 config.owner = None;
                 config.offset = 0;
+                // Il consenso valeva per l'account di prima.
+                config.remote_permissions = false;
             }
             config.bot = Some(Bot { id: profile.id, username: profile.username });
         })
@@ -102,6 +107,15 @@ impl Settings {
 
     pub fn set_alerts(&self, alerts: TelegramAlerts) -> Result<(), String> {
         self.update(|config| config.alerts = alerts)
+    }
+
+    pub fn set_remote_permissions(&self, enabled: bool) -> Result<(), String> {
+        self.update(|config| config.remote_permissions = enabled)
+    }
+
+    /// La cartella dati in cui si salva.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// Scollega tutto; restano solo gli avvisi scelti.
@@ -131,6 +145,7 @@ mod tests {
         assert_eq!((config.bot, config.owner, config.offset), (None, None, 0));
         assert_eq!(serde_json::from_str::<TelegramAlerts>("{}").unwrap(), config.alerts);
         assert!(config.alerts.task_done && config.alerts.waiting);
+        assert!(!config.remote_permissions, "i permessi da Telegram si accendono apposta");
     }
 
     #[test]
@@ -140,13 +155,16 @@ mod tests {
         settings.adopt_bot(profile(1)).unwrap();
         settings.set_owner(owner()).unwrap();
         settings.set_offset(77).unwrap();
+        settings.set_remote_permissions(true).unwrap();
 
         let reloaded = Settings::load(dir.path().to_path_buf());
         assert_eq!(reloaded.get(), settings.get());
         reloaded.adopt_bot(profile(1)).unwrap();
         assert_eq!((reloaded.get().owner.unwrap().chat_id, reloaded.get().offset), (USER_ID, 77));
+        assert!(reloaded.get().remote_permissions);
         reloaded.adopt_bot(profile(2)).unwrap();
         assert_eq!((reloaded.get().owner, reloaded.get().offset), (None, 0));
+        assert!(!reloaded.get().remote_permissions, "un altro account non eredita il consenso");
     }
 
     #[test]
@@ -157,6 +175,7 @@ mod tests {
         settings.adopt_bot(profile(1)).unwrap();
         settings.set_owner(owner()).unwrap();
         settings.set_alerts(alerts).unwrap();
+        settings.set_remote_permissions(true).unwrap();
         settings.forget_link().unwrap();
         assert_eq!(settings.get(), TelegramConfig { alerts, ..TelegramConfig::default() });
     }

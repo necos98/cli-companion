@@ -182,6 +182,7 @@ impl Registry {
                 tab_open: true,
                 cleanup_on_close: false,
                 proposed: false,
+                answering: false,
             },
         );
         self.prune();

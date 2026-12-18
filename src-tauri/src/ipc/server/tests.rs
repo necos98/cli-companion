@@ -20,6 +20,7 @@ fn payload(event: &str, token: Option<&str>) -> NotifyPayload {
         transcript_path: None,
         tool_name: None,
         tool_summary: None,
+        tool_summary_complete: false,
         chat: None,
     }
 }

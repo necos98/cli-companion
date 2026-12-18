@@ -4,7 +4,7 @@
 //! da base, cosi' cio' che c'era gia' prima di un riavvio non si ripete.
 
 use super::settings::TelegramAlerts;
-use crate::board::{BoardView, FailReason, Task, TaskStatus, TaskView, WorkerStatus};
+use crate::board::{BoardView, FailReason, Proposal, SettingsProposalView, Task, TaskStatus, TaskView, WorkerStatus};
 use std::collections::{HashMap, HashSet};
 
 /// Stato del report di un task consegnato (`TaskReport::status`).
@@ -45,6 +45,25 @@ pub enum Alert<'a> {
     },
 }
 
+/// Cio' che un avviso riguarda, per offrire le scelte possibili.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About<'a> {
+    /// Il task con la domanda in attesa.
+    Question(&'a TaskView),
+    Failure(&'a TaskView),
+    Proposal(&'a Proposal),
+    Settings(&'a SettingsProposalView),
+    /// Non si decide nulla da qui.
+    Nothing,
+}
+
+/// Una novita' della board: cosa dire e cosa riguarda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct News<'a> {
+    pub alert: Alert<'a>,
+    pub about: About<'a>,
+}
+
 impl Alert<'_> {
     pub fn enabled_in(&self, choices: &TelegramAlerts) -> bool {
         match self {
@@ -74,14 +93,14 @@ pub struct AlertTracker(HashMap<String, HashSet<Fact>>);
 
 impl AlertTracker {
     /// Registra la vista e restituisce cio' che prima non c'era.
-    pub fn observe<'a>(&mut self, view: &'a BoardView) -> Vec<Alert<'a>> {
+    pub fn observe<'a>(&mut self, view: &'a BoardView) -> Vec<News<'a>> {
         let known = self.0.remove(&view.workspace_id).unwrap_or_default();
         let facts = facts(view);
         let mut now = HashSet::with_capacity(facts.len());
         let mut news = Vec::new();
-        for (fact, alert) in facts {
+        for (fact, alert, about) in facts {
             if !known.contains(&fact) {
-                news.push(alert);
+                news.push(News { alert, about });
             }
             now.insert(fact);
         }
@@ -92,15 +111,23 @@ impl AlertTracker {
     }
 }
 
-fn facts(view: &BoardView) -> Vec<(Fact, Alert<'_>)> {
-    let tasks = view.tasks.iter().filter_map(task_fact);
+fn facts(view: &BoardView) -> Vec<(Fact, Alert<'_>, About<'_>)> {
+    let tasks = view.tasks.iter().filter_map(|task| {
+        let (fact, alert) = task_fact(task)?;
+        let about = match alert {
+            Alert::Question { .. } => About::Question(task),
+            Alert::TaskFailed { .. } => About::Failure(task),
+            _ => About::Nothing,
+        };
+        Some((fact, alert, about))
+    });
     let proposals = view.proposals.iter().map(|p| {
         let titles = p.tasks.iter().map(|t| t.title.as_str()).collect();
-        (Fact::Proposal(p.id.clone()), Alert::Proposal { titles })
+        (Fact::Proposal(p.id.clone()), Alert::Proposal { titles }, About::Proposal(p))
     });
     let settings = view.settings_proposals.iter().map(|p| {
         let alert = Alert::SettingsProposal { reason: &p.proposal.reason };
-        (Fact::SettingsProposal(p.proposal.id.clone()), alert)
+        (Fact::SettingsProposal(p.proposal.id.clone()), alert, About::Settings(p))
     });
     tasks.chain(proposals).chain(settings).collect()
 }
@@ -158,7 +185,7 @@ mod tests {
 
     /// Gli avvisi di ogni board della sequenza, come testo.
     fn news(tracker: &mut AlertTracker, board: &Board) -> Vec<String> {
-        tracker.observe(&board_view(board)).iter().map(|alert| format!("{alert:?}")).collect()
+        tracker.observe(&board_view(board)).iter().map(|news| format!("{:?}", news.alert)).collect()
     }
 
     #[test]

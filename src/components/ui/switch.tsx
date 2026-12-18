@@ -5,18 +5,21 @@ interface Props {
   onCheckedChange: (checked: boolean) => void;
   /** Nome accessibile (l'interruttore non ha testo). */
   label: string;
+  /** Id del testo che ne spiega le conseguenze. */
+  describedBy?: string;
   disabled?: boolean;
   className?: string;
 }
 
 /** Interruttore acceso/spento: salva al cambio, senza bottone Salva. */
-export function Switch({ checked, onCheckedChange, label, disabled, className }: Props) {
+export function Switch({ checked, onCheckedChange, label, describedBy, disabled, className }: Props) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(

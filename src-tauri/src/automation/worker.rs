@@ -46,7 +46,8 @@ pub struct SpawnEvent {
 }
 
 /// Payload degli eventi che nominano solo un tab: `automation-close` (chiudi il
-/// tab worker) e `notification-activated` (click su un toast).
+/// tab worker), `notification-activated` (click su un toast) e `user-replied`
+/// (l'agente del tab ha avuto la risposta che aspettava).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct TabEvent {
@@ -114,6 +115,8 @@ pub(super) struct Worker {
     pub(super) cleanup_on_close: bool,
     /// Solo pianificatori: la proposta (una sola) e' stata registrata.
     pub(super) proposed: bool,
+    /// Una risposta e' nel suo terminale e aspetta l'invio (vedi `answer`).
+    pub(super) answering: bool,
 }
 
 impl Worker {

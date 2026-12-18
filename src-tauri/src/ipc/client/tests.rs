@@ -35,6 +35,7 @@ impl HookEvents for FakeHooks {
                 "path" => e.transcript_path = Some(v),
                 "tool" => e.tool_name = Some(v),
                 "sum" => e.tool_summary = Some(v),
+                "whole" => e.tool_summary_complete = value == "1",
                 _ => {}
             }
         }
@@ -597,12 +598,12 @@ fn without_a_token_a_permission_request_does_not_wait() {
 #[test]
 fn the_tool_summary_travels_only_with_a_permission_request() {
     let hooks = FakeHooks::default();
-    let raw = "tool=Bash;sum=ls -la";
+    let raw = "tool=Bash;sum=ls -la;whole=1";
     let p =
         build_payload("permission-request", "fake", Some("t"), hooks.normalize(HookEventKind::PermissionRequest, raw));
-    assert_eq!(p.tool_summary.as_deref(), Some("ls -la"));
+    assert_eq!((p.tool_summary.as_deref(), p.tool_summary_complete), (Some("ls -la"), true));
     let p = build_payload("needs-input", "fake", Some("t"), hooks.normalize(HookEventKind::NeedsInput, raw));
-    assert_eq!(p.tool_summary, None);
+    assert_eq!((p.tool_summary, p.tool_summary_complete), (None, false));
 }
 
 /// Ponte finto: il suo `relay` spedisce un frame e ricorda l'esito.

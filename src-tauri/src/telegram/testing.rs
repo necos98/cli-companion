@@ -2,14 +2,16 @@
 //! Nessun test di questo modulo usa la rete o il portachiavi vero.
 
 use super::overview::WorkspaceOverview;
-use super::port::AppPort;
+use super::port::{AppPort, Origin, WorkspaceBoard};
 use super::status::TelegramStatus;
 use super::token::BotToken;
 use super::transport::{NoReply, Reply, Transport};
+use crate::automation::{AnswerError, QuestionRef};
 use crate::board::{
-    AgentGate, Board, BoardView, FailCause, FailReason, Finished, Run, RunPhase, Task, TaskReport, TaskSpec, TaskState,
-    WorkerActivity,
+    AgentGate, Board, BoardView, FailCause, FailReason, Finished, Run, RunPhase, Task, TaskAction, TaskRef, TaskReport,
+    TaskSpec, TaskState, WorkerActivity,
 };
+use crate::chat::{ChatHub, RemoteDecision};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -132,6 +134,19 @@ pub fn private_message(update_id: i64, user_id: i64, text: &str) -> Value {
     message_at(update_id, user_id, text, NOW_MS / 1000)
 }
 
+/// Un pulsante toccato sotto il messaggio 1 di una chat privata.
+pub fn tap_update(update_id: i64, user_id: i64, data: &str) -> Value {
+    json!({
+        "update_id": update_id,
+        "callback_query": {
+            "id": format!("tap-{update_id}"),
+            "from": { "id": user_id, "is_bot": false, "first_name": "Ada" },
+            "message": { "message_id": 1, "date": NOW_MS / 1000, "chat": { "id": user_id, "type": "private" } },
+            "data": data,
+        }
+    })
+}
+
 pub fn message_at(update_id: i64, user_id: i64, text: &str, date: i64) -> Value {
     json!({
         "update_id": update_id,
@@ -164,12 +179,21 @@ impl FakeClock {
     }
 }
 
-/// L'app vista da Telegram, con una panoramica fissa e gli stati pubblicati.
+/// L'app vista da Telegram, con una panoramica fissa e gli stati pubblicati. Le
+/// decisioni si annotano soltanto; i permessi passano dall'hub vero della chat.
 #[derive(Default)]
 pub struct FakeApp {
     pub workspaces: Mutex<Vec<WorkspaceOverview>>,
     pub published: Mutex<Vec<TelegramStatus>>,
     news: Condvar,
+    pub boards: Mutex<Vec<WorkspaceBoard>>,
+    /// Le decisioni ricevute, in ordine.
+    pub decisions: Mutex<Vec<String>>,
+    /// Il rifiuto delle prossime decisioni.
+    pub refusal: Mutex<Option<String>>,
+    /// L'esito delle prossime risposte a un worker.
+    pub answer_error: Mutex<Option<AnswerError>>,
+    pub hub: ChatHub,
 }
 
 impl FakeApp {
@@ -182,6 +206,25 @@ impl FakeApp {
     }
 }
 
+impl FakeApp {
+    /// Mette questa board al posto di quella con lo stesso workspace.
+    pub fn show(&self, name: &str, view: BoardView) {
+        let mut boards = self.boards.lock().unwrap();
+        boards.retain(|board| board.view.workspace_id != view.workspace_id);
+        boards.push(WorkspaceBoard { name: name.into(), view });
+    }
+
+    /// Le decisioni ricevute finora; poi l'elenco riparte vuoto.
+    pub fn decided(&self) -> Vec<String> {
+        std::mem::take(&mut *self.decisions.lock().unwrap())
+    }
+
+    fn decide(&self, what: String) -> Result<(), String> {
+        self.decisions.lock().unwrap().push(what);
+        self.refusal.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+}
+
 impl AppPort for Arc<FakeApp> {
     fn overview(&self) -> Vec<WorkspaceOverview> {
         self.workspaces.lock().unwrap().clone()
@@ -190,6 +233,55 @@ impl AppPort for Arc<FakeApp> {
     fn publish(&self, status: &TelegramStatus) {
         self.published.lock().unwrap().push(status.clone());
         self.news.notify_all();
+    }
+
+    fn boards(&self) -> Vec<WorkspaceBoard> {
+        self.boards.lock().unwrap().clone()
+    }
+
+    fn board(&self, workspace_id: &str) -> Option<WorkspaceBoard> {
+        self.boards().into_iter().find(|board| board.view.workspace_id == workspace_id)
+    }
+
+    fn run(&self, job: Box<dyn FnOnce() + Send>) {
+        job();
+    }
+
+    fn set_paused(&self, workspace_id: &str, paused: bool) -> Result<(), String> {
+        self.decide(format!("pause {workspace_id} {paused}"))
+    }
+
+    fn act_on_task(&self, task: &TaskRef, action: TaskAction) -> Result<(), String> {
+        self.decide(format!("{action:?} {}/{}", task.workspace_id, task.task_id))
+    }
+
+    fn decide_proposal(&self, workspace_id: &str, id: &str, accept: bool, standby: bool) -> Result<(), String> {
+        self.decide(format!("proposal {workspace_id}/{id} accept={accept} standby={standby}"))
+    }
+
+    fn decide_settings(&self, workspace_id: &str, id: &str, accept: bool) -> Result<(), String> {
+        self.decide(format!("settings {workspace_id}/{id} accept={accept}"))
+    }
+
+    fn answer(&self, question: &QuestionRef, text: &str) -> Result<(), AnswerError> {
+        if let Some(error) = self.answer_error.lock().unwrap().clone() {
+            return Err(error);
+        }
+        let QuestionRef { workspace_id, task_id, question_id } = question;
+        self.decisions.lock().unwrap().push(format!("answer {workspace_id}/{task_id}/{question_id}: {text}"));
+        Ok(())
+    }
+
+    fn origin(&self, tab_id: &str, agent_id: &str) -> Origin {
+        Origin { workspace: format!("Workspace di {tab_id}"), agent: agent_id.to_string() }
+    }
+
+    fn decide_permission(&self, tab_id: &str, id: &str, decision: RemoteDecision) -> bool {
+        self.hub.decide_remotely(tab_id, id, decision)
+    }
+
+    fn release_permissions(&self) {
+        self.hub.remote_approver_left();
     }
 }
 
