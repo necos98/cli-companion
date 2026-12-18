@@ -12,10 +12,13 @@
 //! - `github`: account, repository, proprietari e creazione con `gh`.
 //! - `remote`: prova di accesso e storia del repository remoto.
 //! - `connect`: il collegamento; `staging`: quello di una cartella senza Git.
+//! - `sources`: da dove riscaricare i repository di un workspace; `clone`: il loro clone in una cartella
+//!   assente o vuota, l'unico che estrae i file di un progetto (in una cartella nuova, mai su file esistenti).
 //! - `credentials`: l'account nella configurazione locale; `failure`: gli errori detti all'utente.
 //! - `env`: processi e disco (Windows e WSL) dietro `LinkEnv`, sostituibile nei test.
 
 mod address;
+mod clone;
 mod commands;
 mod connect;
 mod credentials;
@@ -26,10 +29,15 @@ mod github;
 mod inspect;
 mod operations;
 mod remote;
+mod sources;
 mod staging;
 mod state;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use clone::{clone_workspace, workspace_folder_state};
 pub use commands::*;
+pub(crate) use env::FolderState;
 pub use operations::LinkOperations;
+pub use sources::RepoSource;
+pub(crate) use sources::{workspace_sources, WorkspaceSources};

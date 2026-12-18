@@ -76,6 +76,8 @@ long-running team around your repositories:
   MCP server, preset skills, and (where supported) a unified chat view.
 - **Headroom proxy** (optional) — routes Claude Code and Pi on Windows through a local
   context-compression proxy so long sessions fit in the context window.
+- **Backup and transfer** — save the whole configuration to one file and find it again on another PC
+  (see [Moving to a new PC](#moving-to-a-new-pc)).
 - **Signed auto-updates** — the installer checks a signed manifest and updates itself.
 
 See [docs/DESIGN.MD](docs/DESIGN.MD) for the architecture and
@@ -103,6 +105,22 @@ downloads and verifies it automatically.
   [latest release](https://github.com/necos98/cli-companion/releases/latest) and run it.
 - **Linux** — `.deb` and a `.tar.gz` of the x86-64 binary are published per release (manual
   updates; requires GTK 3 and WebKitGTK 4.1).
+
+## Moving to a new PC
+
+1. On the old PC, open **Settings → App → Backup e trasferimento** and choose **Esporta…**. Check the list of what
+   the file contains and the possible secrets it points out, then save it.
+2. On the new PC, install cli-companion, Git, [GitHub CLI](https://cli.github.com/), and your coding agents, and run
+   `gh auth login`.
+3. Copy the file over, open the same page, and choose **Importa…**. If your projects live elsewhere, change their root
+   folder (for example `C:\Projects` to `D:\Lavoro`), and choose which Git projects to clone.
+4. Read the commands and permissions the file brings, then confirm. Nothing is run, and the previous configuration is
+   kept in a backup.
+5. Follow the closing summary. Projects without Git must be copied by hand: until you point at their folder they stay
+   under **Workspace da completare**.
+
+The file never contains the tokens and passwords kept by the app, the Telegram link, the dictation model, terminal
+history, or task queues. Rules, launches, and commands are saved as you wrote them: treat the file as private.
 
 ## Development
 

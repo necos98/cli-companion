@@ -14,9 +14,9 @@ use crate::platform::{Target, TargetKind};
 use crate::workspaces::Workspace;
 use std::time::Duration;
 
-struct Folder<'a> {
-    dir: &'a TempRepo,
-    detected: &'a [&'a str],
+pub struct Folder<'a> {
+    pub dir: &'a TempRepo,
+    pub detected: &'a [&'a str],
 }
 
 impl IdentitySource for Folder<'_> {

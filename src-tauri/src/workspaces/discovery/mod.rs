@@ -14,3 +14,4 @@ mod new_projects;
 mod shared_read;
 
 pub use commands::*;
+pub(crate) use folders::{SavedFolders, SEARCH_FOLDERS_FILE};

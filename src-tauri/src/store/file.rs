@@ -155,14 +155,34 @@ impl<T: Serialize + DeserializeOwned + Default> JsonFile<T> {
         }
     }
 
+    /// Il dato nella busta della versione corrente, come lo scrive `save`.
+    pub fn to_envelope(&self, value: &T) -> Result<Value, String> {
+        envelope::to_value(self.schema_version(), value).map_err(|e| format!("{}: {e}", self.name))
+    }
+
+    /// Come `parse` per un JSON gia' letto, ma una voce illeggibile e' un errore: chi
+    /// importa dati di un altro PC non deve perderne una senza saperlo.
+    pub fn parse_envelope(&self, raw: Value) -> Result<T, String> {
+        match self.decode_value(raw) {
+            Ok(Decoded { value, dropped }) if dropped.is_empty() => Ok(value),
+            Ok(Decoded { dropped, .. }) => Err(dropped.join("; ")),
+            Err(Rejection::Corrupt(reason)) => Err(reason),
+            Err(Rejection::Newer(found)) => Err(newer_reason(found)),
+        }
+    }
+
     fn decode(&self, bytes: &[u8]) -> Result<Decoded<T>, Rejection> {
         let text = std::str::from_utf8(bytes).map_err(|e| Rejection::Corrupt(format!("UTF-8 non valido: {e}")))?;
         self.decode_text(text)
     }
 
     fn decode_text(&self, text: &str) -> Result<Decoded<T>, Rejection> {
+        let raw = serde_json::from_str(text).map_err(|e| Rejection::Corrupt(format!("JSON non valido: {e}")))?;
+        self.decode_value(raw)
+    }
+
+    fn decode_value(&self, raw: Value) -> Result<Decoded<T>, Rejection> {
         let corrupt = |reason: String| Rejection::Corrupt(reason);
-        let raw: Value = serde_json::from_str(text).map_err(|e| corrupt(format!("JSON non valido: {e}")))?;
         let (version, data) = envelope::split(raw);
         if version > self.schema_version() {
             return Err(Rejection::Newer(version));

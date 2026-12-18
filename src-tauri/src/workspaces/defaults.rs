@@ -57,6 +57,11 @@ impl WorkspaceDefaults {
 
 static DEFAULTS_FILE: JsonFile<WorkspaceDefaults> = JsonFile::new("workspace_defaults.json", &[adopt_envelope]);
 
+/// Il formato su disco, per `transfer`.
+pub(crate) fn defaults_file() -> &'static JsonFile<WorkspaceDefaults> {
+    &DEFAULTS_FILE
+}
+
 pub type WorkspaceDefaultsStore = JsonStore<WorkspaceDefaults>;
 
 pub fn new_defaults_store() -> WorkspaceDefaultsStore {

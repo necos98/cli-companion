@@ -3,7 +3,12 @@ import type { KeyboardEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search } from "lucide-react";
 import { openHeadroomDashboard } from "../../app/actions/headroom";
-import { openAddWorkspace, openSettings, openWorkspaceSettings } from "../../app/actions/settings";
+import {
+  openAddWorkspace,
+  openSettings,
+  openTransferSettings,
+  openWorkspaceSettings,
+} from "../../app/actions/settings";
 import { spawnTab } from "../../app/actions/tabs";
 import {
   closePalette,
@@ -85,6 +90,13 @@ function buildItems(headroom: boolean): PaletteItem[] {
   }
   items.push(
     { id: "app-settings", group: "Azioni", label: "Impostazioni dell'app", run: openSettings },
+    {
+      id: "transfer",
+      group: "Azioni",
+      label: "Esporta o importa la configurazione",
+      keywords: "backup trasferimento nuovo pc replica",
+      run: openTransferSettings,
+    },
     { id: "add-ws", group: "Azioni", label: "Aggiungi workspace", run: openAddWorkspace },
   );
   if (ws) {

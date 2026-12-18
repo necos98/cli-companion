@@ -132,7 +132,7 @@ pub(super) fn free_name(list: &[AgentBot], base: &str) -> String {
 }
 
 /// `custom-<slug del nome>`, con un numero in coda se gia' usato.
-fn new_id(list: &[AgentBot], name: &str) -> String {
+pub(super) fn new_id(list: &[AgentBot], name: &str) -> String {
     let base = format!("{USER_ID_PREFIX}{}", slug(name));
     let used = |id: &str| list.iter().any(|b| b.id == id);
     if !used(&base) {

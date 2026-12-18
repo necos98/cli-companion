@@ -6,6 +6,7 @@ import RolesPage from "./settings/RolesPage";
 import HoursPage from "./settings/HoursPage";
 import WorkspacesPage from "./settings/WorkspacesPage";
 import TelegramPage from "./settings/TelegramPage";
+import TransferPage from "./settings/TransferPage";
 import UpdatesPage from "./settings/UpdatesPage";
 import WorkspaceGeneralPage from "./settings/WorkspaceGeneralPage";
 import SessionsPage from "./settings/SessionsPage";
@@ -43,6 +44,8 @@ function renderAppPage(tab: SettingsTab) {
       return <WorkspacesPage />;
     case "telegram":
       return <TelegramPage />;
+    case "transfer":
+      return <TransferPage />;
     case "updates":
       return <UpdatesPage />;
     default:

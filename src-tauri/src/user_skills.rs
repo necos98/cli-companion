@@ -11,12 +11,14 @@
 //! una skill scritta a mano dall'utente: non viene mai sovrascritta ne'
 //! cancellata. Gli errori sono in inglese perche' li legge il modello via RPC.
 
+mod reading;
 pub mod targets;
 mod validate;
 
 #[cfg(test)]
 mod tests;
 
+pub(crate) use reading::read;
 pub use validate::{validate, validate_name};
 
 use serde::{Deserialize, Serialize};
@@ -34,7 +36,7 @@ pub const MANAGED_MARKER: &str = ".cli-companion-managed";
 const MARKER_CONTENT: &str = "Managed by cli-companion. Changes made here are overwritten.\n";
 
 /// Cartella dell'archivio dentro la cartella dati dell'app.
-const STORE_DIR_NAME: &str = "user-skills";
+pub(crate) const STORE_DIR_NAME: &str = "user-skills";
 
 /// Suffisso della cartella di staging accanto alla destinazione (`.<nome>.<suffisso>`).
 const STAGING_SUFFIX: &str = "cli-companion-tmp";
@@ -43,14 +45,14 @@ const STAGING_SUFFIX: &str = "cli-companion-tmp";
 const DESCRIPTION_KEY: &str = "description: ";
 
 /// File accessorio di una skill: path relativo con `/` e contenuto testuale.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillFile {
     pub path: String,
     pub content: String,
 }
 
 /// Campi separati da cui il modulo genera il SKILL.md.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillInput {
     pub name: String,
     pub description: String,

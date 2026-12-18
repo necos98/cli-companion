@@ -3,7 +3,16 @@
 
 export type SettingsScope = "app" | "workspace";
 
-export const APP_TABS = ["general", "agents", "roles", "hours", "workspaces", "telegram", "updates"] as const;
+export const APP_TABS = [
+  "general",
+  "agents",
+  "roles",
+  "hours",
+  "workspaces",
+  "telegram",
+  "transfer",
+  "updates",
+] as const;
 export const WORKSPACE_TABS = ["w-general", "w-sessions", "w-automation", "w-delivery", "w-repository"] as const;
 
 export type AppTab = (typeof APP_TABS)[number];
@@ -45,6 +54,11 @@ const APP_PAGES: readonly PageInfo[] = [
     id: "telegram",
     label: "Telegram",
     description: "Ricevi gli avvisi, rispondi e gestisci le code dal telefono, con un bot tutto tuo.",
+  },
+  {
+    id: "transfer",
+    label: "Backup e trasferimento",
+    description: "Salva la configurazione in un file e ritrovala su un altro PC.",
   },
   { id: "updates", label: "Aggiornamenti", description: "Versione dell'app e plugin degli agenti." },
 ];

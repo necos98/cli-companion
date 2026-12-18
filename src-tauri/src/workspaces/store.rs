@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager};
 pub(crate) const WORKSPACE_NOT_FOUND: &str = "workspace non trovato";
 
 /// Prefissi degli id generati.
-pub(super) const WORKSPACE_ID_PREFIX: &str = "ws";
+pub(crate) const WORKSPACE_ID_PREFIX: &str = "ws";
 pub(super) const LAUNCH_ID_PREFIX: &str = "ln";
 
 /// Descrizione del file: i test ne fanno istanze locali (il blocco delle scritture e' per istanza).
@@ -24,7 +24,7 @@ const fn workspaces_file() -> JsonFile<Vec<Workspace>> {
     JsonFile::new("workspaces.json", &[migrate_v0, migrate_v1, migrate_v2]).decoded_with(decode_workspaces)
 }
 
-static WORKSPACES_FILE: JsonFile<Vec<Workspace>> = workspaces_file();
+pub(crate) static WORKSPACES_FILE: JsonFile<Vec<Workspace>> = workspaces_file();
 
 /// Legge i workspace uno per uno: quello illeggibile viene escluso (e
 /// riportato) senza far perdere gli altri.
@@ -59,6 +59,11 @@ impl Default for WorkspaceStore {
 impl WorkspaceStore {
     fn with_file(file: &'static JsonFile<Vec<Workspace>>) -> Self {
         Self { list: JsonStore::new(file), sequence: AtomicU64::new(0) }
+    }
+
+    /// L'elenco com'e' salvato, per chi scambia l'intera configurazione (`transfer`).
+    pub(crate) fn json(&self) -> &JsonStore<Vec<Workspace>> {
+        &self.list
     }
 
     pub fn all(&self) -> Vec<Workspace> {

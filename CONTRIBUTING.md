@@ -164,6 +164,13 @@ envelope is version 0. For a new value with a default, `#[serde(default)]` is en
 when you rename, move, or convert. How recovery behaves (dated backups, warnings, unreadable files)
 is in DESIGN.MD, "`store/`".
 
+### Adding an on-disk file
+
+Declare every new file or folder of the app data folder in `DATA_ENTRIES` (`transfer/data_files.rs`), as included in
+the configuration export or excluded from it: a test fails until you do. An included file also needs a field in
+`Config` and a line in `config_files!` (`transfer/bundle.rs`), its rule in `transfer/merge.rs`, its write in
+`transfer/apply.rs`, and, on reading, the same checks the interface applies. See DESIGN.MD, "`transfer/`".
+
 ### Adding an RPC method / MCP tool
 
 Add the method to `Method` in `automation/roles.rs` (wire name, `ALL`, `roles`: the `match` is

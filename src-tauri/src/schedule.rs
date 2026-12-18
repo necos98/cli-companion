@@ -184,7 +184,8 @@ pub fn state(s: &Schedule, minute: u16, now_ms: i64) -> ScheduleState {
 // Persistenza dello schedule
 // ---------------------------------------------------------------------------
 
-static SCHEDULE_FILE: JsonFile<Schedule> = JsonFile::new("schedule.json", &[adopt_envelope]).validated(validate);
+pub(crate) static SCHEDULE_FILE: JsonFile<Schedule> =
+    JsonFile::new("schedule.json", &[adopt_envelope]).validated(validate);
 
 /// Carica lo schedule; file assente = default; corrotto o non valido va in un
 /// backup datato (`schedule.json.bak-...`) e vale il default.

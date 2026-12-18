@@ -3,7 +3,7 @@
 
 use crate::automation::{CancelFlag, GitOut};
 use crate::git::link::dto::{GitLinkRequest, GitLinkTarget};
-use crate::git::link::env::{LinkEnv, WorkspaceEnv};
+use crate::git::link::env::{FolderState, LinkEnv, WorkspaceEnv};
 use crate::git::runner::GitRunner;
 use crate::git::temp_repo::{path_str, TempRepo};
 use crate::platform::TargetKind;
@@ -172,6 +172,18 @@ impl LinkEnv for TestEnv {
 
     fn exists(&self, path: &str) -> bool {
         self.real.exists(path)
+    }
+
+    fn folder_state(&self, path: &str) -> Result<FolderState, String> {
+        self.real.folder_state(path)
+    }
+
+    fn create_dirs(&self, path: &str) -> Result<(), String> {
+        self.real.create_dirs(path)
+    }
+
+    fn remove_empty_dir(&self, path: &str) -> Result<(), String> {
+        self.real.remove_empty_dir(path)
     }
 
     fn move_new(&self, from: &str, to: &str) -> Result<(), String> {

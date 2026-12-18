@@ -19,6 +19,11 @@ impl<T: Serialize + DeserializeOwned + Default + Clone> JsonStore<T> {
         Self { file, data: Mutex::new(T::default()), save: Mutex::new(()) }
     }
 
+    /// Il formato su disco del dato.
+    pub fn file(&self) -> &'static JsonFile<T> {
+        self.file
+    }
+
     /// Copia del dato corrente.
     pub fn get(&self) -> T {
         self.data.lock().unwrap().clone()
@@ -32,6 +37,7 @@ impl<T: Serialize + DeserializeOwned + Default + Clone> JsonStore<T> {
 
     /// Carica dal disco (avvisi e quarantena sono gestiti da `JsonFile::load`).
     pub fn load(&self, dir: &Path) {
+        let _save = self.save.lock().unwrap();
         let loaded = self.file.load(dir).value;
         *self.data.lock().unwrap() = loaded;
     }

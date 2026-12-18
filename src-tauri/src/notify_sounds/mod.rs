@@ -23,10 +23,10 @@ use tauri::Manager;
 use ts_rs::TS;
 
 /// Sottocartella della cartella dati con i file dei suoni.
-const SOUNDS_DIR: &str = "sounds";
+pub(crate) const SOUNDS_DIR: &str = "sounds";
 
 /// Quale suono dell'app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum NotifySoundKind {
@@ -39,6 +39,8 @@ pub enum NotifySoundKind {
 }
 
 impl NotifySoundKind {
+    pub(crate) const ALL: [Self; 3] = [Self::Ding, Self::Attention, Self::Completion];
+
     /// Nome del file nella cartella dei suoni.
     fn file_name(self) -> &'static str {
         match self {
@@ -117,6 +119,11 @@ impl NotifySounds {
 
 static SETTINGS_FILE: JsonFile<NotifySounds> = JsonFile::new("notify_sounds.json", &[adopt_envelope]);
 
+/// Il formato su disco, per `transfer`.
+pub(crate) fn file() -> &'static JsonFile<NotifySounds> {
+    &SETTINGS_FILE
+}
+
 pub type NotifySoundsStore = JsonStore<NotifySounds>;
 
 pub fn new_store() -> NotifySoundsStore {
@@ -139,7 +146,7 @@ fn sound_path(dir: &Path, kind: NotifySoundKind) -> PathBuf {
 /// nel log), senza toccare le impostazioni. Bloccante.
 pub fn effective(dir: &Path, store: &NotifySoundsStore) -> NotifySounds {
     let mut sounds = store.get();
-    for kind in [NotifySoundKind::Ding, NotifySoundKind::Attention, NotifySoundKind::Completion] {
+    for kind in NotifySoundKind::ALL {
         if sounds.get(kind).is_some() {
             if let Err(e) = read(dir, store, kind) {
                 log::warn!("suono di notifica {kind:?} non utilizzabile, si usa il predefinito: {e}");
@@ -186,6 +193,47 @@ pub fn reset(dir: &Path, store: &NotifySoundsStore, kind: NotifySoundKind) -> Re
         Ok(())
     })?;
     Ok(effective(dir, store))
+}
+
+/// I suoni personalizzati con i loro byte: quelli utilizzabili (vedi `effective`). Bloccante.
+pub(crate) fn custom_sounds(dir: &Path, store: &NotifySoundsStore) -> Vec<(NotifySoundKind, Vec<u8>)> {
+    let sounds = effective(dir, store);
+    let usable = NotifySoundKind::ALL.into_iter().filter(|kind| sounds.get(*kind).is_some());
+    usable.filter_map(|kind| read(dir, store, kind).ok().map(|bytes| (kind, bytes))).collect()
+}
+
+/// Le impostazioni `sounds` con i soli suoni di `custom`, che devono essere validi: le durate si rileggono
+/// dai byte. Per un import: i file li scrive `write_custom`.
+pub(crate) fn with_custom(
+    mut sounds: NotifySounds,
+    custom: &[(NotifySoundKind, Vec<u8>)],
+) -> Result<NotifySounds, String> {
+    for kind in NotifySoundKind::ALL {
+        *sounds.slot(kind) = None;
+    }
+    for (kind, bytes) in custom {
+        let info = wav::validate(bytes)?;
+        *sounds.slot(*kind) = Some(CustomSound { duration_ms: info.duration_ms });
+    }
+    Ok(sounds)
+}
+
+/// Scrive i file dei suoni personalizzati (gia' controllati da `with_custom`) e toglie gli altri. Bloccante.
+pub(crate) fn write_custom(dir: &Path, custom: &[(NotifySoundKind, Vec<u8>)]) -> Result<(), String> {
+    let folder = dir.join(SOUNDS_DIR);
+    std::fs::create_dir_all(&folder).map_err(|e| format!("cartella dei suoni: {e}"))?;
+    for kind in NotifySoundKind::ALL {
+        let path = sound_path(dir, kind);
+        let written = match custom.iter().find(|(k, _)| *k == kind) {
+            Some((_, bytes)) => write_atomic_bytes(&path, bytes),
+            None => std::fs::remove_file(&path).or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            }),
+        };
+        written.map_err(|e| format!("salvataggio del suono: {e}"))?;
+    }
+    Ok(())
 }
 
 /// I byte del suono personalizzato `kind`, ricontrollati: errore se e' quello

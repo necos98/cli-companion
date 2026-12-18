@@ -102,11 +102,20 @@ fn apply(
     rule: impl FnOnce(&IntegrationsState, &[&dyn AgentIntegration]) -> Result<IntegrationsState, String>,
 ) -> Result<IntegrationsState, String> {
     let next = integrations_store::update(&data_dir(app)?, rule)?;
-    if let Err(e) = app.emit(INTEGRATIONS_EVENT, &next) {
+    announce(app, &next);
+    Ok(next)
+}
+
+/// Comunica all'interfaccia e all'automazione lo stato corrente, cambiato altrove.
+pub(crate) fn announce_integrations(app: &AppHandle) {
+    announce(app, &integrations_store::current());
+}
+
+fn announce(app: &AppHandle, state: &IntegrationsState) {
+    if let Err(e) = app.emit(INTEGRATIONS_EVENT, state) {
         log::warn!("evento {INTEGRATIONS_EVENT} non inviato: {e}");
     }
     crate::automation::integrations_changed(app);
-    Ok(next)
 }
 
 #[tauri::command]

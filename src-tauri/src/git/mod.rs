@@ -14,7 +14,7 @@
 //!   e il login GitHub che se ne ricava (mai token; l'email non esce dal backend).
 //! - `gh_login`, `gh_errors`: `gh` con l'account di un repository, senza cambiare quello attivo;
 //!   riconoscimento dei suoi errori.
-//! - `link`: collegamento della cartella di un workspace a un repository remoto.
+//! - `link`: collegamento della cartella di un workspace a un repository remoto, e clone dei suoi repository.
 //! - `input`: validazione di repo, riferimenti, hash e percorsi.
 //! - `runner`: l'esecuzione di git (stessi timeout e kill dell'automazione,
 //!   WSL compreso) dietro il trait `GitRunner`, sostituibile nei test.

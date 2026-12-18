@@ -19,6 +19,11 @@ export function openAgentSettings(): void {
   uiStore.openSettings("agents");
 }
 
+/** Impostazioni sulla pagina per esportare e importare la configurazione. */
+export function openTransferSettings(): void {
+  uiStore.openSettings("transfer");
+}
+
 /** Impostazioni sulle sessioni del workspace (avvio predefinito e avvii personalizzati). */
 export function openLaunchSettings(ws: Pick<Workspace, "id">): void {
   uiStore.openSettings("w-sessions", ws.id);

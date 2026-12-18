@@ -61,6 +61,11 @@ const MIGRATIONS: [crate::store::Migration; 2] = [migrate_v0, migrate_v1];
 
 static SETTINGS_FILE: JsonFile<LaunchSettings> = JsonFile::new("launch_settings.json", &MIGRATIONS);
 
+/// Il formato su disco, per `transfer`.
+pub(crate) fn file() -> &'static JsonFile<LaunchSettings> {
+    &SETTINGS_FILE
+}
+
 pub type LaunchSettingsStore = JsonStore<LaunchSettings>;
 
 pub fn new_store() -> LaunchSettingsStore {

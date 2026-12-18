@@ -33,6 +33,7 @@
 //! - `agent_probe`: prontezza degli agenti nel target del workspace, in cache.
 //! - `questions`: domande dei worker all'utente (`ask_user`), chiuse quando l'utente risponde nel terminale.
 //! - `answer`: la risposta a una domanda mandata da fuori dal terminale (interfaccia, Telegram).
+//! - `config_import`: cambio di tutta la configurazione (import da un altro PC) a code ferme.
 //! - `remote`: le decisioni prese fuori dall'interfaccia, con le funzioni dei comandi.
 //! - `boards`, `worktrees`, `review`, `planner`, `settings`, `skills`, `e2e`, `auto`:
 //!   operazioni sulle board e funzioni dei singoli ambiti.
@@ -61,6 +62,7 @@ mod board_files;
 mod boards;
 mod bridge;
 mod commands;
+mod config_import;
 mod e2e;
 mod exploration;
 mod hooks;

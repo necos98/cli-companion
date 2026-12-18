@@ -27,8 +27,11 @@ describe("settingsPages: pagine e ambiti", () => {
     );
   });
 
-  it("le pagine sono quelle del piano: sette per l'app, cinque per il workspace", () => {
-    assert.deepEqual([...APP_TABS], ["general", "agents", "roles", "hours", "workspaces", "telegram", "updates"]);
+  it("le pagine sono quelle del piano: otto per l'app, cinque per il workspace", () => {
+    assert.deepEqual(
+      [...APP_TABS],
+      ["general", "agents", "roles", "hours", "workspaces", "telegram", "transfer", "updates"],
+    );
     assert.deepEqual([...WORKSPACE_TABS], ["w-general", "w-sessions", "w-automation", "w-delivery", "w-repository"]);
   });
 

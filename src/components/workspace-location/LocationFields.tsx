@@ -48,6 +48,7 @@ function WindowsFolder({ loc }: { loc: WorkspaceLocation }) {
       <p className="mb-1 text-xs font-semibold">Cartella</p>
       <div className="flex flex-row gap-2">
         <Input
+          aria-label="Cartella"
           value={loc.fields.winPath}
           onChange={(e) => loc.setWinPath(e.target.value)}
           placeholder={IS_LINUX ? "/home/..." : "C:\\..."}
@@ -74,6 +75,7 @@ function WslFolder({ loc }: { loc: WorkspaceLocation }) {
         <p className="mb-1 text-xs font-semibold">Percorso Linux</p>
         <div className="flex flex-row gap-2">
           <Input
+            aria-label="Percorso Linux"
             value={fields.wslPath}
             onChange={(e) => loc.typeWslPath(e.target.value)}
             onPaste={loc.pasteWslPath}

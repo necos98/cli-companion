@@ -9,6 +9,7 @@ use crate::git::identity::without_output;
 use crate::git::runner::failure;
 
 pub(super) const CANCELLED: &str = "collegamento annullato";
+pub(super) const CLONE_CANCELLED: &str = "clonazione annullata";
 const GIT_MISSING: &str = "Git non è installato in questo ambiente: installalo e riprova";
 const GH_OUTDATED: &str = "GitHub CLI è troppo vecchio: aggiornalo e riprova";
 const GIT_MISSING_IN_DISTRO: [&str; 2] = ["'git': No such file or directory", "git: not found"];

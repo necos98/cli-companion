@@ -53,5 +53,6 @@ mod updates;
 pub use app::{close, init};
 pub use commands::*;
 pub use service::TelegramService;
+pub use settings::TelegramAlerts;
 #[cfg(test)]
 pub use token::TOKEN_ACCOUNT;
