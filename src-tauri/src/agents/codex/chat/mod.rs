@@ -20,13 +20,16 @@
 //! e cio' che non si conosce si ignora. In WSL non c'e' chat (task a parte): il
 //! terminale parte come sempre con `--no-daemon`.
 
+mod approvals;
 mod catalog;
 mod command;
+mod grants;
 mod history;
 mod items;
 mod launch;
 mod mapping;
 mod overrides;
+mod questions;
 mod rpc;
 mod server;
 mod session;
@@ -51,10 +54,9 @@ impl ChatBridge for Codex {
         Some(crate::agents::PermissionMode::Bypass)
     }
 
-    /// Le card di permesso rispondono al server (`accept` / `acceptForSession` /
-    /// `decline`) e `turn/interrupt` ferma il turno.
+    /// Permessi e domande rispondono alle richieste del server e `turn/interrupt` ferma il turno.
     fn features(&self) -> ChatFeatures {
-        ChatFeatures { permission_reply: true, question_reply: false, interrupt: true }
+        ChatFeatures { permission_reply: true, question_reply: true, interrupt: true }
     }
 
     /// Gli hook di Codex non mandano frame della chat: la sorgente e' il server.

@@ -130,14 +130,8 @@ fn a_command_approval_is_a_card_with_the_offered_answers_closed_when_answered_el
     assert_eq!(*state, PermissionState::Open);
     // Il flusso registrato la chiude con `serverRequest/resolved`, senza una risposta della chat.
     let items = conversation.items();
-    assert!(matches!(
-        find_item(&items, "permission:0"),
-        ChatItem::Permission { state: PermissionState::InTerminal, .. }
-    ));
-    assert!(matches!(
-        find_item(&items, "permission:1"),
-        ChatItem::Permission { state: PermissionState::InTerminal, .. }
-    ));
+    assert!(matches!(find_item(&items, "permission:0"), ChatItem::Permission { state: PermissionState::Expired, .. }));
+    assert!(matches!(find_item(&items, "permission:1"), ChatItem::Permission { state: PermissionState::Expired, .. }));
 }
 
 #[test]
@@ -364,7 +358,8 @@ fn other_threads_and_unknown_notifications_are_ignored() {
     assert!(notify(&mut conversation, "item/completed", json!({ "threadId": THREAD })).is_empty());
     let unknown_item = json!({ "item": { "type": "tipoNuovo", "id": "z" }, "threadId": THREAD });
     assert!(notify(&mut conversation, "item/completed", unknown_item).is_empty());
-    assert!(conversation.apply_request(&json!(1), "richiesta/nuova", &json!({ "threadId": THREAD })).is_empty());
+    // Una richiesta a cui risponde il programma, o di un altro thread.
+    assert!(conversation.apply_request(&json!(1), "item/tool/call", &json!({ "threadId": THREAD })).is_empty());
     assert!(conversation
         .apply_request(&json!(2), "item/commandExecution/requestApproval", &json!({ "threadId": "altro" }))
         .is_empty());

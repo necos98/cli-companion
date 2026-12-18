@@ -6,7 +6,7 @@
 use super::http::{open_stream, request, Endpoint, EventStream, HttpError, Response};
 use super::wire::{is_safe_id, str_of};
 use crate::chat::PermissionDecision;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -44,6 +44,29 @@ fn rejected(what: &str, response: &Response) -> String {
 
 fn is_success(response: &Response) -> bool {
     (200..300).contains(&response.status)
+}
+
+/// Perche' una risposta a un modulo non e' andata.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum FormError {
+    /// Qualcuno ha gia' risposto, o il modulo non c'e' piu'.
+    Settled,
+    /// Questo server non ha la rotta: si risponde dal terminale.
+    Unsupported,
+    Failed(String),
+}
+
+/// La risposta dice che il server non conosce la rotta? Un suo errore ha invece un nome (`_tag`).
+fn is_missing_route(response: &Response) -> bool {
+    match response.status {
+        405 | 501 => true,
+        404 => error_name(response).is_none(),
+        _ => false,
+    }
+}
+
+fn error_name(response: &Response) -> Option<String> {
+    str_of(&serde_json::from_slice(&response.body).ok()?, &["_tag", "name"])
 }
 
 /// Il corpo come JSON. Un corpo che non lo e' e' un errore, non un valore vuoto:
@@ -106,6 +129,53 @@ impl Api {
             404 => Ok(Vec::new()),
             _ if is_success(&response) => Ok(list_of(&json_of(WHAT, &response)?)),
             _ => Err(rejected(WHAT, &response)),
+        }
+    }
+
+    /// I moduli ancora aperti della sessione (`GET .../form`), nella forma di `form.created`.
+    /// `None` se questo server non ha la rotta: allora non riceve nemmeno le risposte.
+    pub fn pending_forms(&self, session: &str) -> Result<Option<Vec<Value>>, String> {
+        const WHAT: &str = "lettura delle domande";
+        let path = session_path(session, "/form")?;
+        let response = request(&self.endpoint, "GET", &path, None).map_err(|e| failed(WHAT, &e))?;
+        match response.status {
+            _ if is_missing_route(&response) => Ok(None),
+            404 => Ok(Some(Vec::new())),
+            _ if is_success(&response) => Ok(Some(list_of(&json_of(WHAT, &response)?))),
+            _ => Err(rejected(WHAT, &response)),
+        }
+    }
+
+    /// Risponde a un modulo con i valori dei campi.
+    pub fn reply_form(&self, session: &str, form: &str, answer: Map<String, Value>) -> Result<(), FormError> {
+        let body = json!({ "answer": answer }).to_string();
+        self.settle_form("POST", session, form, "/reply", Some(&body))
+    }
+
+    /// Annulla un modulo: chi l'ha chiesto sa che l'utente non risponde.
+    pub fn cancel_form(&self, session: &str, form: &str) -> Result<(), FormError> {
+        self.settle_form("DELETE", session, form, "", None)
+    }
+
+    fn settle_form(
+        &self,
+        method: &str,
+        session: &str,
+        form: &str,
+        tail: &str,
+        body: Option<&str>,
+    ) -> Result<(), FormError> {
+        const WHAT: &str = "risposta alla domanda";
+        if !is_safe_id(form) {
+            return Err(FormError::Failed(format!("{WHAT}: id non valido")));
+        }
+        let path = session_path(session, &format!("/form/{form}{tail}")).map_err(FormError::Failed)?;
+        let response = request(&self.endpoint, method, &path, body).map_err(|e| FormError::Failed(failed(WHAT, &e)))?;
+        match response.status {
+            _ if is_success(&response) => Ok(()),
+            _ if is_missing_route(&response) => Err(FormError::Unsupported),
+            404 | 409 => Err(FormError::Settled),
+            _ => Err(FormError::Failed(rejected(WHAT, &response))),
         }
     }
 

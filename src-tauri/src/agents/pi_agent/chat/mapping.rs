@@ -264,7 +264,7 @@ impl Mirror {
                 vec![self.notice(level, text)]
             }
             PiFrame::Prompt { title } => self.prompt(title),
-            PiFrame::PromptEnd => self.question.take().map(|id| ChatEvent::Remove { id }).into_iter().collect(),
+            PiFrame::PromptEnd => self.prompt_closed(),
             PiFrame::Error { text } => vec![self.notice(NoticeLevel::Error, text)],
         }
     }
@@ -536,9 +536,7 @@ impl Mirror {
     /// Pi ha finito: si chiude quanto rimasto aperto e il turno.
     fn settled(&mut self, aborted: bool) -> Vec<ChatEvent> {
         let mut events = self.close_open(INTERRUPTED);
-        if let Some(id) = self.question.take() {
-            events.push(ChatEvent::Remove { id });
-        }
+        events.extend(self.prompt_closed());
         let outcome = if aborted {
             TurnOutcome::Interrupted
         } else if self.failed {
@@ -553,9 +551,16 @@ impl Mirror {
         events
     }
 
-    /// Un dialogo di un'estensione: si risponde nel terminale.
+    /// Il dialogo e' finito, o non si sa piu' se c'e' (il collegamento e' caduto: se e' ancora
+    /// aperto torna con la prossima storia).
+    pub fn prompt_closed(&mut self) -> Vec<ChatEvent> {
+        self.question.take().map(|id| ChatEvent::Remove { id }).into_iter().collect()
+    }
+
+    /// Un dialogo di un'estensione. Pi avvisa le altre che c'e', ma non da' loro modo di
+    /// rispondere: si risponde nel riquadro del terminale.
     fn prompt(&mut self, title: Option<String>) -> Vec<ChatEvent> {
-        let mut events: Vec<ChatEvent> = self.question.take().map(|id| ChatEvent::Remove { id }).into_iter().collect();
+        let mut events = self.prompt_closed();
         self.questions += 1;
         let id = format!("question:{}", self.questions);
         let prompt = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Pi aspetta una risposta".to_string());

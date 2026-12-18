@@ -7,7 +7,9 @@ use crate::agents::pi_agent::chat::protocol::{abort_line, send_line, ATTACH, COM
 use crate::agents::pi_agent::chat::session::PiChat;
 use crate::agents::{ChatSession, ChatSink};
 use crate::chat::outgoing::{OutgoingAttachment, ATTACHMENTS_HEADER};
-use crate::chat::{ChatCommand, ChatEvent, ChatItem, ChatOrigin, NoticeLevel, OutgoingMessage, PermissionDecision};
+use crate::chat::{
+    ChatCommand, ChatEvent, ChatItem, ChatOrigin, NoticeLevel, OutgoingMessage, PermissionDecision, QuestionReply,
+};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -236,6 +238,32 @@ fn a_lost_bridge_is_reported_and_the_next_one_relinks_with_a_fresh_history() {
     send(&chat, "ciao").unwrap();
     wait_until("comando al nuovo ponte", || second.out.count(&send_line("ciao")) == 1);
     second.finish();
+}
+
+/// Una riga per evento sulle domande: l'id della scheda apparsa, o `-id` se tolta.
+fn question_steps(events: &Events) -> Vec<String> {
+    let step = |event: &ChatEvent| match event {
+        ChatEvent::Upsert { item: item @ ChatItem::Question { .. } } => Some(item.id().to_string()),
+        ChatEvent::Remove { id } if id.starts_with("question:") => Some(format!("-{id}")),
+        _ => None,
+    };
+    events.lock().unwrap().iter().filter_map(step).collect()
+}
+
+#[test]
+fn a_dialog_is_shown_until_it_ends_and_a_lost_bridge_leaves_no_card_behind() {
+    let mut bridge = Bridge::start();
+    let (chat, events) = chat();
+    link(&bridge, &chat);
+    bridge.emit(r#"{"t":"prompt","title":"Scegli"}"#);
+    bridge.emit(r#"{"t":"prompt_end"}"#);
+    bridge.emit(r#"{"t":"prompt","title":"Confermi?"}"#);
+    wait_until("i dialoghi", || question_steps(&events).len() == 3);
+    let answer = ChatCommand::ReplyQuestion { id: "question:2".to_string(), reply: QuestionReply::Cancel };
+    assert!(chat.send(answer).unwrap_err().contains("riquadro del terminale"));
+    bridge.finish();
+    wait_until("avviso di collegamento perso", || has_notice(&events, NoticeLevel::Warn));
+    assert_eq!(question_steps(&events), ["question:1", "-question:1", "question:2", "-question:2"]);
 }
 
 #[test]

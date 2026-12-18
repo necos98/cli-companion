@@ -361,7 +361,7 @@ The common model is in `src-tauri/src/chat/model.rs` (`ChatItem`: `User`,
 | `dynamicToolCall`, `webSearch`, `imageView`, `imageGeneration`, `sleep`, `collabAgentToolCall`, `subAgentActivity` | Generic `Tool` or `Notice` | Details of sub-agents and generated images are lost |
 | `turn/plan/updated` (`plan[]`) and item `plan` | `Todo` (`pending`→`Pending`, `inProgress`→`InProgress`, `completed`→`Done`) | Exact correspondence |
 | `requestApproval` (command, file, permissions) | `Permission` (id `permission:<requestId>`, `tool`, `summary` = command or `reason`, `resources` = `cwd`/`grantRoot`) | Options from `availableDecisions` (see 4.3). `serverRequest/resolved` closes the card |
-| `item/tool/requestUserInput`, `mcpServer/elicitation/request` | `Question` with the choices; answered in the terminal (no `ChatCommand::Answer` today) | Like OpenCode `form` |
+| `item/tool/requestUserInput`, `mcpServer/elicitation/request` | `Question` with all the fields, answered from the chat (`ChatCommand::ReplyQuestion`) | What the chat can't show in full goes to the terminal pane: table in `docs/wiki/integrare-un-coding-agent.md` |
 | `turn/completed` (+ `thread/tokenUsage/updated`) | `TurnEnd` (`completed`→`Ok`, `interrupted`→`Interrupted`, `failed`→`Failed`) with `ChatUsage{input_tokens, output_tokens}` from `last` | `cachedInputTokens`, `reasoningOutputTokens`, `modelContextWindow` are lost (the common model doesn't have them). A `turn.error` also becomes a `Notice` `Error` |
 | `error` (`willRetry`), `warning`, `model/rerouted`, `thread/compacted`, item `contextCompaction` | `Notice` (`Warn` if `willRetry`, otherwise `Error`; `Info` for compaction and reroute) | `deprecationNotice` and `configWarning` are ignored |
 | `hook/started`, `hook/completed`, `account/*`, `mcpServer/*`, `fs/changed` | Ignored by the chat | `account/rateLimits/updated` could feed the limits already shown (out of scope) |
@@ -498,7 +498,7 @@ hooks in `-c`.
   taken by the server, not the hook (as for OpenCode). Codex's `HookEvents` has no
   `permission_output` (`stop_block_output` only), so the hub doesn't hold the hook:
   one card only, the server's.
-- `features()`: `permission_reply: true`, `interrupt: true`.
+- `features()`: `permission_reply: true`, `question_reply: true`, `interrupt: true`.
 - `item/tool/requestUserInput` and the legacy `applyPatchApproval` /
   `execCommandApproval` requests → `Question` / `Permission`; to test with a real
   model (phase 0).

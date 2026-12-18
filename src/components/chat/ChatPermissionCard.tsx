@@ -37,7 +37,7 @@ export default function ChatPermissionCard({ tabId, item, features, onOpenTermin
       </span>
       <div>
         Vuole usare <code className="rounded bg-surface-2 px-[5px] py-px font-mono text-xs">{item.tool}</code>
-        {item.summary && <span className="text-text-secondary"> · {item.summary}</span>}
+        {item.summary && <span className="whitespace-pre-wrap break-words text-text-secondary"> · {item.summary}</span>}
       </div>
       {item.resources.length > 0 && (
         <pre className="m-0 overflow-x-auto rounded-lg bg-background px-2.5 py-2 font-mono text-[11.5px] leading-relaxed">

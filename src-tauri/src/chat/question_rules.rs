@@ -8,7 +8,7 @@ use super::limits::{
 };
 use super::question::{
     QuestionAnswer, QuestionField, QuestionInput, QuestionKind, QuestionOption, QuestionReply, QuestionRequest,
-    TextFormat,
+    QuestionState, TextFormat,
 };
 use std::collections::HashSet;
 
@@ -299,6 +299,13 @@ pub fn validate_reply(request: &QuestionRequest, reply: QuestionReply) -> Result
         return Err("La risposta è troppo lunga".to_string());
     }
     Ok(checked)
+}
+
+impl QuestionState {
+    /// Lo stato di una richiesta con la risposta data, senza i valori dei campi segreti.
+    pub fn answered(request: &QuestionRequest, reply: &QuestionReply) -> Self {
+        Self::Answered { reply: without_secrets(request, reply) }
+    }
 }
 
 /// La risposta come resta nella conversazione: i campi segreti senza il loro valore.

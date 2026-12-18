@@ -7,6 +7,7 @@
 mod api;
 mod command;
 pub(super) mod fake_server;
+mod forms;
 mod history;
 mod http;
 mod mapping;

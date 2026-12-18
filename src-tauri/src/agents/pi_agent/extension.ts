@@ -250,6 +250,7 @@ function chatMirror(pi: any) {
   let session: any
   let lost = false
   let partial: any
+  let dialog: { title: string | undefined } | undefined
   let pending: { ts: number; i: number; k: string; d: string } | undefined
   let flushTimer: ReturnType<typeof setTimeout> | undefined
   const running = new Map<string, { name: string; args: unknown }>()
@@ -328,6 +329,7 @@ function chatMirror(pi: any) {
       if (m) write({ t: "msg_start", m })
     }
     for (const [id, tool] of running) write({ t: "tool_start", id, name: tool.name, args: boundArgs(tool.args) })
+    if (dialog) write({ t: "prompt", title: dialog.title })
     let busy = false
     try {
       busy = !(session?.isIdle?.() ?? true)
@@ -440,6 +442,7 @@ function chatMirror(pi: any) {
       if (ctx?.mode !== "tui") return
       session = ctx
       stopped = false
+      dialog = undefined
       start()
       sendHistory()
     } catch {}
@@ -556,12 +559,14 @@ function chatMirror(pi: any) {
 
   pi.on("ui_prompt_start", async (e: any) => {
     try {
-      emit({ t: "prompt", title: cut(e?.title, TEXT_MAX) })
+      dialog = { title: cut(e?.title, TEXT_MAX) }
+      emit({ t: "prompt", title: dialog.title })
     } catch {}
   })
 
   pi.on("ui_prompt_end", async () => {
     try {
+      dialog = undefined
       emit({ t: "prompt_end" })
     } catch {}
   })

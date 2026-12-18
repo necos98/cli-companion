@@ -3,14 +3,15 @@
 //! inoltrare all'hub (upsert idempotenti con id stabili, testo in streaming come
 //! `AppendText`). Gli eventi che non conosce li ignora: il server e' sperimentale.
 
+mod requests;
+
+use super::forms::OpenForm;
 use super::tools::{diffs_for, error_text, input_text, output_text, title_for};
-use super::wire::{session_of, str_of, strings_of, text_of, value_of, WireEvent};
-use crate::chat::{
-    ChatEvent, ChatItem, ChatOrigin, ChatUsage, NoticeLevel, PermissionDecision, PermissionState, ToolStatus,
-    TurnOutcome, MAX_ITEMS,
-};
+use super::wire::{session_of, str_of, text_of, value_of, WireEvent};
+use crate::chat::{ChatEvent, ChatItem, ChatOrigin, ChatUsage, NoticeLevel, ToolStatus, TurnOutcome, MAX_ITEMS};
+pub(super) use requests::PERMISSION_PREFIX;
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// Byte di testo tenuti per elemento (l'hub ne mostra di meno).
 const MAX_TEXT_KEEP: usize = 256 * 1024;
@@ -21,10 +22,6 @@ const INTERRUPTED: &str = "Interrotto";
 const NOTICE_FAILED: &str = "L'agente si e' fermato per un errore";
 const NOTICE_RETRY: &str = "Nuovo tentativo in corso";
 const NOTICE_COMPACTION: &str = "Compattazione del contesto in corso";
-const QUESTION_IN_TERMINAL: &str = "L'agente ha una domanda: rispondi nel terminale";
-
-/// Id degli elementi che il server identifica con una chiave propria.
-pub(super) const PERMISSION_PREFIX: &str = "permission:";
 
 /// Un blocco di testo che cresce a flusso.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,6 +62,9 @@ pub(super) struct Conversation {
     usage: Option<ChatUsage>,
     /// Messaggi scritti dalla chat e non ancora tornati dal server: (id provvisorio, testo).
     sent: VecDeque<(String, String)>,
+    /// I moduli aperti a cui si risponde dalla chat, per id della scheda.
+    forms: HashMap<String, OpenForm>,
+    forms_supported: bool,
 }
 
 impl Conversation {
@@ -80,6 +80,8 @@ impl Conversation {
             last_tool: None,
             usage: None,
             sent: VecDeque::new(),
+            forms: HashMap::new(),
+            forms_supported: true,
         }
     }
 
@@ -97,6 +99,7 @@ impl Conversation {
         self.last_tool = None;
         self.usage = None;
         self.sent.clear();
+        self.forms.clear();
     }
 
     /// Un messaggio scritto nella chat: compare subito, con un id provvisorio
@@ -122,7 +125,8 @@ impl Conversation {
     /// Applica un evento del server; restituisce cio' che l'hub deve sapere.
     pub fn apply(&mut self, event: &WireEvent) -> Vec<ChatEvent> {
         let data = &event.data;
-        if session_of(data).is_some_and(|session| session != self.session) {
+        let session = session_of(data).or_else(|| data.get("form").and_then(session_of));
+        if session.is_some_and(|session| session != self.session) {
             return Vec::new();
         }
         match event.kind.as_str() {
@@ -144,7 +148,10 @@ impl Conversation {
             "session.inbox.enqueued" => self.inbox(data),
             "session.retry.scheduled" => self.notice(NoticeLevel::Warn, error_text(data).as_deref(), NOTICE_RETRY),
             "session.compaction.started" => self.notice(NoticeLevel::Info, None, NOTICE_COMPACTION),
-            "form.created" => self.question(data),
+            "form.created" => self.form_created(data),
+            "form.replied" | "form.cancelled" => self.form_settled(data),
+            kind if kind.ends_with(".asked") => self.unknown_request(kind, data),
+            kind if kind.ends_with(".replied") || kind.ends_with(".cancelled") => self.form_settled(data),
             _ => Vec::new(),
         }
     }
@@ -206,12 +213,11 @@ impl Conversation {
     }
 
     /// Chiude cio' che il turno lascia aperto: testo in streaming, strumenti in
-    /// corso, permessi in attesa, domande (si rispondono nel terminale).
+    /// corso, permessi e domande in attesa.
     fn settle(&mut self, outcome: TurnOutcome) -> Vec<ChatEvent> {
         self.text = None;
         self.reasoning = None;
         let mut events = Vec::new();
-        let mut questions = Vec::new();
         for item in &mut self.items {
             let changed = match item {
                 ChatItem::Assistant { streaming, .. } | ChatItem::Reasoning { streaming, .. } if *streaming => {
@@ -229,23 +235,13 @@ impl Conversation {
                     }
                     true
                 }
-                ChatItem::Permission { state, .. } if *state == PermissionState::Open => {
-                    *state = PermissionState::Expired;
-                    true
-                }
-                ChatItem::Question { id, .. } => {
-                    questions.push(id.clone());
-                    false
-                }
                 _ => false,
             };
             if changed {
                 events.push(ChatEvent::Upsert { item: item.clone() });
             }
         }
-        for id in questions {
-            events.extend(self.remove(&id));
-        }
+        events.extend(self.close_requests());
         events
     }
 
@@ -402,37 +398,7 @@ impl Conversation {
         vec![self.store(ChatItem::Tool { id, name, title, input: input_raw, status, output, diffs, truncated: false })]
     }
 
-    // --- permessi, domande, consumi, messaggi ---
-
-    fn permission_asked(&mut self, data: &Value) -> Vec<ChatEvent> {
-        let Some(request) = str_of(data, &["id", "requestID", "permissionID"]) else { return Vec::new() };
-        let resources = strings_of(value_of(data, &["resources", "patterns"]));
-        let tool = str_of(data, &["action", "permission", "tool"]).unwrap_or_else(|| "permesso".to_string());
-        let summary = if resources.is_empty() { tool.clone() } else { resources.join(" ") };
-        vec![self.store(ChatItem::Permission {
-            id: format!("{PERMISSION_PREFIX}{request}"),
-            tool,
-            summary,
-            resources,
-            options: vec![PermissionDecision::Once, PermissionDecision::Always, PermissionDecision::Reject],
-            state: PermissionState::Open,
-        })]
-    }
-
-    /// Qualunque client puo' rispondere: la card si chiude con la risposta
-    /// data, da qui o dal terminale.
-    fn permission_replied(&mut self, data: &Value) -> Vec<ChatEvent> {
-        let Some(request) = str_of(data, &["requestID", "permissionID", "id"]) else { return Vec::new() };
-        let Some(at) = self.find(&format!("{PERMISSION_PREFIX}{request}")) else { return Vec::new() };
-        let decision = str_of(data, &["decision", "reply"]).as_deref().and_then(parse_decision);
-        match &mut self.items[at] {
-            ChatItem::Permission { state, .. } => {
-                *state = decision.map_or(PermissionState::Expired, |decision| PermissionState::Answered { decision });
-            }
-            _ => return Vec::new(),
-        }
-        vec![ChatEvent::Upsert { item: self.items[at].clone() }]
-    }
+    // --- consumi e messaggi ---
 
     fn update_usage(&mut self, data: &Value) -> Vec<ChatEvent> {
         if let Some(usage) = usage_of(data) {
@@ -459,29 +425,6 @@ impl Conversation {
         }
         events.push(self.store(ChatItem::User { id, text, origin, truncated: false }));
         events
-    }
-
-    fn question(&mut self, data: &Value) -> Vec<ChatEvent> {
-        let form = data.get("form").filter(|f| f.is_object()).unwrap_or(data);
-        let field = form.get("fields").and_then(|fields| fields.get(0));
-        let id = match str_of(form, &["id", "formID"]) {
-            Some(key) => format!("question:{key}"),
-            None => self.invented_id("question"),
-        };
-        let prompt = str_of(form, &["title", "message"])
-            .or_else(|| field.and_then(|f| str_of(f, &["title", "label"])))
-            .unwrap_or_else(|| QUESTION_IN_TERMINAL.to_string());
-        let choices = strings_of(field.and_then(|f| value_of(f, &["options", "choices"])));
-        vec![self.store(ChatItem::terminal_question(id, prompt, choices))]
-    }
-}
-
-fn parse_decision(word: &str) -> Option<PermissionDecision> {
-    match word.to_ascii_lowercase().as_str() {
-        "once" => Some(PermissionDecision::Once),
-        "always" => Some(PermissionDecision::Always),
-        "reject" | "deny" => Some(PermissionDecision::Reject),
-        _ => None,
     }
 }
 

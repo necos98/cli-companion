@@ -15,17 +15,17 @@ use super::history::{
     candidate_of, history_from_turns, pick_thread, turns_from_list, turns_from_read, Candidate, HISTORY_TURNS,
 };
 use super::items::IMAGE_PLACEHOLDER;
-use super::mapping::Conversation;
+use super::mapping::{Conversation, PendingRequest};
 use super::rpc::{Incoming, Rpc, RpcError};
 use super::server::TabServer;
 use super::wire::{
-    approval_result, image_input, initialize_params, is_safe_id, mode_policy, str_of, text_input, CLIENT_ID_PREFIX,
-    NO_ACTIVE_TURN, NO_ROLLOUT,
+    image_input, initialize_params, is_safe_id, mode_policy, str_of, text_input, CLIENT_ID_PREFIX, NO_ACTIVE_TURN,
+    NO_ROLLOUT,
 };
 use super::ws::{is_refused, is_too_big};
 use crate::agents::{ChatSession, ChatSink, Effort, PermissionMode};
 use crate::chat::outgoing::compose;
-use crate::chat::{ChatCommand, ChatEvent, ChatItem, OutgoingMessage, PermissionDecision};
+use crate::chat::{ChatCommand, ChatEvent, ChatItem, OutgoingMessage, PermissionDecision, QuestionReply};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -64,7 +64,7 @@ pub(super) const HISTORY_ATTEMPTS: u32 = 6;
 
 const NO_SESSION: &str = "La sessione non e' ancora iniziata: attendi che Codex si avvii nel terminale";
 const NOT_CONNECTED: &str = "La chat non e' collegata al server di Codex";
-const NOT_ANSWERABLE: &str = "Questa richiesta di permesso non si puo' rispondere dalla chat";
+const NOT_ANSWERABLE: &str = "La richiesta non aspetta piu' una risposta dalla chat";
 const BYPASS_AT_LAUNCH: &str = "Senza protezioni (bypass) si sceglie solo all'avvio della sessione";
 const SANDBOX_MISSING: &str =
     "Il sandbox di Windows non e' configurato: «accetta modifiche» non e' disponibile (configuralo in Codex)";
@@ -165,7 +165,7 @@ impl ChatSession for CodexChat {
             ChatCommand::Send { text } => self.core.send_turn(&text, &[]),
             ChatCommand::Interrupt => self.core.interrupt(),
             ChatCommand::ReplyPermission { id, decision } => self.core.reply(&id, decision),
-            ChatCommand::ReplyQuestion { .. } => Err("A questa domanda si risponde nel terminale".to_string()),
+            ChatCommand::ReplyQuestion { id, reply } => self.core.reply_question(&id, &reply),
         }
     }
 
@@ -249,9 +249,8 @@ impl Core {
             match self.connect(record_to.clone()) {
                 Ok((rpc, incoming)) => {
                     *lock(&self.rpc) = Some(Arc::clone(&rpc));
-                    // Le richieste e la sottoscrizione sono di una connessione.
+                    // La sottoscrizione e' di una connessione.
                     self.subscribed.store(false, Ordering::SeqCst);
-                    lock(&self.state).forget_requests();
                     if std::mem::take(&mut first) {
                         let _ = done.send(Ok(()));
                     }
@@ -262,6 +261,8 @@ impl Core {
                     if outcome == Pumped::Closed {
                         return;
                     }
+                    // Anche le richieste: quelle ancora aperte il server le rimanda a chi si ricollega.
+                    self.emit(Conversation::drop_requests);
                 }
                 // La prima connessione si ritenta finche' il tempo non e' scaduto; non serve
                 // se il server e' finito o rifiuta il token. Il motivo include lo stderr del server.
@@ -552,10 +553,34 @@ impl Core {
 
     /// La risposta dell'utente a una richiesta di permesso del server.
     fn reply(&self, card: &str, decision: PermissionDecision) -> Result<(), String> {
-        let request = lock(&self.state).pending_request(card).ok_or(NOT_ANSWERABLE)?;
-        self.rpc()?.respond(&request.rpc_id, approval_result(decision))?;
-        self.emit(|state| state.answered(card, decision));
-        Ok(())
+        self.respond(card, |request| request.decided(decision), |state| state.answered(card, decision))
+    }
+
+    /// La risposta dell'utente a una domanda del server.
+    fn reply_question(&self, card: &str, reply: &QuestionReply) -> Result<(), String> {
+        self.respond(card, |request| request.replied(reply), |state| state.question_answered(card, reply))
+    }
+
+    /// Scrive la risposta alla richiesta di `card` e chiude la scheda con il lock dello stato in
+    /// mano: la conferma del server (`serverRequest/resolved`) trova la scheda gia' risposta.
+    fn respond(
+        &self,
+        card: &str,
+        result: impl FnOnce(&PendingRequest) -> Option<Value>,
+        answered: impl FnOnce(&mut Conversation) -> Vec<ChatEvent>,
+    ) -> Result<(), String> {
+        let rpc = self.rpc()?;
+        self.update(|state| {
+            let pending = state.pending_request(card);
+            let Some((request, result)) = pending.and_then(|request| result(&request).map(|result| (request, result)))
+            else {
+                return (Err(NOT_ANSWERABLE.to_string()), Vec::new());
+            };
+            match rpc.respond(&request.rpc_id, result) {
+                Ok(()) => (Ok(()), answered(state)),
+                Err(e) => (Err(e), Vec::new()),
+            }
+        })
     }
 
     /// Cambia un'impostazione della sessione (modello, ragionamento, modalita'):

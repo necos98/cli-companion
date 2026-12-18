@@ -12,6 +12,7 @@ mod history;
 mod items;
 mod mapping;
 mod overrides;
+mod requests;
 mod rpc;
 mod session;
 mod wire;

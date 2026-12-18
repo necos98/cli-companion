@@ -10,7 +10,10 @@ use super::fake_server::{wait_until, FakeCodex, Peer};
 use super::WORK_DIR;
 use crate::agents::{ChatSession, ChatSink, Effort, PermissionMode};
 use crate::chat::outgoing::{OutgoingAttachment, ATTACHMENTS_HEADER};
-use crate::chat::{ChatCommand, ChatEvent, ChatItem, ChatOrigin, OutgoingMessage, PermissionDecision, PermissionState};
+use crate::chat::{
+    ChatCommand, ChatEvent, ChatItem, ChatOrigin, NoticeLevel, OutgoingMessage, PermissionDecision, PermissionState,
+    QuestionAnswer, QuestionReply, QuestionState,
+};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -267,7 +270,7 @@ fn a_message_that_cannot_be_delivered_leaves_no_preview() {
 }
 
 #[test]
-fn a_permission_card_is_answered_through_the_server_and_a_question_is_left_to_the_terminal() {
+fn a_permission_card_is_answered_through_the_server_and_an_unreadable_question_is_left_to_the_terminal() {
     let harness = Harness::ready();
     let request = json!({ "threadId": THREAD, "turnId": "t1", "itemId": "c1", "command": "ls", "cwd": WORK_DIR,
         "commandActions": [{ "type": "unknown", "command": "ls" }], "availableDecisions": ["accept", "cancel"] });
@@ -304,9 +307,115 @@ fn a_card_answered_in_the_terminal_closes_here_too() {
         harness
             .upserts()
             .iter()
-            .any(|item| matches!(item, ChatItem::Permission { state: PermissionState::InTerminal, .. }))
+            .any(|item| matches!(item, ChatItem::Permission { state: PermissionState::Expired, .. }))
     });
     assert!(harness.fake.responses().is_empty(), "la chat non ha risposto");
+}
+
+/// Gli stati della scheda `id`, nell'ordine in cui sono arrivati.
+fn question_states(harness: &Harness, id: &str) -> Vec<QuestionState> {
+    let of_card = |item| match item {
+        ChatItem::Question { id: found, state, .. } if found == id => Some(state),
+        _ => None,
+    };
+    harness.upserts().into_iter().filter_map(of_card).collect()
+}
+
+/// Codex fa due domande, una con un segreto.
+fn ask(harness: &Harness, id: u64) {
+    let params = json!({ "threadId": THREAD, "turnId": "t1", "itemId": "q1", "isBlocking": true, "questions": [
+        { "id": "db", "header": "Database", "question": "Quale?", "isOther": true, "isSecret": false,
+          "options": [{ "label": "SQLite", "description": "Un file" }, { "label": "Postgres", "description": "" }] },
+        { "id": "key", "header": "Chiave", "question": "La chiave?", "isOther": false, "isSecret": true, "options": null },
+    ] });
+    harness.fake.push(&json!({ "id": id, "method": "item/tool/requestUserInput", "params": params }));
+}
+
+fn resolve(harness: &Harness, id: u64) {
+    let params = json!({ "threadId": THREAD, "requestId": id });
+    harness.fake.push(&json!({ "method": "serverRequest/resolved", "params": params }));
+}
+
+/// Le risposte alle domande di `ask` nella scheda della richiesta `id`.
+fn reply_to(id: u64) -> ChatCommand {
+    let answer = |key: &str, selected: &[&str], text: Option<&str>| QuestionAnswer {
+        key: key.to_string(),
+        selected: selected.iter().map(|value| value.to_string()).collect(),
+        text: text.map(str::to_string),
+    };
+    let answers = vec![answer("db", &["1"], None), answer("key", &[], Some("segretissimo"))];
+    ChatCommand::ReplyQuestion { id: format!("question:{id}"), reply: QuestionReply::Answer { answers } }
+}
+
+#[test]
+fn every_question_is_answered_from_the_chat_and_a_secret_leaves_no_trace_in_the_card() {
+    let harness = Harness::ready();
+    ask(&harness, 12);
+    wait_until("la domanda", || !question_states(&harness, "question:12").is_empty());
+    assert_eq!(harness.chat.send(reply_to(12)), Ok(()));
+    wait_until("la risposta al server", || !harness.fake.responses().is_empty());
+    assert_eq!(
+        harness.fake.responses()[0],
+        json!({ "id": 12, "result": { "answers": {
+            "db": { "answers": ["Postgres"] }, "key": { "answers": ["user_note: segretissimo"] },
+        } } })
+    );
+    let states = question_states(&harness, "question:12");
+    assert!(matches!(states[..], [QuestionState::Open, QuestionState::Answered { .. }]), "{states:?}");
+    assert!(!format!("{:?}", harness.events()).contains("segretissimo"));
+    // La conferma del server non cambia la scheda, e la stessa risposta non parte due volte.
+    resolve(&harness, 12);
+    harness.barrier("dopo");
+    assert!(harness.chat.send(reply_to(12)).is_err());
+    assert_eq!((harness.fake.responses().len(), question_states(&harness, "question:12").len()), (1, 2));
+}
+
+#[test]
+fn a_question_answered_in_the_terminal_is_no_longer_answerable_here() {
+    let harness = Harness::ready();
+    ask(&harness, 13);
+    wait_until("la domanda", || !question_states(&harness, "question:13").is_empty());
+    resolve(&harness, 13);
+    wait_until("la chiusura", || question_states(&harness, "question:13").last() == Some(&QuestionState::Expired));
+    assert!(harness.chat.send(reply_to(13)).is_err());
+    assert!(harness.fake.responses().is_empty());
+}
+
+#[test]
+fn after_a_lost_connection_only_the_requests_the_server_sends_again_can_be_answered() {
+    let harness = Harness::ready();
+    ask(&harness, 14);
+    ask(&harness, 15);
+    wait_until("le domande", || !question_states(&harness, "question:15").is_empty());
+    let snapshots = harness.snapshots().len();
+    harness.fake.drop_connections();
+    for card in ["question:14", "question:15"] {
+        wait_until("la chiusura", || question_states(&harness, card).last() == Some(&QuestionState::Expired));
+    }
+    wait_until("la storia riletta", || harness.snapshots().len() > snapshots);
+    // Il server rimanda solo quella ancora aperta.
+    ask(&harness, 15);
+    wait_until("la domanda rimandata", || {
+        question_states(&harness, "question:15").last() == Some(&QuestionState::Open)
+    });
+    assert!(harness.chat.send(reply_to(14)).is_err());
+    assert_eq!(harness.chat.send(reply_to(15)), Ok(()));
+    wait_until("la risposta", || harness.fake.responses().iter().any(|response| response["id"] == 15));
+    assert_eq!(harness.fake.responses().len(), 1);
+}
+
+#[test]
+fn an_unknown_request_is_reported_and_never_answered() {
+    let harness = Harness::ready();
+    let request = json!({ "id": 16, "method": "item/nuova/richiesta", "params": { "threadId": THREAD } });
+    harness.fake.push(&request);
+    wait_until("la domanda", || !question_states(&harness, "question:16").is_empty());
+    assert_eq!(question_states(&harness, "question:16"), [QuestionState::InTerminal]);
+    let warned = |item: &ChatItem| matches!(item, ChatItem::Notice { level: NoticeLevel::Warn, text, .. } if text.contains("item/nuova/richiesta"));
+    assert!(harness.upserts().iter().any(warned));
+    assert!(harness.chat.send(reply_to(16)).is_err());
+    harness.barrier("dopo");
+    assert!(harness.fake.responses().is_empty());
 }
 
 #[test]

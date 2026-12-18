@@ -69,7 +69,7 @@ export function permissionStateLabel(state: PermissionState): string | null {
     case "open":
       return null;
     case "expired":
-      return "Scaduto";
+      return "Non più in attesa";
     case "in-terminal":
       return "Da rispondere nel terminale";
     case "answered":
