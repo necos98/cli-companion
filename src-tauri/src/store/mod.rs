@@ -44,7 +44,7 @@ pub(crate) mod warnings;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-pub(crate) use atomic::{write_atomic, write_atomic_bytes};
+pub(crate) use atomic::{rename_retrying, write_atomic, write_atomic_bytes};
 pub(crate) use backup::preserve;
 pub use file::{Decoded, JsonFile, Loaded};
 pub use json_store::JsonStore;

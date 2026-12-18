@@ -18,6 +18,7 @@ import {
   openSettings,
   requestManager,
   setAddWorkspaceOpen,
+  setDictationInstallOpen,
   setLocationWorkspace,
   setNewGroupWorkspace,
   setNotice,
@@ -71,6 +72,8 @@ describe("ui: dialoghi", () => {
     assert.ok(!modalOpen(setNewGroupWorkspace(setNewGroupWorkspace(INITIAL_UI, "w1"), null)));
     assert.ok(modalOpen(setAddWorkspaceOpen(INITIAL_UI, true)));
     assert.ok(modalOpen(setLocationWorkspace(INITIAL_UI, "w1")));
+    assert.ok(modalOpen(setDictationInstallOpen(INITIAL_UI, true)));
+    assert.equal(setDictationInstallOpen(INITIAL_UI, false), INITIAL_UI);
     assert.ok(!modalOpen(setLocationWorkspace(setLocationWorkspace(INITIAL_UI, "w1"), null)));
     assert.ok(modalOpen(openSettings(INITIAL_UI, "roles")));
     assert.ok(!modalOpen(closeSettings(openSettings(INITIAL_UI, "roles"))));

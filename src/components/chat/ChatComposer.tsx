@@ -43,7 +43,10 @@ import ChatRoleMenu, { useChatRole } from "./ChatRoleMenu";
 import { resetRoleOverrides } from "../../lib/chatRoles";
 import ChatAttachmentView from "./ChatAttachmentView";
 import ChatUsageIndicator from "./ChatUsageIndicator";
+import DictationButton from "./DictationButton";
+import DictationStatusLine from "./DictationStatusLine";
 import type { useComposerDraft } from "./useComposerDraft";
+import { useDictationCaret, useDictationEscape } from "./useDictation";
 
 type Draft = ReturnType<typeof useComposerDraft>;
 
@@ -76,10 +79,10 @@ const PILL =
 const MENU_ITEM = "flex items-center gap-2 text-[12.5px]";
 
 /**
- * Composer della chat: campo che cresce, + per allegare, modalita', modello e
- * ragionamento, Invia o Stop. Modello e ragionamento si scelgono nella bozza
+ * Composer della chat: campo che cresce, + per allegare, microfono per dettare,
+ * modalita', modello e ragionamento, Invia o Stop. Modello e ragionamento si scelgono nella bozza
  * o quando l'agente li può cambiare a sessione aperta. Invio invia,
- * Maiusc+Invio va a capo, Esc ferma l'agente.
+ * Maiusc+Invio va a capo, Esc annulla la dettatura o ferma l'agente.
  */
 export default function ChatComposer({
   tabId,
@@ -100,6 +103,8 @@ export default function ChatComposer({
   const { draft: value, setText, addFiles, pickFiles, pasteScreenshot, remove, clearSent, update } = draft;
   const [sending, setSending] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useDictationCaret(tabId, inputRef, value.text);
+  useDictationEscape(tabId, inputRef);
   const state = composerState({
     text: value.text,
     attachments: value.attachments,
@@ -243,6 +248,7 @@ export default function ChatComposer({
         onPaste={onPaste}
         className="max-h-[220px] min-h-[26px] w-full resize-none border-0 bg-transparent px-1 pt-1 text-[13.5px] leading-[1.55] text-foreground outline-none placeholder:text-faint disabled:opacity-60"
       />
+      <DictationStatusLine tabId={tabId} />
       <div className="flex items-center gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -279,6 +285,8 @@ export default function ChatComposer({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        <DictationButton tabId={tabId} writable={!state.readOnly && !sending} className={ROUND} />
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

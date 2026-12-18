@@ -27,6 +27,7 @@ import ChatWorking from "./ChatWorking";
 import QueueOverlay from "./QueueOverlay";
 import { useQueueOverlay } from "./useQueueOverlay";
 import { useComposerDraft } from "./useComposerDraft";
+import { useDictationVisibility } from "./useDictation";
 
 /** Cosa sa la chat della sua sessione, oltre alla conversazione (da `TerminalPane`). */
 export interface ChatPaneInfo {
@@ -203,7 +204,9 @@ export default function ChatView({
     retries.current = 0;
     chatKeeper.retry(tabId);
   };
-  if (chatUnavailable && proposals.length === 0) {
+  const composerShown = !chatUnavailable || proposals.length > 0;
+  useDictationVisibility(tabId, active && composerShown);
+  if (!composerShown) {
     return (
       <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm">
         <p className="text-destructive">{error}</p>

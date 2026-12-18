@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import type { ChangeEvent } from "react";
 import { Check, Loader2, Mic, Play, RotateCcw, Square, Upload, X } from "lucide-react";
 import type { NotifySoundKind } from "../../lib/tauri";
@@ -12,8 +12,10 @@ import {
 } from "../../app/actions/notifySounds";
 import { startRecording, stopRecording } from "../../app/actions/soundRecording";
 import { SOUND_FILE_ACCEPT, formatSeconds, recordingSecondsLeft } from "../../lib/soundClip";
+import { microphone } from "../../app/microphone";
+import { useNow } from "../../hooks/useNow";
 import { useStore } from "../../hooks/useStore";
-import { isRecording, notifySoundsStore } from "../../stores/notifySounds";
+import { notifySoundsStore } from "../../stores/notifySounds";
 import { Button } from "../ui/button";
 import { Pill, SettingRow } from "./shared";
 
@@ -26,19 +28,6 @@ const TEXTS: Record<NotifySoundKind, { title: string; help: string }> = {
   completion: { title: "Completamento", help: "Per gruppi di task, obiettivi e milestone." },
 };
 
-/** L'ora corrente, aggiornata finché `active`: serve al conto alla rovescia. */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const tick = () => setNow(Date.now());
-    tick();
-    const id = setInterval(tick, COUNTDOWN_TICK_MS);
-    return () => clearInterval(id);
-  }, [active]);
-  return now;
-}
-
 /**
  * Un suono di notifica: ascolto, file (si usa subito), registrazione (si ascolta e poi si conferma) e ripristino.
  * L'esito dei salvataggi va nella conferma unica in cima alla pagina; qui restano i motivi per cui un file o una
@@ -47,13 +36,13 @@ function useNow(active: boolean): number {
 export default function NotifySoundRow({ kind }: { kind: NotifySoundKind }) {
   const slot = useStore(notifySoundsStore, (s) => s.slots[kind]);
   const custom = useStore(notifySoundsStore, (s) => s.sounds[kind]);
-  const someoneRecording = useStore(notifySoundsStore, isRecording);
+  const microphoneBusy = useStore(microphone.busy);
   const fileInput = useRef<HTMLInputElement>(null);
   const recording = slot.recordingSince !== null;
-  const now = useNow(recording);
+  const now = useNow(recording, COUNTDOWN_TICK_MS);
   const texts = TEXTS[kind];
   const errorId = `notify-sound-${kind}-error`;
-  const locked = slot.busy || (someoneRecording && !recording);
+  const locked = slot.busy || (microphoneBusy && !recording);
 
   const onFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -104,7 +93,7 @@ export default function NotifySoundRow({ kind }: { kind: NotifySoundKind }) {
             Ferma ({recordingSecondsLeft(slot.recordingSince ?? now, now)} s)
           </Button>
         ) : (
-          <Button size="sm" variant="outline" disabled={locked} onClick={() => void startRecording(kind)}>
+          <Button size="sm" variant="outline" disabled={locked} onClick={() => startRecording(kind)}>
             <Mic />
             Registra
           </Button>

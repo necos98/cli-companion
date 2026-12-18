@@ -12,6 +12,10 @@ import type { BotSettings } from "../bindings/BotSettings.ts";
 import type { BotSkillOption } from "../bindings/BotSkillOption.ts";
 import type { BotTabLaunch } from "../bindings/BotTabLaunch.ts";
 import type { BotTabRestore } from "../bindings/BotTabRestore.ts";
+import type { DictationInstallProgress } from "../bindings/DictationInstallProgress.ts";
+import type { DictationModel } from "../bindings/DictationModel.ts";
+import type { DictationSettings } from "../bindings/DictationSettings.ts";
+import type { DictationStatus } from "../bindings/DictationStatus.ts";
 import type { FilesContent } from "../bindings/FilesContent.ts";
 import type { FilesGitStatus } from "../bindings/FilesGitStatus.ts";
 import type { FilesListing } from "../bindings/FilesListing.ts";
@@ -408,6 +412,19 @@ export const api = {
 
   /** I byte del WAV personalizzato di un suono. */
   notifySoundRead: (kind: NotifySoundKind) => invoke<ArrayBuffer>("notify_sound_read", { kind }),
+
+  /** Dettatura vocale: se funziona qui, cosa è installato, impostazioni e spazio occupato. */
+  dictationStatus: () => invoke<DictationStatus>("dictation_status"),
+  dictationSettingsSet: (settings: DictationSettings) =>
+    invoke<DictationStatus>("dictation_settings_set", { settings }),
+  /** Scarica e installa il modello e, se manca, il motore; `null` se annullata. Solo con il consenso dell'utente. */
+  dictationInstall: (model: DictationModel, onProgress: Channel<DictationInstallProgress>) =>
+    invoke<DictationStatus | null>("dictation_install", { model, onProgress }),
+  dictationInstallCancel: () => invoke<void>("dictation_install_cancel"),
+  dictationRemove: (model: DictationModel) => invoke<DictationStatus>("dictation_remove", { model }),
+  /** Trascrive sul PC una registrazione (WAV a 16 kHz mono); testo vuoto se non ci sono parole. */
+  dictationTranscribe: (wav: Uint8Array) => invoke<string>("dictation_transcribe", wav),
+  dictationTranscribeCancel: () => invoke<void>("dictation_transcribe_cancel"),
 
   getBotSettings: () => invoke<BotSettings>("get_bot_settings"),
 

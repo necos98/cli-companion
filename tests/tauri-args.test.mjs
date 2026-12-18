@@ -43,6 +43,7 @@ function rustCommands() {
     "launch_settings.rs",
     "notify_sounds/commands.rs",
     "notify_sounds/completions.rs",
+    "dictation/commands.rs",
     "bots.rs",
     "bots/commands.rs",
     "project/commands.rs",
@@ -83,8 +84,8 @@ function frontendInvokes() {
     }
     out.set(m[1], keys.sort());
   }
-  // Payload binario: `invoke<T>("nome", byte, { headers })`, nessun argomento con nome.
-  for (const m of src.matchAll(/invoke<[^>]*>\(\s*"([^"]+)"\s*,\s*\w+\s*,/g)) out.set(m[1], []);
+  // Payload binario: `invoke<T>("nome", byte)`, anche con `{ headers }`: nessun argomento con nome.
+  for (const m of src.matchAll(/invoke<[^>]*>\(\s*"([^"]+)"\s*,\s*\w+\s*[,)]/g)) out.set(m[1], []);
   return out;
 }
 

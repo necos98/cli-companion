@@ -20,6 +20,8 @@ export interface UiState {
   locationWorkspaceId: string | null;
   /** Workspace da cui si è scelto "Nuovo gruppo…" (dialogo del gruppo nuovo); `null` = chiuso. */
   newGroupWorkspaceId: string | null;
+  /** Dialogo che propone e segue l'installazione della dettatura vocale. */
+  dictationInstallOpen: boolean;
   settings: SettingsState;
   /** Palette dei comandi aperta. */
   paletteOpen: boolean;
@@ -39,6 +41,7 @@ export const INITIAL_UI: UiState = {
   addWorkspaceOpen: false,
   locationWorkspaceId: null,
   newGroupWorkspaceId: null,
+  dictationInstallOpen: false,
   settings: { open: false, tab: DEFAULT_SETTINGS_TAB },
   paletteOpen: false,
   managerIntent: null,
@@ -56,6 +59,7 @@ export function modalOpen(s: UiState): boolean {
     s.addWorkspaceOpen ||
     s.locationWorkspaceId !== null ||
     s.newGroupWorkspaceId !== null ||
+    s.dictationInstallOpen ||
     s.paletteOpen
   );
 }
@@ -72,6 +76,10 @@ export function setLocationWorkspace(s: UiState, id: string | null): UiState {
 /** Apre il dialogo "Nuovo gruppo" a partire dal workspace `id`, o lo chiude con `null`. */
 export function setNewGroupWorkspace(s: UiState, id: string | null): UiState {
   return s.newGroupWorkspaceId === id ? s : { ...s, newGroupWorkspaceId: id };
+}
+
+export function setDictationInstallOpen(s: UiState, open: boolean): UiState {
+  return s.dictationInstallOpen === open ? s : { ...s, dictationInstallOpen: open };
 }
 
 /** Apre le Impostazioni su una pagina (e su un workspace, per quelle per-workspace). */
@@ -128,6 +136,7 @@ export function createUiStore() {
     setAddWorkspaceOpen: (open: boolean) => store.update((s) => setAddWorkspaceOpen(s, open)),
     setLocationWorkspace: (id: string | null) => store.update((s) => setLocationWorkspace(s, id)),
     setNewGroupWorkspace: (id: string | null) => store.update((s) => setNewGroupWorkspace(s, id)),
+    setDictationInstallOpen: (open: boolean) => store.update((s) => setDictationInstallOpen(s, open)),
     openSettings: (tab: SettingsTab, workspaceId?: string) => store.update((s) => openSettings(s, tab, workspaceId)),
     closeSettings: () => store.update(closeSettings),
     requestManager: (intent?: Omit<TasksManagerIntent, "nonce">) => store.update((s) => requestManager(s, intent)),

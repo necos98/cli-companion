@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
   attachmentPreview,
   clipboardImage,
@@ -9,7 +9,7 @@ import {
 } from "../../app/actions/chat";
 import { attachmentRejection, isPreviewableImage } from "../../lib/chatAttachments";
 import type { ComposerAttachment } from "../../lib/chatAttachments";
-import { chatDrafts } from "../../lib/chatDrafts";
+import { chatDrafts, textAfterSend } from "../../lib/chatDrafts";
 import type { ComposerDraft } from "../../lib/chatDrafts";
 import { errorMessage, report } from "../../lib/errors";
 import type { Attachment } from "../../lib/tauri";
@@ -23,25 +23,18 @@ const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
 /**
  * La bozza del composer di un tab (testo, allegati, scelte di modello e
  * ragionamento): sta in `chatDrafts`, cosi' sopravvive al passaggio al
- * terminale. Gli allegati si caricano nello staging appena aggiunti; un
- * caricamento che finisce a composer smontato aggiorna comunque la bozza.
+ * terminale e mostra anche il testo che vi aggiunge la dettatura. Gli allegati
+ * si caricano nello staging appena aggiunti; un caricamento che finisce a
+ * composer smontato aggiorna comunque la bozza.
  */
 export function useComposerDraft(tabId: string) {
-  const [draft, setDraft] = useState<ComposerDraft>(() => chatDrafts.get(tabId));
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    setDraft(chatDrafts.get(tabId));
-    return () => {
-      mounted.current = false;
-    };
-  }, [tabId]);
+  const draft = useSyncExternalStore(
+    chatDrafts.subscribe,
+    useCallback(() => chatDrafts.get(tabId), [tabId]),
+  );
 
   const update = useCallback(
-    (change: (d: ComposerDraft) => ComposerDraft) => {
-      const next = chatDrafts.update(tabId, change);
-      if (mounted.current) setDraft(next);
-    },
+    (change: (d: ComposerDraft) => ComposerDraft) => void chatDrafts.update(tabId, change),
     [tabId],
   );
 
@@ -149,7 +142,7 @@ export function useComposerDraft(tabId: string) {
         }
         return {
           ...d,
-          text: d.text === sentText ? "" : d.text,
+          text: textAfterSend(d.text, sentText),
           attachments: d.attachments.filter((a) => !a.id || !sentIds.includes(a.id)),
         };
       }),

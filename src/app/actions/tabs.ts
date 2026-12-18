@@ -22,6 +22,7 @@ import { tabsStore } from "../../stores/tabs";
 import { workspacesStore } from "../../stores/workspaces";
 import { chatKeeper } from "../chatKeeper";
 import { isClosing } from "../lifecycle";
+import { dictationTabClosed } from "./dictation";
 import { openAgentSettings } from "./settings";
 import { showTerminalsOf } from "./view";
 
@@ -246,6 +247,7 @@ export function closeTab(key: string): void {
   layoutStore.apply((l) => closeTabIn(l, key));
   runtimeStore.remove(key);
   paneViewStore.forget(key);
+  dictationTabClosed(key);
   chatKeeper.close(key);
   // Un trascinamento con il tab chiuso come origine o bersaglio non può più finire.
   const { from, over } = paneDragStore.getState();

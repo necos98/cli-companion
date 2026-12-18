@@ -1,7 +1,8 @@
 //! Esecuzione di processi con timeout e output limitato.
 
+use super::spawn_tied_to_app;
 use std::io::Read;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -67,6 +68,19 @@ pub(crate) fn output_with_input(cmd: &mut Command, input: Vec<u8>, timeout: Dura
     output_with_limit(cmd, Some(input), timeout, MAX_OUTPUT_BYTES)
 }
 
+/// Come `output_with_input`, per un lavoro lungo che l'utente puo' annullare: appena
+/// `cancelled` risponde `true` il figlio viene ucciso e si ritorna `Interrupted`. Il
+/// figlio e' legato alla vita dell'app (`spawn_tied_to_app`).
+pub(crate) fn output_cancellable(
+    mut cmd: Command,
+    input: Vec<u8>,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> std::io::Result<Output> {
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    supervise(spawn_tied_to_app(cmd)?, Some(input), timeout, MAX_OUTPUT_BYTES, cancelled)
+}
+
 fn output_with_limit(
     cmd: &mut Command,
     input: Option<Vec<u8>>,
@@ -74,7 +88,25 @@ fn output_with_limit(
     limit: usize,
 ) -> std::io::Result<Output> {
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
-    let mut child = cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let child = cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    supervise(child, input, timeout, limit, &|| false)
+}
+
+/// Perche' un figlio e' stato fermato prima che uscisse da solo.
+enum Stopped {
+    TimedOut,
+    Cancelled,
+}
+
+/// Segue un figlio gia' lanciato con le pipe aperte: gli passa `input`, ne raccoglie
+/// l'output e lo uccide allo scadere di `timeout` o quando `cancelled` lo chiede.
+fn supervise(
+    mut child: Child,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+    limit: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> std::io::Result<Output> {
     if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
         // Un figlio che non legge tutto (o esce prima) fa fallire la scrittura: lo dira' il suo exit code.
         std::thread::spawn(move || {
@@ -87,22 +119,30 @@ fn output_with_limit(
     let deadline = Instant::now() + timeout;
     let status = loop {
         if let Some(status) = child.try_wait()? {
-            break Some(status);
+            break Ok(status);
         }
-        if Instant::now() >= deadline {
+        let stopped = if cancelled() {
+            Some(Stopped::Cancelled)
+        } else if Instant::now() >= deadline {
+            Some(Stopped::TimedOut)
+        } else {
+            None
+        };
+        if let Some(reason) = stopped {
             let _ = child.kill();
             let _ = child.wait();
-            break None;
+            break Err(reason);
         }
         std::thread::sleep(POLL_INTERVAL);
     };
     let (stdout, stderr) = (stdout.collect(), stderr.collect());
     match status {
-        Some(status) => Ok(Output { status, stdout, stderr }),
-        None => Err(std::io::Error::new(
+        Ok(status) => Ok(Output { status, stdout, stderr }),
+        Err(Stopped::TimedOut) => Err(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             format!("nessuna risposta entro {}s", timeout.as_secs()),
         )),
+        Err(Stopped::Cancelled) => Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "annullato")),
     }
 }
 
@@ -136,22 +176,67 @@ mod tests {
         assert_eq!(out.stdout.len(), 16);
     }
 
-    #[test]
-    fn the_input_reaches_the_child_on_stdin() {
-        let input = b"riga uno\nriga due \xE2\x9C\x93\n".to_vec();
+    /// Un figlio che ripete su stdout cio' che legge da stdin.
+    fn echo_command() -> Command {
         #[cfg(windows)]
-        let mut cmd = {
+        {
             // `findstr` ripete le righe che corrispondono: "^" le prende tutte.
             let mut c = Command::new("findstr");
             c.arg("^");
             c
-        };
+        }
         #[cfg(not(windows))]
-        let mut cmd = Command::new("cat");
-        let out = output_with_input(&mut cmd, input.clone(), Duration::from_secs(10)).unwrap();
+        Command::new("cat")
+    }
+
+    /// Un figlio che non finisce prima di mezzo minuto.
+    fn slow_command() -> Command {
+        #[cfg(windows)]
+        {
+            let mut c = Command::new("ping");
+            c.args(["-n", "30", "127.0.0.1"]);
+            c
+        }
+        #[cfg(not(windows))]
+        {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        }
+    }
+
+    fn without_carriage_returns(bytes: Vec<u8>) -> Vec<u8> {
+        bytes.into_iter().filter(|b| *b != b'\r').collect()
+    }
+
+    #[test]
+    fn the_input_reaches_the_child_on_stdin() {
+        let input = b"riga uno\nriga due \xE2\x9C\x93\n".to_vec();
+        let out = output_with_input(&mut echo_command(), input.clone(), Duration::from_secs(10)).unwrap();
         assert!(out.status.success());
-        let normalized: Vec<u8> = out.stdout.into_iter().filter(|b| *b != b'\r').collect();
-        assert_eq!(normalized, input);
+        assert_eq!(without_carriage_returns(out.stdout), input);
+    }
+
+    #[test]
+    fn a_cancellable_child_gets_its_input_and_returns_its_output() {
+        let input = b"una riga\n".to_vec();
+        let out = output_cancellable(echo_command(), input.clone(), Duration::from_secs(10), &|| false).unwrap();
+        assert!(out.status.success());
+        assert_eq!(without_carriage_returns(out.stdout), input);
+    }
+
+    #[test]
+    fn cancelling_kills_the_child_long_before_its_timeout() {
+        let started = Instant::now();
+        let err = output_cancellable(slow_command(), Vec::new(), Duration::from_secs(25), &|| true).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_cancellable_child_still_times_out() {
+        let err = output_cancellable(slow_command(), Vec::new(), Duration::from_millis(100), &|| false).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
     }
 
     #[test]
