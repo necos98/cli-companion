@@ -1,5 +1,6 @@
 use super::*;
 use crate::secrets::MemorySecrets;
+use crate::telegram::TOKEN_ACCOUNT;
 use chrono::TimeZone;
 use std::sync::Mutex;
 
@@ -88,10 +89,10 @@ fn the_files_are_backed_up_and_removed_and_the_rest_is_left_to_the_background() 
     assert_eq!(pending.accounts, accounts_031(), "the instance with an invalid id is skipped");
 
     let store = MemorySecrets::default();
-    store.set(HUB_API_KEY_ACCOUNT, "sk-1");
+    store.set(HUB_API_KEY_ACCOUNT, "sk-1").unwrap();
     finish(&dir, pending, &store);
     assert!(!dir.join(HUB_ATTACHMENTS_DIR).exists());
-    assert_eq!(store.get(HUB_API_KEY_ACCOUNT), None);
+    assert_eq!(store.get(HUB_API_KEY_ACCOUNT).unwrap(), None);
     assert!(dir.join(SECRETS_DONE).is_file());
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -131,9 +132,9 @@ fn the_hub_key_is_removed_even_without_other_hub_data() {
     assert_eq!(files(&dir), ["bots.json"], "no data file touched");
 
     let store = MemorySecrets::default();
-    store.set(HUB_API_KEY_ACCOUNT, "sk-1");
+    store.set(HUB_API_KEY_ACCOUNT, "sk-1").unwrap();
     finish(&dir, pending, &store);
-    assert_eq!(store.get(HUB_API_KEY_ACCOUNT), None);
+    assert_eq!(store.get(HUB_API_KEY_ACCOUNT).unwrap(), None);
     assert_eq!(files(&dir), ["bots.json", SECRETS_DONE]);
     assert_eq!(retire(&dir, now()), Pending::default(), "the marker stops a second removal");
     fs::remove_dir_all(&dir).unwrap();
@@ -227,25 +228,56 @@ fn connectors_without_the_envelope_or_unreadable_are_still_retired() {
 #[test]
 fn the_secrets_are_removed_and_the_others_kept() {
     let store = MemorySecrets::default();
-    store.set(HUB_API_KEY_ACCOUNT, "sk-1");
-    store.set("connector-con-1-1-bot_token", "tok");
-    store.set("unrelated", "keep");
+    store.set(HUB_API_KEY_ACCOUNT, "sk-1").unwrap();
+    store.set("connector-con-1-1-bot_token", "tok").unwrap();
+    store.set("unrelated", "keep").unwrap();
     let accounts =
         [HUB_API_KEY_ACCOUNT, "connector-con-1-1-bot_token", "connector-con-1-1-client_secret"].map(String::from);
     assert!(forget_secrets(&store, &accounts), "a missing account is not an error");
-    assert_eq!(store.get(HUB_API_KEY_ACCOUNT), None);
-    assert_eq!(store.get("connector-con-1-1-bot_token"), None);
-    assert_eq!(store.get("unrelated").as_deref(), Some("keep"));
+    assert_eq!(store.get(HUB_API_KEY_ACCOUNT).unwrap(), None);
+    assert_eq!(store.get("connector-con-1-1-bot_token").unwrap(), None);
+    assert_eq!(store.get("unrelated").unwrap().as_deref(), Some("keep"));
+}
+
+#[test]
+fn the_token_of_the_telegram_link_survives_the_cleanup() {
+    let dir = temp_dir("telegram-token");
+    user_031(&dir);
+    let store = MemorySecrets::default();
+    store.set(TOKEN_ACCOUNT, "tok").unwrap();
+    for account in accounts_031() {
+        store.set(&account, "old").unwrap();
+    }
+    let pending = retire(&dir, now());
+    assert!(!pending.accounts.iter().any(|account| account == TOKEN_ACCOUNT));
+    finish(&dir, pending, &store);
+    assert!(accounts_031().iter().all(|account| store.get(account).unwrap().is_none()));
+    assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some("tok"));
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Un portachiavi che manca (Linux senza Secret Service): ogni chiamata fallisce.
 #[derive(Default)]
 struct MissingKeyring(Mutex<usize>);
 
-impl SecretStore for MissingKeyring {
-    fn delete(&self, _account: &str) -> Result<(), String> {
+impl MissingKeyring {
+    fn refuse<T>(&self) -> Result<T, String> {
         *self.0.lock().unwrap() += 1;
         Err("portachiavi del sistema: portachiavi non disponibile su questo sistema".to_string())
+    }
+}
+
+impl SecretStore for MissingKeyring {
+    fn get(&self, _account: &str) -> Result<Option<String>, String> {
+        self.refuse()
+    }
+
+    fn set(&self, _account: &str, _secret: &str) -> Result<(), String> {
+        self.refuse()
+    }
+
+    fn delete(&self, _account: &str) -> Result<(), String> {
+        self.refuse()
     }
 }
 

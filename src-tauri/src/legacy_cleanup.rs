@@ -25,8 +25,8 @@
 //! non si leggono, quindi i segreti dei connettori restano nel portachiavi
 //! (servizio `cli-companion`, si tolgono a mano) e la pulizia conta come riuscita.
 //!
-//! Il downgrade non e' supportato: chi torna alla 0.31 trova l'HUB vuoto. Questo
-//! modulo, `secrets` e il crate `keyring` si tolgono nella 0.33.
+//! Il downgrade non e' supportato: chi torna alla 0.31 trova l'HUB vuoto. I conti
+//! del portachiavi ancora in uso (`telegram::token`) hanno altri nomi e non si toccano.
 
 use crate::secrets::{OsKeyring, SecretStore};
 use crate::store::preserve;

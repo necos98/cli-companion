@@ -365,6 +365,7 @@ impl Host for TauriHost {
 
     fn emit_board(&self, view: &BoardView) {
         let _ = self.0.emit(BOARD_EVENT, view);
+        observer::notify(&self.0, |observer| observer.board_changed(view));
     }
 
     fn emit_e2e(&self, ev: &e2e::E2eEvent) {
@@ -427,7 +428,10 @@ impl Host for TauriHost {
     }
 
     fn submit_project_proposal(&self, ws_id: &str, request: ProposalRequest) -> Result<String, String> {
-        crate::project::commands::submit_proposal(&self.0, ws_id, request).map_err(|e| e.message_en())
+        let reason = request.reason.clone();
+        let id = crate::project::commands::submit_proposal(&self.0, ws_id, request).map_err(|e| e.message_en())?;
+        observer::notify(&self.0, |observer| observer.project_proposed(ws_id, &reason));
+        Ok(id)
     }
 
     fn record_task_outcome(&self, ws_id: &str, outcome: &TaskOutcome) -> Result<(), String> {

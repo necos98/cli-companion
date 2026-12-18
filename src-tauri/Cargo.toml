@@ -32,8 +32,8 @@ tauri-plugin-process = "2"
 log = "0.4"
 tauri-plugin-log = "2"
 ts-rs = { version = "12", features = ["serde-compat", "no-serde-warnings"] }
-# Solo per togliere all'avvio i segreti di Agents HUB e connettori (0.32, `legacy_cleanup`):
-# si toglie nella 0.33 insieme a `secrets.rs`.
+# Portachiavi del sistema (`secrets.rs`): il token del bot Telegram e la pulizia all'avvio
+# dei segreti di Agents HUB e dei vecchi connettori (`legacy_cleanup`).
 keyring = { version = "4.2", default-features = false, features = ["v1"] }
 # Profilo di Codex modificato sul posto: Codex vi salva modello, trust e approvazioni,
 # si aggiornano solo le nostre chiavi conservando il resto (gia' nel grafo, via tauri).

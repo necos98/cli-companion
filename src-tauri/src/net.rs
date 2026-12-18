@@ -1,11 +1,16 @@
 //! Client HTTP condiviso: un sottoprocesso `curl`, senza dipendenze di rete in
 //! piu' nel binario. Lo usano l'updater (release su GitHub) e le integrazioni
 //! degli agenti (es. limiti di utilizzo). `download` scarica un file grande con
-//! avanzamento e annullamento (il motore e i modelli della dettatura).
+//! avanzamento e annullamento (il motore e i modelli della dettatura);
+//! `private_call` fa le chiamate in cui anche l'indirizzo e' segreto (Telegram).
 //!
 //! Scelta: si resta su `curl` (preinstallato su Windows 10+ e nelle distro) invece
 //! di aggiungere un crate HTTP (`reqwest`/`ureq` portano TLS e decine di
 //! dipendenze per due richieste GET sporadiche).
+
+mod private_call;
+
+pub(crate) use private_call::{CallError, PrivateCall};
 
 use crate::platform::{hide_window, spawn_tied_to_app};
 use std::io::{Read, Write};

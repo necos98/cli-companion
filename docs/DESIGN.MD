@@ -21,7 +21,7 @@ on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
   `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
   one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
 - Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
-  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
   `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
   `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
   concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
@@ -88,7 +88,8 @@ starting the GUI, dispatches the command-line branches: `--help`, `--version`, `
 ### Layers and dependencies
 
 ```text
- 5  lib.rs · main.rs      composition: plugins, managed state, `setup`, commands, CLI branches
+ 6  lib.rs · main.rs      composition: plugins, managed state, `setup`, commands, CLI branches
+ 5  telegram              link with a personal Telegram bot, above `automation`
  4  automation   mcp      worker orchestration (registry, scheduler, git, E2E) / MCP shim to the app
  3  pty          ipc      channels with terminals and agents
  2  board  workspaces  project   domain: task queue (pure) / work folders / Project roadmap
@@ -110,6 +111,7 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `platform` | `automation`, `board`, `workspaces` |
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
+| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost`, in `app.rs` only), `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `agents`, `chat`, `pty`, `ipc`, `mcp`; only `lib.rs` depends on `telegram` |
 | `mcp` | `automation` (`Role`, `Gates`, `lock`, method names), `agents`, `workspaces`, `project` (operation names and limits, in the `propose_project_changes` schema), `ipc` (RPC client) | `tauri` |
 | `project` | `store`, `validate` (typed errors, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX`, and `id_from_title`: the task id rule; the `TaskStatus` of linked tasks), `workspaces` (`Workspace` for the switch, `WorkspaceStore` in the commands to know whether the workspace exists, `now_millis`, `de_double_option`); the tasks linked to the goals come from a `TaskSource` registered by `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; only `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` on workspace removal), `automation` (MCP tools and tasks' goal, `automation/project.rs`), and `mcp` (tool schema) depend on `project` |
 
@@ -169,11 +171,12 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `launch_migration/` | migration of the old `builtin:preset:*` ids to the Bots: a frozen table (`ids.rs`), pure reconciliation (`reconcile.rs`), a startup step (`mod.rs`) |
 | `project.rs`, `project/` | Project (off by default, `project_enabled` per workspace): a roadmap of milestones, goals, backlog, decisions, and history above the task queue, without touching its execution; user-approved change proposals, a single pure function that applies the operations (`apply_ops`), `projects/<workspace_id>.json` on `store/`, the `project_*` commands and the `project-update` event; model and rules in [PROJECT.MD](PROJECT.MD) |
 | `attachments/` | the files attached to a session: save, list, and cleanup, in an app data folder and never in the user's repository. Extracted in 0.32 from the Agents HUB attachments, which no longer exist |
-| `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. In 0.32 it only serves to delete at startup the Agents HUB key and the removed connectors' secrets; it's removed in 0.33 |
+| `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. It holds the Telegram bot's token (`telegram/`) and deletes at startup the Agents HUB key and the old connectors' secrets (`legacy_cleanup`) |
 | `dictation/` | local voice dictation for the chat composer (Windows): consented download of whisper.cpp and its models, verification, transcription in a separate process, settings in `dictation.json` |
+| `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, read-only commands, settings in `telegram.json`, token in the keychain |
 | `wav.rs` | the PCM WAV parser shared by `notify_sounds/` and `dictation/`; each module applies its own limits |
 | `user_skills.rs`, `user_skills/` | the user's global skills: store and synchronisation into the agents' folders |
-| `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | clickable toast (Windows), CLI update check, HTTP client via `curl`, expiring cache, file logging |
+| `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | clickable toast (Windows), CLI update check, HTTP client via `curl` (`net/private_call.rs` for calls whose URL is secret), expiring cache, file logging |
 
 ## Main flows
 
@@ -194,7 +197,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    characters and made unique, `preset` = the base preset's id, built by `bots/derived.rs::derived_bot`;
    with an unknown agent it falls back on the preset's Bot, and rewrites any remaining legacy id),
    of the boards (`automation::load_boards`: migrates old files and fails the `running` tasks as
-   interrupted), `automation::auto::init` (loads `schedule.json` and starts the timer thread, which
+   interrupted), `telegram::init` (takes the boards as the baseline of the alerts and, with a bot
+   configured, starts the link in the background), `automation::auto::init` (loads `schedule.json` and starts the timer thread, which
    waits for `frontend_ready`), the background restore of the user skills, and finally
    `ipc::start_listener` (opens the socket synchronously: the port is known before the first
    terminal).
@@ -211,7 +215,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    `automation-spawn` events find the listeners already registered.
 5. On exit (`RunEvent::Exit`) the E2E runs are cancelled, the boards are saved with a still-queued
    save (`automation::flush_on_exit`), the dictation engine and downloads are stopped
-   (`dictation::stop_on_exit`), and all the terminals are closed (`pty::close_all_on_exit`).
+   (`dictation::stop_on_exit`), the Telegram link is stopped (`telegram::close`), and all the terminals are closed (`pty::close_all_on_exit`).
 
 ### Terminal session
 
@@ -1251,7 +1255,7 @@ active the app blocks standby (Windows `SetThreadExecutionState`, a dedicated th
 
 ### `store/` — common JSON persistence
 
-A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `notify_sounds.json`, `dictation.json`, `launch_settings.json`,
+A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `launch_settings.json`,
 `bots.json`, `schedule.json`, one board per workspace (`boards/<workspace_id>.json`), and a
 workspace's Project (`projects/<workspace_id>.json`, only if the Project was enabled and modified). A
 file is described by a static `JsonFile<T>` (name + migration chain, and optionally
@@ -1320,7 +1324,8 @@ not find errors nor lose data unknowingly, so at startup:
   connectors' secrets stay). The backup doesn't contain them, because they aren't on disk. On Linux it
   goes through the Secret Service: if the service is missing or locked, startup continues with a log
   line and retries on the next one. When it succeeds (or at first install) the empty marker
-  `legacy_secrets_removed` is created and the keychain isn't touched again;
+  `legacy_secrets_removed` is created and the cleanup doesn't touch the keychain again. The accounts in
+  use today (`telegram-bot-token`) have other names and are never deleted;
 - the name pool and the images leave `bots.json` with a migration step; the Bots remain.
 
 Whoever goes back to 0.31 finds the HUB empty: downgrade stays unsupported.
@@ -1403,7 +1408,8 @@ arrives with the chat, in phase 4. With the chat also returns the `opener:allow-
 on `$APPDATA/attachments/sessions/**`, removed while nobody opens attachments. Neutral module,
 extracted in 0.32 from the Agents HUB attachments before removing the HUB. The rest of the HUB
 (channels, threads, secretaries, board events in threads) and the connectors (Sources like Gmail,
-contact Channels like Telegram) are gone.
+contact Channels like Telegram) are gone; today's `telegram/` is a new, smaller module that shares
+nothing with them.
 
 ### Other modules
 
@@ -1501,6 +1507,58 @@ reaches the right tab even when its composer isn't mounted. When the chat goes o
 recording stops and is transcribed; closing the tab discards it. <kbd>Esc</kbd> cancels the dictation
 before it can interrupt the agent. Settings → App → General → Voice dictation (`DictationSection.tsx`)
 chooses model and language and frees the disk space.
+
+### `telegram/` — personal Telegram link
+
+A bot the user owns sends alerts about the queues and answers four read-only commands (`/stato`,
+`/workspace`, `/coda`, `/aiuto`), for a single account. Off until a token is entered in Settings → App →
+Telegram. It only works while the app is open and the PC is on, and messages go through Telegram's
+servers: they carry workspace names, task titles and a summary of at most 300 characters.
+
+**Boundaries.** The module sits above `automation`, which doesn't know it: `TauriHost` reports board
+changes and Project proposals to the `ActivityObserver` registered by `telegram::init`
+(`automation/observer.rs`). The observer runs under automation locks, so it only compares views and
+queues messages. `service.rs` and everything below it know neither Tauri nor `curl`: they receive an
+`AppPort`, a `SecretStore`, a clock and a `Transport`, all faked in the tests. No test uses the network or
+the real keychain.
+
+**Network.** Outgoing long polling only (`getUpdates`, 50 s): no open port, no webhook. The Bot API URL
+contains the token, so `net/private_call.rs` hands curl its whole configuration on stdin, discards stderr
+and reports only the exit code. `cancel` kills the running curl; the processes are also tied to the app.
+
+**Token.** Only in the OS keychain, account `telegram-bot-token` (`token.rs`), which `legacy_cleanup`
+never touches. `BotToken` has a redacted `Debug`; API errors (`api.rs`) are fixed classes without
+Telegram's text. The token never goes back to the frontend. `telegram.json` holds the bot's id and
+username, the linked account, the chosen alerts and the update offset. Disconnecting deletes the token
+first: if the keychain refuses, nothing changes.
+
+**Pairing** (`pairing.rs`). The app shows an 8-character one-time code (5 minutes, 5 wrong attempts). The
+user sends it to the bot in a private chat, the app shows who wrote it, and only the confirmation in the
+app creates the link. From then on only that user id in that chat is accepted: other users, groups,
+channels and bots are ignored without an answer.
+
+**Receiving** (`receiver.rs`). The first contact skips what was written while the app was closed. The
+offset is saved before the commands run, so after a crash a command can be lost but never repeated;
+if it can't be saved, they don't run. A command older than 2 minutes isn't run and the user is told once.
+
+**Alerts** (`alerts.rs`). Each alert is the difference between two views of the same board: task done (only
+with a worker's report), task failed (not when the user stopped it or the app restarted), worker question,
+worker waiting (permission, or stopped without a report), new proposal. The first view of every board, at
+startup, is the baseline, so a restart repeats nothing. They come from the backend and don't depend on the
+window. They cover the queue's workers, not the sessions opened by hand.
+
+**Sending** (`sender.rs`, `outbox.rs`). One message every 1.1 s from a queue of at most 100, which drops the
+oldest. All dynamic text is escaped (`message.rs`) and long lists are split between lines, up to 8 parts;
+if Telegram rejects the HTML the same part goes out as plain text. If the network drops between delivery
+and reply, that message can arrive twice.
+
+**Errors.** No network: retries with a wait that doubles from 3 s to 5 minutes. 429: waits `retry_after`
+(at most an hour). 409 (the bot is read elsewhere): at least 30 s. 401/404: the link stops and the page asks
+for a new token; a new token for the same bot keeps the account. 403: the page says the bot is blocked.
+
+**Session** (`session.rs`). Two threads, one listening and one sending. Every wait can be interrupted;
+`telegram::close` stops them on exit. Each status sent to the page (`telegram-status` event and command
+results) has a `revision`, and `stores/telegram.ts` keeps the highest.
 
 ## Frontend (`src/`)
 
@@ -1759,7 +1817,7 @@ src/
   General (default launch, notifications with test, usage limits, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
-  (the defaults for new workspaces, then all of them, archived ones too), Updates. Workspace: General
+  (the defaults for new workspaces, then all of them, archived ones too), Telegram (`settings/TelegramPage.tsx`), Updates. Workspace: General
   (name, folder, shell, archive, remove), Sessions, Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
   and choices on change, text fields on field exit with `settings/SaveFields.tsx`) and goes through
   `trackSave` (`app/actions/settingsSave.ts`, state in `stores/settingsSave.ts`, rules in
@@ -1890,6 +1948,8 @@ src/
   only on `127.0.0.1`.
 - Downgrade unsupported: a file with an envelope read by an earlier version is set aside as corrupt
   (see "`store/`").
+- The Telegram link lives inside the app: with the app closed or the PC off there are no alerts, and
+  the commands sent meanwhile are skipped. One bot and one account.
 - Voice dictation is Windows-only: the app pins only the official Windows x64 build of whisper.cpp.
 - JS bundle ~1.2 MB (React, xterm.js, React Flow): acceptable for a desktop app, code-splitting worth
   evaluating if it grows.
