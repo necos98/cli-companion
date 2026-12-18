@@ -273,13 +273,18 @@ pub async fn reorder_workspaces(app: AppHandle, ids: Vec<String>) -> Result<Vec<
     .await
 }
 
+/// Il gruppo non si tocca: un archiviato lo conserva e, ripristinato, ci torna.
+pub(super) fn apply_archived(ws: &mut Workspace, archived: bool) {
+    ws.archived = archived;
+}
+
 /// Archivia / riattiva un workspace. Archiviato = congelato: la board non
 /// avvia task; i task in corso tornano in coda
 /// (i tab li chiude il frontend).
 #[tauri::command]
 pub async fn set_workspace_archived(app: AppHandle, workspace_id: String, archived: bool) -> Result<Workspace, String> {
     crate::blocking(move || {
-        let out = change(&app, &workspace_id, |ws| ws.archived = archived)?;
+        let out = change(&app, &workspace_id, |ws| apply_archived(ws, archived))?;
         // Fuori dal lock dei workspace: il registro li rilegge.
         let automation = app.state::<AutomationState>();
         automation.set_archived(&TauriHost(app.clone()), &workspace_id, archived);

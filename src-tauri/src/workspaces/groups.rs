@@ -149,8 +149,9 @@ pub async fn move_workspace(
 mod tests {
     use super::*;
     use crate::platform::TargetKind;
+    use crate::workspaces::commands::apply_archived;
     use crate::workspaces::validate::MAX_GROUP_NAME_LEN;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     fn ws(id: &str, group: Option<&str>) -> Workspace {
         let mut ws = Workspace::new(id.into(), id.into(), TargetKind::Windows, format!("C:\\{id}"));
@@ -275,6 +276,69 @@ mod tests {
         assert_eq!(error, WORKSPACE_NOT_FOUND);
         assert_eq!(shape(&store.all()), [("a", Some("Alfa")), ("b", None)]);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Uno store con questi workspace gia' salvati in `dir`.
+    fn saved_store(dir: &Path, workspaces: Vec<Workspace>) -> WorkspaceStore {
+        let store = WorkspaceStore::default();
+        store
+            .update(dir, |list| {
+                *list = workspaces;
+                Ok(())
+            })
+            .unwrap();
+        store
+    }
+
+    /// Archivia o ripristina come il comando, poi rilegge tutto da disco come a un riavvio.
+    fn set_archived_and_reload(store: &WorkspaceStore, dir: &Path, id: &str, archived: bool) -> WorkspaceStore {
+        let saved = store
+            .modify(dir, id, |ws| {
+                apply_archived(ws, archived);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(saved.archived, archived);
+        let reloaded = WorkspaceStore::default();
+        reloaded.load(dir);
+        assert_eq!(reloaded.find(id).unwrap().archived, archived);
+        reloaded
+    }
+
+    #[test]
+    fn a_restored_workspace_goes_back_to_its_group() {
+        let dir = temp_dir("restore");
+        let store = saved_store(&dir, vec![ws("a", Some("Alfa")), ws("b", Some("Alfa")), ws("c", None)]);
+        let expected = [("a", Some("Alfa")), ("b", Some("Alfa")), ("c", None)];
+
+        let store = set_archived_and_reload(&store, &dir, "a", true);
+        assert_eq!(shape(&store.all()), expected);
+        let store = set_archived_and_reload(&store, &dir, "a", false);
+        assert_eq!(shape(&store.all()), expected);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_restored_workspace_follows_a_group_renamed_while_it_was_archived() {
+        let dir = temp_dir("restore-renamed");
+        let store = saved_store(&dir, vec![ws("a", Some("Alfa")), ws("b", Some("Alfa"))]);
+
+        let store = set_archived_and_reload(&store, &dir, "a", true);
+        store.update(&dir, |list| rename(list, "Alfa", "Beta", false)).unwrap();
+        let store = set_archived_and_reload(&store, &dir, "a", false);
+        assert_eq!(shape(&store.all()), [("a", Some("Beta")), ("b", Some("Beta"))]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_only_member_of_a_group_brings_it_back_when_restored() {
+        let dir = temp_dir("restore-only-member");
+        let store = saved_store(&dir, vec![ws("a", Some("Alfa")), ws("b", None)]);
+
+        let store = set_archived_and_reload(&store, &dir, "a", true);
+        let store = set_archived_and_reload(&store, &dir, "a", false);
+        assert_eq!(shape(&store.all()), [("a", Some("Alfa")), ("b", None)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

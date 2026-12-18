@@ -490,6 +490,9 @@ unreadable workspace is excluded and reported without losing the others).
     optional `e2e`: `E2eConfig { command, junit, timeout_min }` in `workspaces/e2e.rs`; see BOARD.MD,
     "E2E tests").
   - `archived`: frozen workspace; the board starts no tasks and the running ones return to the queue.
+    Archiving doesn't touch `group`, so a restored workspace goes back to its group, under the new name if it was
+    renamed meanwhile, or to none if it was dissolved; a group with only archived members reappears with the first
+    one restored.
   - `project_enabled`: Project layer on (default off, written only if true); turning it off doesn't
     delete `projects/<workspace_id>.json` (see [PROJECT.MD](PROJECT.MD)).
 - `migrations.rs`: step 0 → 1 (`migrate_v0`) on the JSON: brings the historical format into the
@@ -1940,13 +1943,20 @@ src/
   General (default launch, notifications with test, usage limits, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
-  (the defaults for new workspaces, then all of them, archived ones too), Telegram (`settings/TelegramPage.tsx`), Updates. Workspace: General
+  (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, then all of them, archived ones too), Telegram (`settings/TelegramPage.tsx`), Updates. Workspace: General
   (name, folder, shell, archive, remove), Sessions, Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
   and choices on change, text fields on field exit with `settings/SaveFields.tsx`) and goes through
   `trackSave` (`app/actions/settingsSave.ts`, state in `stores/settingsSave.ts`, rules in
   `lib/settingsSave.ts`, test `tests/settings-save.test.mjs`): a single "Saved" confirmation
   (`settings/SaveStatus.tsx`) at the top of the page, which also shows the error. No page has a Save
   button; the switches are `ui/switch.tsx`.
+  - Workspace order (`settingsWorkspaces` in `lib/settingsWorkspaces.ts`, `tests/settings-workspaces.test.mjs`): the
+    drop-down of the Workspace scope (`settings/WorkspaceSelect.tsx`) and the App › Workspace page list the workspaces
+    alphabetically, not in the user's order. A group counts with its name, in one sequence with the workspaces
+    without a group, and its members are alphabetical too. The archived ones are all at the end, under "Archiviati",
+    even those with a group, and on the page their row names the group they will go back to. Italian collation,
+    ignoring case and accents, with numbers in natural order; equal names are ordered by id. It is display only: the
+    saved order, the sidebar, and the Home don't change, and the workspace selected on opening doesn't depend on it.
 - `lib/agents.ts`: pure zero-dependency logic (environment labels, the per-tab agent state machine,
   notification texts), tested by `tests/agents.test.mjs`; `lib/integrations.ts` (contract labels,
   per-environment state and actions, enabled/default, disable impact), tested by
