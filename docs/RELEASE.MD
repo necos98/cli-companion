@@ -425,6 +425,26 @@ below, per version, before the tag.
   and delivery to all existing workspaces, archived ones included, after a confirmation. It applies to
   tasks started from then on and can't be undone; the other workspace settings don't change.
 
+### v1.5.0 — workspace groups, activity, git users, dictation and Telegram
+
+- **Workspace groups (#19)** collect related workspaces under one name in the sidebar and on Home. Assign
+  them from the workspace's ⋯ menu → Gruppo. Groups can be collapsed, renamed, merged, dissolved and
+  dragged; search also matches the group name. Workspaces without a group stay as they were.
+- **Activity dot (#17)** on workspaces and groups, in the sidebar and on Home: pulsing green when a task or
+  an agent finished in the last 5 minutes, green while working, yellow when something finished in the last
+  24 hours. The "Al lavoro o finiti da poco" filter next to the search shows only those workspaces.
+- **Git user of every workspace (#18)** in the sidebar, on Home and in the workspace header. You can search
+  and filter by user. A name that can't be matched to a GitHub account is marked as "identità git".
+- **Voice dictation in the chat (#20), Windows x64 only.** The microphone in the composer transcribes your
+  voice into the draft; the message is never sent by itself. Transcription runs on the PC with whisper.cpp.
+  The engine and a model are downloaded on first use, after your consent. Model, language and disk space
+  are under Settings → App → General.
+- **Telegram (#21, #22, #23), optional and off by default.** Link a personal bot under Settings → App →
+  Telegram to receive alerts, check workspaces and queues, answer workers, decide proposals and manage
+  tasks from the phone. Two more switches, each off by default, let you allow or deny agent permissions and
+  chat with the sessions open on the PC: whoever controls the linked Telegram account could then command
+  agents on it. Messages go through Telegram's servers and the app must be open.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`
