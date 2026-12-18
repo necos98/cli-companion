@@ -362,7 +362,13 @@ pub fn on_permission_request(
         summary: payload.tool_summary.clone().unwrap_or_default(),
         complete: payload.tool_summary_complete,
     };
-    app.state::<ChatHub>().ask_permission(tab_id, &payload.agent, &prompt, PERMISSION_WAIT, abandoned)
+    let hub = app.state::<ChatHub>();
+    let verdict = hub.ask_permission(tab_id, &payload.agent, &prompt, PERMISSION_WAIT, abandoned)?;
+    // Un hook che non aspetta piu' non consegna la decisione: il dialogo resta nel terminale.
+    if !abandoned() {
+        hub.dialog_answered(tab_id, payload.call.as_ref());
+    }
+    Some(verdict)
 }
 
 /// Chiude tutte le chat (uscita dall'app).

@@ -15,6 +15,8 @@ interface Props {
   closedReason: string | null;
   /** L'agente aspetta una risposta da dare nel terminale. */
   awaitingTerminal: boolean;
+  /** Nel terminale e' gia' stato scritto qualcosa: forse la risposta c'e' e l'operazione e' in corso. */
+  maybeAnswered: boolean;
   /** Il riquadro del terminale e' gia' aperto. */
   peekOpen: boolean;
   /** Una domanda a cui rispondere nella chat, in breve: la sua scheda non si annuncia da sola. */
@@ -27,7 +29,8 @@ interface Props {
  * nella pagina anche vuota, cosi' i lettori di schermo annunciano cio' che vi compare.
  */
 export default function ChatNotices(props: Props) {
-  const { tabId, agentName, startup, closed, closedReason, awaitingTerminal, peekOpen, announcement } = props;
+  const { tabId, agentName, startup, closed, closedReason, awaitingTerminal, maybeAnswered } = props;
+  const { peekOpen, announcement } = props;
   const held = useStore(chatSendsStore, (s) => s[tabId] === "held");
   const waiting = startup?.kind === "waiting";
   const dialog = waiting ? startup.dialog : null;
@@ -56,7 +59,11 @@ export default function ChatNotices(props: Props) {
       ) : (
         ((waiting && !dialog) || awaitingTerminal) && (
           <div className="flex items-center gap-3 text-status-attention">
-            <p className="m-0 flex-1">{agentName} aspetta una risposta nel terminale.</p>
+            <p className="m-0 flex-1">
+              {maybeAnswered
+                ? `${agentName} ha una richiesta aperta nel terminale. Se hai già risposto, potrai scrivere appena l'operazione finisce.`
+                : `${agentName} aspetta una risposta nel terminale.`}
+            </p>
             {showTerminal}
           </div>
         )

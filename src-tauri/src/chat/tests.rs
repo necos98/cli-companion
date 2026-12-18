@@ -4,6 +4,7 @@ use super::model::*;
 
 mod afar;
 mod asking;
+mod dialogs;
 mod hub;
 mod launch_book;
 mod permissions;

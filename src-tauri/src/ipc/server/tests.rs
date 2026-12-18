@@ -23,6 +23,7 @@ fn payload(event: &str, token: Option<&str>) -> NotifyPayload {
         tool_summary_complete: false,
         chat: None,
         question: None,
+        call: None,
     }
 }
 

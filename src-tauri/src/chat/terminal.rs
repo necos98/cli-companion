@@ -20,6 +20,7 @@ fn write(app: &AppHandle, tab_id: &str, data: &[u8]) -> Result<(), String> {
         let (app, tab_id) = (app.clone(), tab_id.to_string());
         tauri::async_runtime::spawn_blocking(move || crate::automation::user_input(&app, &tab_id));
     }
+    super::on_terminal_input(app, tab_id);
     crate::pty::write_to_tab(app, tab_id, data)
 }
 

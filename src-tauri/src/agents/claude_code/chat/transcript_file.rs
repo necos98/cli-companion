@@ -6,7 +6,7 @@ use crate::agents::claude_code::session_usage::resolve_transcript_path;
 use crate::chat::ChatItem;
 use crate::platform::Target;
 use std::fs::File;
-use std::io::{BufReader, Seek, SeekFrom};
+use std::io::{self, BufReader, Seek, SeekFrom};
 use std::path::Path;
 
 /// Byte letti dalla coda del file: una sessione lunga non blocca l'apertura della chat.
@@ -20,14 +20,18 @@ pub(super) fn read_history(target: &Target, transcript_path: &str) -> Result<Vec
 
 /// La storia negli ultimi `max_bytes` del file.
 pub(super) fn read_tail(path: &Path, max_bytes: u64) -> Result<Vec<ChatItem>, String> {
-    let unreadable = |e: std::io::Error| format!("Transcript non leggibile: {e}");
-    let mut file = File::open(path).map_err(unreadable)?;
-    let start = file.metadata().map_err(unreadable)?.len().saturating_sub(max_bytes);
-    file.seek(SeekFrom::Start(start)).map_err(unreadable)?;
+    open_tail(path, max_bytes).and_then(parse_history).map_err(|e| format!("Transcript non leggibile: {e}"))
+}
+
+/// Le righe intere negli ultimi `max_bytes` del file.
+pub(super) fn open_tail(path: &Path, max_bytes: u64) -> io::Result<BufReader<File>> {
+    let mut file = File::open(path)?;
+    let start = file.metadata()?.len().saturating_sub(max_bytes);
+    file.seek(SeekFrom::Start(start))?;
     let mut reader = BufReader::new(file);
     if start > 0 {
         // Si e' partiti a meta' di una riga.
-        skip_line(&mut reader).map_err(unreadable)?;
+        skip_line(&mut reader)?;
     }
-    parse_history(reader).map_err(unreadable)
+    Ok(reader)
 }

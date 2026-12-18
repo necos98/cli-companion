@@ -4,6 +4,7 @@
 
 use super::frame::HookFrame;
 use super::mapping::ChatMirror;
+use super::outcomes;
 use super::transcript_file::read_history;
 use crate::agents::{ChatContext, ChatSession, ChatSink, Effort, TerminalInput};
 use crate::chat::{ChatCommand, ChatEvent, ChatItem, NoticeLevel};
@@ -203,6 +204,12 @@ impl ChatSession for ClaudeChat {
         inner.mirror.seed(&items);
         inner.loaded_transcript = Some(path.to_string());
         self.sink.emit(ChatEvent::Snapshot { items });
+    }
+
+    /// Un rifiuto dato nel terminale non fa scattare nessun hook, ma finisce nel transcript.
+    fn has_outcome(&self, call: &str) -> bool {
+        let path = self.inner().transcript_path.clone();
+        path.is_some_and(|path| outcomes::has_outcome(&self.target, &path, call))
     }
 
     fn close(&self) {

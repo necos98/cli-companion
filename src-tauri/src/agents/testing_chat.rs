@@ -39,6 +39,8 @@ pub struct FakeChat {
     pub launch_releases: AtomicUsize,
     /// La sessione non accetta ancora messaggi.
     pub not_ready: AtomicBool,
+    /// Le chiamate di cui la storia della sessione ha gia' l'esito.
+    pub outcomes: Mutex<Vec<String>>,
     /// Cio' che `already_accepted` risponde.
     pub startup_accepted: Mutex<Option<bool>>,
     /// Quante volte il core l'ha chiesto.
@@ -54,7 +56,12 @@ impl Default for FakeChat {
             transcripts: Mutex::default(),
             opened_transcript: Mutex::default(),
             items: Mutex::default(),
-            features: Mutex::new(ChatFeatures { permission_reply: true, question_reply: true, interrupt: true }),
+            features: Mutex::new(ChatFeatures {
+                permission_reply: true,
+                question_reply: true,
+                interrupt: true,
+                types_in_terminal: true,
+            }),
             send_error: Mutex::default(),
             snapshot_error: Mutex::default(),
             opens: AtomicUsize::new(0),
@@ -62,6 +69,7 @@ impl Default for FakeChat {
             launch_env: Mutex::default(),
             launch_releases: AtomicUsize::new(0),
             not_ready: AtomicBool::new(false),
+            outcomes: Mutex::default(),
             startup_accepted: Mutex::default(),
             startup_checks: AtomicUsize::new(0),
         }
@@ -141,6 +149,10 @@ impl ChatSession for FakeSession {
 
     fn on_transcript(&self, path: &str) {
         lock(&self.0.transcripts).push(path.to_string());
+    }
+
+    fn has_outcome(&self, call: &str) -> bool {
+        lock(&self.0.outcomes).iter().any(|id| id == call)
     }
 
     fn close(&self) {

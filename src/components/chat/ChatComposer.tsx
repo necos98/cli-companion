@@ -66,6 +66,10 @@ interface Props {
   awaitingTerminal: boolean;
   /** Una domanda aspetta una risposta nella chat: si scrive ma non si invia. */
   awaitingReply: boolean;
+  /** Una richiesta aspetta la risposta alla sua scheda: si scrive ma non si invia. */
+  awaitingCard: boolean;
+  /** L'agente e' fermo su un dialogo: lo si puo' fermare. */
+  dialogOpen: boolean;
   /** L'agente sta lavorando. */
   working: boolean;
   /** Il pannello riceve la tastiera: il campo prende il focus. */
@@ -99,6 +103,8 @@ export default function ChatComposer({
   closed,
   awaitingTerminal,
   awaitingReply,
+  awaitingCard,
+  dialogOpen,
   working,
   focused,
   placeholder,
@@ -118,6 +124,8 @@ export default function ChatComposer({
     closed,
     awaitingTerminal,
     awaitingReply,
+    awaitingCard,
+    dialogOpen,
     working,
     sending,
     canInterrupt: features?.interrupt === true,
@@ -172,7 +180,7 @@ export default function ChatComposer({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Escape" && working && features?.interrupt === true) {
+    if (e.key === "Escape" && (working || dialogOpen) && features?.interrupt === true) {
       e.preventDefault();
       interruptChat(tabId);
       return;

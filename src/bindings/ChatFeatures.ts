@@ -15,4 +15,9 @@ question_reply: boolean,
 /**
  * Si puo' interrompere il turno dalla chat.
  */
-interrupt: boolean, };
+interrupt: boolean, 
+/**
+ * Cio' che si scrive nella chat arriva all'agente dal suo terminale, come se l'utente lo
+ * digitasse: con un dialogo aperto l'Invio gli risponderebbe, quindi non si invia.
+ */
+types_in_terminal: boolean, };

@@ -163,7 +163,10 @@ impl History {
                 self.items.remove(at);
                 self.index = self.items.iter().enumerate().map(|(at, item)| (item.id().to_string(), at)).collect();
             }
-            ChatEvent::Snapshot { .. } | ChatEvent::UsageUpdated { .. } | ChatEvent::Closed { .. } => {}
+            ChatEvent::Snapshot { .. }
+            | ChatEvent::UsageUpdated { .. }
+            | ChatEvent::DialogChanged { .. }
+            | ChatEvent::Closed { .. } => {}
         }
     }
 }

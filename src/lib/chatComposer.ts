@@ -21,10 +21,14 @@ export interface ComposerInput {
   awaitingTerminal: boolean;
   /** Una domanda aspetta una risposta nella chat: un messaggio adesso non le risponderebbe. */
   awaitingReply: boolean;
+  /** Un dialogo dell'agente aspetta la risposta a una scheda: il messaggio finirebbe li' dentro. */
+  awaitingCard: boolean;
   /** L'agente sta lavorando. */
   working: boolean;
   /** Un invio e' in corso. */
   sending: boolean;
+  /** Un dialogo dell'agente e' aperto: Stop e' una via d'uscita anche con un messaggio gia' scritto. */
+  dialogOpen: boolean;
   /** L'agente si puo' interrompere dalla chat. */
   canInterrupt: boolean;
 }
@@ -33,7 +37,7 @@ export interface ComposerState {
   /** Il campo non accetta testo. */
   readOnly: boolean;
   canSend: boolean;
-  /** Al posto di Invia c'e' Stop: l'agente lavora e il composer e' vuoto. */
+  /** Al posto di Invia c'e' Stop: l'agente lavora e il composer e' vuoto, o un suo dialogo non lascia inviare. */
   showStop: boolean;
   /** Un allegato si sta ancora caricando: si aspetta prima di inviare. */
   uploading: boolean;
@@ -51,7 +55,9 @@ export function composerState(c: ComposerInput): ComposerState {
         ? "L'agente aspetta una risposta nel terminale"
         : c.awaitingReply
           ? "Rispondi prima alla domanda qui sopra"
-          : null;
+          : c.awaitingCard
+            ? "Rispondi prima alla richiesta qui sopra"
+            : null;
   // Con una risposta da dare si puo' preparare il messaggio: il campo non perde il fuoco.
   const readOnly = c.closed || !c.ready;
   const uploading = c.attachments.some((a) => a.status === "uploading");
@@ -61,7 +67,7 @@ export function composerState(c: ComposerInput): ComposerState {
   return {
     readOnly,
     canSend: blockedReason === null && !c.sending && !uploading && hasContent,
-    showStop: c.working && c.canInterrupt && empty && !c.closed,
+    showStop: c.canInterrupt && !c.closed && (c.dialogOpen || (c.working && empty)),
     uploading,
     blockedReason,
   };

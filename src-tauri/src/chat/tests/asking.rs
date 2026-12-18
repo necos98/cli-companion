@@ -65,7 +65,10 @@ fn chat_with(features: ChatFeatures, visible: bool) -> Chat {
 }
 
 fn chat(visible: bool) -> Chat {
-    chat_with(ChatFeatures { permission_reply: true, question_reply: true, interrupt: true }, visible)
+    chat_with(
+        ChatFeatures { permission_reply: true, question_reply: true, interrupt: true, types_in_terminal: true },
+        visible,
+    )
 }
 
 fn request(call: Option<&str>) -> QuestionRequest {
@@ -166,7 +169,8 @@ fn a_question_that_the_chat_cannot_show_is_not_held() {
 
 #[test]
 fn an_agent_that_cannot_answer_questions_is_released_at_once() {
-    let features = ChatFeatures { permission_reply: true, question_reply: false, interrupt: true };
+    let features =
+        ChatFeatures { permission_reply: true, question_reply: false, interrupt: true, types_in_terminal: true };
     let chat = chat_with(features, true);
     assert_eq!(chat.ask_now(AGENT, &request(Some("c1"))), None);
     chat.assert_no_card();

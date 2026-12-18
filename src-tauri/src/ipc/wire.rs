@@ -1,7 +1,7 @@
 //! Protocollo sul socket: tipi, costanti e (de)serializzazione di una riga.
 //! Non sa nulla degli agenti: i dettagli di un evento arrivano gia' normalizzati.
 
-use crate::agents::{HookEventKind, PermissionVerdict, WaitKind};
+use crate::agents::{HookEventKind, PermissionVerdict, ToolCallMark, WaitKind};
 use crate::chat::{QuestionReply, QuestionRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,15 +29,17 @@ pub const PORT_ENV: &str = "CLI_COMPANION_PORT";
 /// altri arrivano dagli hook dei coding agent (vedi `agents/`).
 pub(super) const KNOWN_EVENTS: [&str; 8] = [
     "test",
-    "session-start",
-    "session-end",
-    "finished",
+    EVENT_SESSION_START,
+    EVENT_SESSION_END,
+    EVENT_FINISHED,
     "needs-input",
     "permission-request",
     EVENT_QUESTION,
     EVENT_CHAT,
 ];
-pub(super) const EVENT_FINISHED: &str = "finished";
+pub(crate) const EVENT_SESSION_START: &str = "session-start";
+pub(crate) const EVENT_SESSION_END: &str = "session-end";
+pub(crate) const EVENT_FINISHED: &str = "finished";
 pub(crate) const EVENT_NEEDS_INPUT: &str = "needs-input";
 /// Evento di richiesta di un permesso: il backend lo converte in `needs-input`
 /// con il dettaglio di cosa aspetta il permesso.
@@ -126,6 +128,11 @@ pub struct NotifyPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(skip)]
     pub question: Option<QuestionRequest>,
+    /// La chiamata che aspetta l'utente (`permission-request`, `question`) o che comincia o
+    /// finisce (`chat`). Serve solo al core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub call: Option<ToolCallMark>,
 }
 
 /// Nomi sul filo (`notification_type`) dei tipi di attesa neutri: li sceglie
@@ -256,9 +263,9 @@ pub(super) fn is_known_event(event: &str) -> bool {
 /// di un agente: nessun tipo, nessun dettaglio da leggere.
 pub(super) fn hook_kind(event: &str) -> Option<HookEventKind> {
     Some(match event {
-        "session-start" => HookEventKind::SessionStart,
-        "finished" => HookEventKind::Finished,
-        "session-end" => HookEventKind::SessionEnd,
+        EVENT_SESSION_START => HookEventKind::SessionStart,
+        EVENT_FINISHED => HookEventKind::Finished,
+        EVENT_SESSION_END => HookEventKind::SessionEnd,
         "needs-input" => HookEventKind::NeedsInput,
         "permission-request" => HookEventKind::PermissionRequest,
         EVENT_QUESTION => HookEventKind::Question,
@@ -272,13 +279,14 @@ pub fn is_valid_tab_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= TAB_ID_MAX && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Evento noto e, solo per `chat`, frame presente (e viceversa); una richiesta
+/// Evento noto; un frame solo per `chat`, che senza porta almeno una chiamata; una richiesta
 /// all'utente solo con `question`, che puo' anche non averla.
 fn check_event(payload: &NotifyPayload) -> Result<(), String> {
     if !is_known_event(&payload.event) {
         return Err(format!("evento sconosciuto: {}", payload.event));
     }
-    if (payload.event == EVENT_CHAT) != payload.chat.is_some() {
+    let is_chat = payload.event == EVENT_CHAT;
+    if is_chat != (payload.chat.is_some() || (is_chat && payload.call.is_some())) {
         return Err("frame della chat non coerente con l'evento".to_string());
     }
     if payload.question.is_some() && payload.event != EVENT_QUESTION {
@@ -345,6 +353,7 @@ mod tests {
             tool_summary_complete: false,
             chat: None,
             question: None,
+            call: None,
         }
     }
 

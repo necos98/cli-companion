@@ -56,7 +56,7 @@ impl ChatBridge for Codex {
 
     /// Permessi e domande rispondono alle richieste del server e `turn/interrupt` ferma il turno.
     fn features(&self) -> ChatFeatures {
-        ChatFeatures { permission_reply: true, question_reply: true, interrupt: true }
+        ChatFeatures { permission_reply: true, question_reply: true, interrupt: true, types_in_terminal: false }
     }
 
     /// Gli hook di Codex non mandano frame della chat: la sorgente e' il server.

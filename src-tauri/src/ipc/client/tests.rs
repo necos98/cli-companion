@@ -1,6 +1,6 @@
 use super::*;
 use crate::agents::testing::FakeIntegration;
-use crate::agents::{ChatBridge, HookEventKind, PermissionVerdict, WaitKind};
+use crate::agents::{ChatBridge, HookEventKind, PermissionVerdict, ToolCallMark, ToolCallStep, WaitKind};
 use crate::chat::{QuestionReply, QuestionRequest};
 use crate::ipc::wire::{parse_line, read_wire, Wire};
 use std::net::TcpListener;
@@ -650,7 +650,12 @@ struct FakeRelay {
 
 impl ChatBridge for FakeRelay {
     fn features(&self) -> crate::chat::ChatFeatures {
-        crate::chat::ChatFeatures { permission_reply: false, question_reply: false, interrupt: true }
+        crate::chat::ChatFeatures {
+            permission_reply: false,
+            question_reply: false,
+            interrupt: true,
+            types_in_terminal: false,
+        }
     }
 
     fn hook_frame(&self, _: &str) -> Option<Value> {
@@ -720,4 +725,40 @@ fn an_unreachable_app_is_an_error_for_the_relay() {
     let relay = FakeRelay::default();
     relay_to("fake", NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port }, Some(&relay)).unwrap();
     assert!(relay.sent.lock().unwrap()[0].is_err());
+}
+
+/// Hook che riconosce una chiamata in ogni stdin.
+struct CallHooks;
+
+impl HookEvents for CallHooks {
+    fn normalize(&self, _: HookEventKind, raw: &str) -> HookEvent {
+        HookEvent { call: self.call_mark(raw), ..HookEvent::default() }
+    }
+
+    fn stop_block_output(&self, reason: &str) -> String {
+        reason.to_string()
+    }
+
+    fn call_mark(&self, raw: &str) -> Option<ToolCallMark> {
+        let id = Some(raw.to_string());
+        Some(ToolCallMark { step: ToolCallStep::Ended, id, print: "p".into(), detached: true })
+    }
+}
+
+#[test]
+fn the_end_of_a_call_reaches_the_app_even_without_a_frame_to_show() {
+    let (listener, port) = sentinel();
+    let target = NotifyTarget { tab_id: Some("tab-1"), token: Some("tok"), port };
+    let relay = FakeRelay::default();
+    let contracts = AgentContracts { hooks: Some(&CallHooks), chat: Some(&relay) };
+    notify_target("chat", "fake", &target, || Some("c1".into()), contracts, &mut Vec::new()).unwrap();
+    let (mut stream, _) = listener.accept().unwrap();
+    stream.set_nonblocking(false).unwrap();
+    let Wire::Notify(got) = read_wire(&mut stream).unwrap() else { panic!("attesa una notifica") };
+    assert_eq!((got.chat, got.call), (None, CallHooks.call_mark("c1")));
+    // Gli altri eventi non aspettano l'utente per una chiamata.
+    for (event, carries) in [("permission-request", true), ("question", true), ("needs-input", false)] {
+        let details = CallHooks.normalize(HookEventKind::NeedsInput, "c1");
+        assert_eq!(build_payload(event, "fake", Some("tab-1"), details).call.is_some(), carries, "{event}");
+    }
 }

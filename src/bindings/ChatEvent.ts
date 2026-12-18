@@ -5,4 +5,4 @@ import type { ChatSessionUsage } from "./ChatSessionUsage";
 /**
  * Evento della chat: dall'adattatore all'hub e dall'hub al frontend.
  */
-export type ChatEvent = { "kind": "snapshot", items: Array<ChatItem>, } | { "kind": "upsert", item: ChatItem, } | { "kind": "append-text", id: string, delta: string, } | { "kind": "remove", id: string, } | { "kind": "usage-updated", usage: ChatSessionUsage, } | { "kind": "closed", reason: string | null, };
+export type ChatEvent = { "kind": "snapshot", items: Array<ChatItem>, } | { "kind": "upsert", item: ChatItem, } | { "kind": "append-text", id: string, delta: string, } | { "kind": "remove", id: string, } | { "kind": "usage-updated", usage: ChatSessionUsage, } | { "kind": "dialog-changed", open: boolean, } | { "kind": "closed", reason: string | null, };

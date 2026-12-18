@@ -11,21 +11,23 @@ const WORKING_AFTER_MS = 3000;
 
 /**
  * Il riquadro del terminale sotto la chat del tab: lo apre quando comincia un'attesa (`waiting`) e
- * lo chiude quando l'agente riprende, cioe' quando cambia la conversazione (`activity`) o il
- * terminale scrive di continuo.
+ * lo chiude quando finisce. Se la fine dell'attesa e' una prova (`certain`) non serve altro; altrimenti,
+ * dopo un tasto, si aspetta che l'agente riprenda: cambia la conversazione (`activity`) o il terminale
+ * scrive di continuo. Finche' l'attesa dura nessuno dei due lo chiude.
  */
-export function useTerminalPeek(tabId: string, waiting: boolean, activity: unknown): TerminalPeek {
+export function useTerminalPeek(tabId: string, waiting: boolean, certain: boolean, activity: unknown): TerminalPeek {
   const peek = useStore(terminalPeekStore, (s) => peekOf(s, tabId));
   const busy = useStore(runtimeStore, (s) => s[tabId]?.busy === true);
 
   useEffect(() => {
     if (!waiting) {
       terminalPeekStore.waiting(tabId, false);
+      if (certain) terminalPeekStore.settled(tabId);
       return;
     }
     const timer = setTimeout(() => terminalPeekStore.waiting(tabId, true), OPEN_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [tabId, waiting]);
+  }, [tabId, waiting, certain]);
 
   const seen = useRef(activity);
   useEffect(() => {

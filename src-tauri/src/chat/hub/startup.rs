@@ -1,6 +1,6 @@
 //! L'avvio della sessione nell'hub: lo stato per la chat, la risposta a un dialogo di
-//! avvio e l'attesa di chi vuole scrivere. Un dialogo aperto chiude anche il terminale a
-//! chi scrive da lontano (`terminal_gate`).
+//! avvio e l'attesa di chi vuole scrivere. Un dialogo di avvio ferma chiunque voglia
+//! scrivere (`writable_tab`), da qui o da lontano.
 
 use super::{AfarError, ChatHub, ChatTab};
 use crate::agents::{StartupKeys, StartupScreen, TerminalInput};
@@ -30,18 +30,11 @@ pub enum StartupAnswer {
 impl ChatHub {
     /// A che punto e' l'avvio del tab, dallo schermo di `probe`. Bloccante.
     pub fn startup(&self, tab_id: &str, probe: &StartupProbe) -> ChatStartup {
-        let before = self.startups.phase(tab_id);
-        let phase = if self.has_started(tab_id, probe.now) {
+        if self.has_started(tab_id, probe.now) {
             ChatStartup::Ready
         } else {
             self.startups.observe(tab_id, probe, self.live_tab(tab_id).is_ok())
-        };
-        let waits = matches!(phase, ChatStartup::Waiting { .. });
-        // Solo i propri passaggi: cio' che gli hook hanno detto del terminale resta.
-        if waits || matches!(before, Some(ChatStartup::Waiting { .. })) {
-            self.afar.gate.set_dialog(tab_id, waits);
         }
-        phase
     }
 
     /// La sessione accetta messaggi, adesso o gia' prima (una volta cominciata, un
@@ -87,12 +80,10 @@ impl ChatHub {
 
     /// La chat del tab per chi vuole scriverci. Per alcuni agenti scrivere e' premere tasti
     /// nel terminale: un dialogo di avvio li prenderebbe come risposta.
-    pub(super) fn writable_tab(&self, tab_id: &str) -> Result<Arc<ChatTab>, String> {
+    pub(super) fn writable_tab(&self, tab_id: &str) -> Result<Arc<ChatTab>, AfarError> {
         match self.startups.phase(tab_id) {
-            Some(ChatStartup::Waiting { .. }) if !self.has_started(tab_id, Instant::now()) => {
-                Err(AfarError::Dialog.to_string())
-            }
-            _ => self.live_tab(tab_id),
+            Some(ChatStartup::Waiting { .. }) if !self.has_started(tab_id, Instant::now()) => Err(AfarError::Dialog),
+            _ => self.live_tab(tab_id).map_err(AfarError::Unavailable),
         }
     }
 

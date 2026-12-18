@@ -2,9 +2,9 @@
 //! su stdin e scrive la decisione di blocco dello Stop hook, quella del
 //! `PermissionRequest` hook e la risposta a una domanda (`questions`).
 
-use super::questions;
 use super::ClaudeCode;
-use crate::agents::{HookEvent, HookEventKind, HookEvents, PermissionVerdict, WaitKind};
+use super::{questions, tool_calls};
+use crate::agents::{HookEvent, HookEventKind, HookEvents, PermissionVerdict, ToolCallMark, WaitKind};
 use crate::chat::QuestionReply;
 use serde_json::Value;
 
@@ -29,7 +29,9 @@ const FINISHED_TASK_STATES: [&str; 8] =
 
 impl HookEvents for ClaudeCode {
     fn normalize(&self, kind: HookEventKind, raw: &str) -> HookEvent {
-        let event = parse_hook_stdin(raw);
+        let asks = matches!(kind, HookEventKind::Question | HookEventKind::PermissionRequest);
+        let call = if asks { tool_calls::asking(raw) } else { None };
+        let event = HookEvent { call, ..parse_hook_stdin(raw) };
         match kind {
             HookEventKind::Question => {
                 let question = questions::from_hook(raw);
@@ -43,6 +45,10 @@ impl HookEvents for ClaudeCode {
             }
             _ => event,
         }
+    }
+
+    fn call_mark(&self, raw: &str) -> Option<ToolCallMark> {
+        tool_calls::progress(raw)
     }
 
     /// Formato dello Stop hook: `{"decision":"block","reason":..}` fa proseguire il turno.
@@ -168,6 +174,7 @@ fn parse_hook_stdin(raw: &str) -> HookEvent {
         end_reason: field("reason", FIELD_MAX_CHARS),
         transcript_path: field("transcript_path", TRANSCRIPT_PATH_MAX_CHARS),
         question: None,
+        call: None,
     }
 }
 
