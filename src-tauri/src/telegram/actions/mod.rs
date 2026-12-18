@@ -3,7 +3,8 @@
 //! esegue l'azione fuori dal thread che ascolta, salvo quelle che cambiano a chi va il
 //! prossimo testo.
 //!
-//! - `action`: cosa puo' fare un pulsante; `refs`: i riferimenti opachi e monouso;
+//! - `action`: cosa puo' fare un pulsante; `refs`: i riferimenti opachi; `spent`: i
+//!   pulsanti che non valgono piu';
 //! - `offers`: quali scelte si offrono; `texts`: i testi; `permissions`: i permessi;
 //! - `sessions`, `session_actions`, `session_texts`: la chat con una sessione aperta;
 //! - `perform`: l'esecuzione, dopo aver riletto lo stato; `lanes`: le consegne a una
@@ -19,6 +20,7 @@ mod refs;
 mod session_actions;
 mod session_texts;
 mod sessions;
+mod spent;
 mod texts;
 
 use self::log::{ActionLog, LogEntry};
@@ -29,14 +31,16 @@ use super::port::AppPort;
 use super::updates::ButtonTap;
 use crate::automation::QuestionRef;
 use crate::chat::{HeldOutcome, HeldPermission};
-use action::Action;
+use action::{Action, Redirect};
 use lanes::{Job, Lanes};
 pub use offers::Draft;
-use perform::{perform, Performed};
+use perform::{perform, AnswerNext, Performed};
 use permissions::Announced;
 use refs::RefBook;
 pub use session_texts::{chat_off, only_text};
 use sessions::SessionChat;
+#[cfg(test)]
+pub use spent::{ANSWER_BUTTON_GONE, BUTTON_GONE, SESSION_BUTTON_GONE};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -47,19 +51,27 @@ pub type SharedClock = Arc<dyn Fn() -> i64 + Send + Sync>;
 /// Quanto vale la scelta di scrivere una risposta.
 const ANSWER_WINDOW_MS: i64 = 10 * 60 * 1000;
 
-/// Cosa si legge toccando un pulsante che non porta piu' a nulla.
-pub const BUTTON_GONE: &str = "Questo pulsante non vale più: è già stato usato o è scaduto. Usa /attesa o /coda.";
-
 /// La domanda a cui risponde il prossimo testo dell'utente.
 struct AnswerWindow {
     question: QuestionRef,
+    /// La domanda era gia' chiusa quando l'utente ha scelto di rispondere, e gli e' stato detto.
+    closed: bool,
     expires_at: i64,
+}
+
+impl AnswerWindow {
+    /// L'utente sa che da qui non si risponde piu'.
+    fn known_useless(&self, now: i64) -> bool {
+        self.closed || now >= self.expires_at
+    }
 }
 
 #[derive(Default)]
 struct State {
     refs: RefBook,
     answering: Option<AnswerWindow>,
+    /// Il riferimento dell'ultimo "Scrivi la risposta" usato.
+    answer_button: Option<String>,
     /// I permessi annunciati, per id della richiesta.
     permissions: HashMap<String, Announced>,
     chat: SessionChat,
@@ -72,6 +84,12 @@ impl State {
         if let Some(outbox) = &self.outbox {
             outbox.post(outgoing);
         }
+    }
+
+    /// Il prossimo testo non va a nessuno, finche' l'utente non sceglie di nuovo.
+    fn redirect_to_nobody(&mut self) {
+        self.chat.forget_choice();
+        self.answering = None;
     }
 }
 
@@ -178,8 +196,15 @@ impl ActionDesk {
     /// L'utente collegato ha toccato un pulsante. Restituisce cosa dirgli subito, se il
     /// pulsante non porta a nulla; l'azione risponde nella chat, di solito piu' tardi.
     pub fn tapped(self: &Arc<Self>, tap: &ButtonTap) -> Option<&'static str> {
-        let taken = self.state().refs.take(&tap.data, (self.clock)());
-        let Some(taken) = taken else { return Some(BUTTON_GONE) };
+        let now = (self.clock)();
+        let taken = {
+            let mut state = self.state();
+            let Some(taken) = state.refs.take(&tap.data, now) else { return Some(state.spent_button(&tap.data)) };
+            if taken.action.redirects_texts() == Some(Redirect::Worker) {
+                state.answer_button = Some(tap.data.clone());
+            }
+            taken
+        };
         let replaces = taken.exclusive.then_some(tap.message_id);
         self.execute(tap.chat_id, replaces, taken.action);
         None
@@ -205,7 +230,7 @@ impl ActionDesk {
             sessions::settle_doubt(&mut state.chat, &mut state.answering, &action);
             state.chat.generation()
         };
-        if action.redirects_texts() {
+        if action.redirects_texts().is_some() {
             // Subito: il prossimo testo puo' essere gia' arrivato.
             return self.carry_out(chat_id, replaces, generation, action);
         }
@@ -239,9 +264,9 @@ impl ActionDesk {
         if let Some((action, outcome)) = performed.record {
             self.log.add(LogEntry { at: now, action, outcome });
         }
-        if let Some(question) = performed.answer_next {
+        if let Some(AnswerNext { question, closed }) = performed.answer_next {
             let expires_at = now.saturating_add(ANSWER_WINDOW_MS);
-            self.state().answering = Some(AnswerWindow { question, expires_at });
+            self.state().answering = Some(AnswerWindow { question, closed, expires_at });
         }
         let sent = performed.session.and_then(|step| self.take_step(generation, step));
         if let Some(draft) = performed.reply {

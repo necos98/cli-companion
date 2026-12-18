@@ -57,6 +57,11 @@ impl SessionChat {
         *self = Self { generation: self.generation + 1, ..Self::default() };
     }
 
+    /// Nessuna sessione e' piu' scelta; le risposte attese arrivano lo stesso.
+    pub fn forget_choice(&mut self) {
+        self.chosen = None;
+    }
+
     pub fn question_shown(&mut self, question: QuestionRef) {
         self.question_shown = Some(question);
     }
@@ -239,21 +244,25 @@ impl ActionDesk {
 
     /// Applica la scelta e restituisce la risposta da aspettare, se un messaggio e' partito.
     pub(super) fn take_step(&self, generation: u64, step: SessionStep) -> Option<Sent> {
-        let mut state = self.state();
+        let now = (self.clock)();
+        let mut guard = self.state();
+        let state = &mut *guard;
         let chat = &mut state.chat;
         if chat.generation != generation {
             return None;
         }
         match step {
             SessionStep::Chosen { tab_id, label } => {
-                let expires_at = (self.clock)().saturating_add(CHOICE_TTL_MS);
+                let expires_at = now.saturating_add(CHOICE_TTL_MS);
                 chat.chosen = Some(Chosen { tab_id, label, expires_at });
                 // Ha scelto dopo aver visto la domanda: non c'e' piu' dubbio.
                 chat.question_shown = None;
+                // Nemmeno se sapeva di non poter piu' rispondere.
+                state.answering.take_if(|window| window.known_useless(now));
                 None
             }
             SessionStep::ChoiceFailed => {
-                chat.chosen = None;
+                state.redirect_to_nobody();
                 None
             }
             SessionStep::Gone { tab_id } => {

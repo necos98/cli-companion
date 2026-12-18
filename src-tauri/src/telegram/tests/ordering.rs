@@ -9,18 +9,18 @@ use Input::{Tap, Write};
 
 impl Phone<'_> {
     /// Il pulsante che sceglie la sessione `title`.
-    fn session_button(&mut self, title: &str) -> String {
+    pub(super) fn session_button(&mut self, title: &str) -> String {
         button(&only(self.write("/sessioni")), title)
     }
 
     /// Il pulsante per scrivere la risposta alla domanda aperta.
-    fn answer_button(&mut self) -> String {
+    pub(super) fn answer_button(&mut self) -> String {
         button(&only(self.write("/attesa")), "Scrivi")
     }
 
     /// Come `together`, con i thread dell'app fermi finche' il giro non e' finito. Poi le
     /// azioni girano dall'ultima alla prima. Restituisce tutti i testi mandati.
-    fn together_with_slow_app(&mut self, inputs: &[Input]) -> Vec<String> {
+    pub(super) fn together_with_slow_app(&mut self, inputs: &[Input]) -> Vec<String> {
         self.bench.app.workers.hold();
         let mut sent = self.together(inputs);
         assert!(self.received().is_empty() && self.bench.app.decided().is_empty(), "chi ascolta non consegna");
@@ -30,9 +30,17 @@ impl Phone<'_> {
     }
 
     /// I tab che hanno ricevuto un messaggio, in ordine.
-    fn reached(&self) -> Vec<String> {
+    pub(super) fn reached(&self) -> Vec<String> {
         self.bench.app.replied.lock().unwrap().clone()
     }
+}
+
+/// La domanda di `show_question` riceve una risposta dal PC.
+pub(super) fn close_question(phone: &Phone) {
+    let mut board = asking();
+    let answered = TaskEvent::QuestionAnswered { session: "tab-1".into(), question_id: question_id() };
+    board.tasks[0].apply(answered, 4).unwrap();
+    phone.bench.app.show("Alfa", board_view(&board));
 }
 
 // --- testi e scelta della sessione ---
@@ -109,10 +117,7 @@ fn an_answer_to_a_question_closed_before_the_tap_does_not_go_to_the_session() {
         show_question(phone);
         let answer = phone.answer_button();
         phone.choose("Menu");
-        let mut board = asking();
-        let answered = TaskEvent::QuestionAnswered { session: "tab-1".into(), question_id: question_id() };
-        board.tasks[0].apply(answered, 4).unwrap();
-        phone.bench.app.show("Alfa", board_view(&board));
+        close_question(phone);
         let sent = phone.together_with_slow_app(&[Tap(&answer), Write("verde")]);
         assert!(phone.received().is_empty() && phone.bench.app.decided().is_empty());
         assert!(sent.len() == 2 && sent.iter().all(|text| text.contains("non è più aperta")), "{sent:?}");

@@ -1573,7 +1573,10 @@ if it can't be saved, they don't run. A command older than 2 minutes isn't run a
 *Order.* Texts and taps of a round are handled one at a time, in the order Telegram delivers them, so a text
 goes to whoever was chosen when it was written. A tap that changes where the next text goes (choosing a
 session, "write the answer") only reads the app's state and takes effect on the listening thread, before the
-next update. Everything else runs on another thread (`AppPort::run`) and the listener never waits for it.
+next update. If such a button no longer works, or the session it chooses has closed, the next text goes to
+nobody and the user is told: it may have been written for the new recipient, so the previous session and an
+answer being written are both dropped. Everything else runs on another thread (`AppPort::run`) and the
+listener never waits for it.
 What is delivered to a session (texts, `/ferma`) goes through one lane per session (`actions/lanes.rs`):
 each delivery starts when the previous one has finished, and different sessions don't wait for each other.
 
@@ -1586,18 +1589,23 @@ window. They cover the queue's workers, not the sessions opened by hand.
 **Decisions** (`actions/`). Everything goes through the functions the interface uses
 (`automation/remote.rs`, `ChatHub::decide_remotely`), with the same validation; the module only offers
 choices and reports outcomes.
-- **Buttons** (`refs.rs`, `keyboard.rs`). `callback_data` is a random 128-bit reference, valid once, that
-  says nothing about its target. References live in memory (at most 400), so a restart voids them all.
-  They last 24 hours for questions, proposals and failed tasks, 1 hour under `/coda`, 2 minutes for a
-  stop confirmation, and as long as the request for a permission. Using one of several alternatives
-  consumes them all. A tap counts only from the linked user id in its private chat; any other is ignored
-  without an answer.
+- **Buttons** (`refs.rs`, `spent.rs`, `keyboard.rs`). `callback_data` is a random 128-bit reference that says
+  nothing about its target. It is valid once, except for the buttons that choose a session: repeating the
+  choice decides nothing, so they work until they expire. References live in memory (at most 400), so a
+  restart voids them all. The buttons that change where the next text goes also carry a mark with that kind
+  alone (`s.` a session, `w.` "write the answer"), so the rule under "Order" holds even for a reference that
+  is used, expired or forgotten. Any other button that no longer works does nothing and keeps the chosen
+  session. References last 30 minutes for the choice of a session, 24 hours for questions, proposals and
+  failed tasks, 1 hour under `/coda`, 2 minutes for a stop confirmation, and as long as the request for a
+  permission. Using one of several alternatives consumes them all. A tap counts only from the linked user id
+  in its private chat; any other is ignored without an answer.
 - **Check before acting** (`perform.rs`). The current state is read again: a question already answered, a
   task at another attempt, a queue already paused or a proposal already decided gets a reply and no
   action. A proposal that was rewritten (its fingerprint changed) is shown again instead of being decided.
 - **Questions.** A suggested option, or "write the answer": then the next text within 10 minutes is the
-  answer, even if the question had already closed at the tap: then it isn't sent and the user is told. A text
-  that starts with `/` is always a command. Delivery is in BOARD.MD, "Answering a question".
+  answer, even if the question had already closed at the tap: then it isn't sent and the user is told, unless
+  a session is chosen in between. Tapping the same button twice changes nothing. A text that starts with `/`
+  is always a command. Delivery is in BOARD.MD, "Answering a question".
 - **Proposals.** The detail shows up to 10 tasks; accept, accept on standby or discard apply to the whole
   proposal. Settings proposals with sensitive fields (permissions, rules, commands, and `worker_rules`),
   or with changes too long to be read in full, can only be discarded. Project proposals are decided in
@@ -1633,8 +1641,9 @@ an agent on the PC and its replies go through Telegram's servers, and the page s
 sessions, send attachments, or change model or permissions.
 - *Choosing.* `/sessioni` lists the open sessions (workspace, title, state) with a button each. The choice
   is explicit, lives in memory and expires after 30 minutes without use; a message, `/ferma` and a reply
-  count as use. `/esci` leaves it, and so does choosing a session that has closed meanwhile: the previous one
-  isn't kept. Without a choice a text goes to nobody, and the user is told.
+  count as use. The same list can be used to switch back and forth. `/esci` leaves the session, and so does
+  choosing one that has closed meanwhile or tapping a button that no longer works, for a session or for
+  "write the answer": the previous one isn't kept. Without a choice a text goes to nobody, and the user is told.
 - *Sending.* The session is read again first. If it is closed, working, waiting for an answer in the
   terminal or on a card, or if its worker has an open question, nothing is sent: the reply says why and
   quotes the beginning of the text. Otherwise the message goes through the hub (see "Driving a chat from
@@ -1645,7 +1654,8 @@ sessions, send attachments, or change model or permissions.
   button to choose the session again.
 - *Worker or session?* While the user is writing an answer to a worker, or if a worker's question was shown
   after the last message to the session, a text could be for either: the user is asked, and nothing
-  leaves before the tap. An answer to a question that has closed or expired doesn't go to the session.
+  leaves before the tap. An answer to a question that has closed or expired doesn't go to the session, unless
+  the user chose the session after reading that the question was closed, or after the 10 minutes to answer.
   A text that starts with `/` is always a command.
 - *`/ferma`* interrupts the turn if the agent declares it (`ChatFeatures::interrupt`), otherwise says so.
 - *Switching off*, unlinking or closing the app forgets the choice, voids the buttons and cancels the
