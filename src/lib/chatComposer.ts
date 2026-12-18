@@ -35,7 +35,7 @@ export interface ComposerState {
   showStop: boolean;
   /** Un allegato si sta ancora caricando: si aspetta prima di inviare. */
   uploading: boolean;
-  /** Perche' non si puo' scrivere; null se si puo'. */
+  /** Perche' non si puo' inviare; null se si puo'. */
   blockedReason: string | null;
 }
 
@@ -48,14 +48,15 @@ export function composerState(c: ComposerInput): ComposerState {
       : c.awaitingTerminal
         ? "L'agente aspetta una risposta nel terminale"
         : null;
-  const readOnly = blockedReason !== null;
+  // Con una risposta da dare nel terminale si puo' preparare il messaggio: il campo non perde il fuoco.
+  const readOnly = c.closed || !c.ready;
   const uploading = c.attachments.some((a) => a.status === "uploading");
   const ready = c.attachments.some((a) => a.status === "ready");
   const hasContent = c.text.trim() !== "" || ready;
   const empty = c.text.trim() === "" && c.attachments.length === 0;
   return {
     readOnly,
-    canSend: !readOnly && !c.sending && !uploading && hasContent,
+    canSend: blockedReason === null && !c.sending && !uploading && hasContent,
     showStop: c.working && c.canInterrupt && empty && !c.closed,
     uploading,
     blockedReason,

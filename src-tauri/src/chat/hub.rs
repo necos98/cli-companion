@@ -8,6 +8,7 @@
 
 mod afar;
 mod live;
+mod startup;
 
 use super::launch_book::LaunchBook;
 use super::limits::{MAX_SEND_BYTES, MAX_TRANSCRIPT_HINTS, MAX_TRANSCRIPT_PATH_BYTES};
@@ -18,10 +19,12 @@ use super::permissions::{
 };
 use super::remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision, RemoteSlot};
 use super::sessions::SessionDirectory;
+use super::startup::StartupDesk;
 use crate::agents::{ChatBridge, ChatContext, ChatSession, ChatSink, Effort, PermissionMode, PermissionVerdict};
 pub use afar::AfarError;
 use live::{Afar, Live};
 use serde_json::Value;
+pub use startup::StartupAnswer;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -70,6 +73,7 @@ pub struct ChatHub {
     permissions: PermissionDesk,
     remote: RemoteSlot,
     afar: Afar,
+    startups: StartupDesk,
     /// Le sessioni aperte come le mostra l'app.
     pub sessions: SessionDirectory,
     pub(super) launches: LaunchBook,
@@ -111,20 +115,6 @@ impl ChatHub {
         self.send_message(tab_id, OutgoingMessage::text(text))
     }
 
-    /// Wait for the new session before claiming attachments or sending input.
-    pub fn wait_to_send(&self, tab_id: &str) -> Result<(), String> {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            if self.live_tab(tab_id)?.session.ready_to_send() {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                return Err("La sessione non è ancora pronta. Riprova tra qualche secondo.".to_string());
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-
     /// fase 4a: chat. Invia un messaggio con i suoi allegati (gia' nella
     /// cartella della sessione): il testo puo' mancare se c'e' almeno un allegato.
     pub fn send_message(&self, tab_id: &str, message: OutgoingMessage) -> Result<(), String> {
@@ -134,25 +124,25 @@ impl ChatHub {
         if message.text.len() > MAX_SEND_BYTES {
             return Err(format!("Il messaggio e' troppo lungo (massimo {} KiB)", MAX_SEND_BYTES / KIB));
         }
-        let tab = self.live_tab(tab_id)?;
+        let tab = self.writable_tab(tab_id)?;
         tab.session.send_message(message).map_err(|e| format!("invio del messaggio non riuscito: {e}"))
     }
 
     /// fase 4a: chat. Cambia il modello della sessione (gia' validato dal chiamante).
     pub fn set_model(&self, tab_id: &str, model: &str) -> Result<(), String> {
-        let tab = self.live_tab(tab_id)?;
+        let tab = self.writable_tab(tab_id)?;
         tab.session.set_model(model).map_err(|e| format!("cambio di modello non riuscito: {e}"))
     }
 
     /// fase 4a: chat. Cambia il ragionamento della sessione (gia' validato dal chiamante).
     pub fn set_effort(&self, tab_id: &str, effort: Effort) -> Result<(), String> {
-        let tab = self.live_tab(tab_id)?;
+        let tab = self.writable_tab(tab_id)?;
         tab.session.set_effort(effort).map_err(|e| format!("cambio di ragionamento non riuscito: {e}"))
     }
 
     /// fase 4a: chat. Cambia la modalita' di permesso della sessione.
     pub fn set_mode(&self, tab_id: &str, mode: PermissionMode) -> Result<(), String> {
-        let tab = self.live_tab(tab_id)?;
+        let tab = self.writable_tab(tab_id)?;
         tab.session.set_mode(mode).map_err(|e| format!("cambio di modalità non riuscito: {e}"))
     }
 
@@ -163,7 +153,7 @@ impl ChatHub {
 
     /// Interrompe il turno in corso, se l'agente lo permette.
     pub fn interrupt(&self, tab_id: &str) -> Result<(), String> {
-        let tab = self.live_tab(tab_id)?;
+        let tab = self.writable_tab(tab_id)?;
         if !tab.features.interrupt {
             return Err("L'agente non permette di interrompere dalla chat".to_string());
         }
@@ -288,6 +278,7 @@ impl ChatHub {
         self.close(tab_id);
         lock(&self.hints).remove(tab_id);
         self.permissions.forget_tab(tab_id);
+        self.startups.forget(tab_id);
         self.afar.gate.set_dialog(tab_id, false);
         self.afar.watchers.forget(tab_id);
     }

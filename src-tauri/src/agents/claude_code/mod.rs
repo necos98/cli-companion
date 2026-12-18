@@ -21,6 +21,8 @@ mod readable_dirs;
 mod resume;
 mod session_usage;
 mod skills;
+mod startup_dialogs;
+mod trust;
 mod usage_limits;
 
 use super::contracts::{AgentIntegration, Capabilities, Detection};
@@ -88,6 +90,7 @@ impl AgentIntegration for ClaudeCode {
             proxy_routing: Some(self),
             exploration_delegation: Some(self),
             chat_bridge: Some(self),
+            startup_dialogs: Some(self),
         }
     }
 }

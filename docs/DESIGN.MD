@@ -107,7 +107,7 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `agents` | `platform`, `validate`, `wsl`, `net`, `ttl_cache`, `chat` (only the model types exchanged by the `ChatBridge` contract) (+ `launch_settings` in the Tauri commands only) | `workspaces`, `board`, `automation`, `ipc` |
 | `workspaces` | `agents` (contract types), `validate`, `platform`, `store`, `wsl` (+ `automation` in the commands only, to realign the scheduler) | `board`, `ipc`, `pty` |
 | `board` | `workspaces` (`Delivery`, `Workspace`, `SettingsPatch`), `agents` (the default agent), `validate`, `store` | `automation`, `ipc`, `pty`, `mcp`, `tauri` |
-| `chat` | `agents` (the `ChatBridge` contract and `registry::find`), `pty` (`workspace_of_tab`), `workspaces` (`WorkspaceStore`, for the tab's `Target`), `ipc` (`is_valid_tab_id`, the hook payload and event names) | `automation`, `board` |
+| `chat` | `agents` (the `ChatBridge` contract and `registry::find`), `pty` (`workspace_of_tab`, `place_of_tab`), `workspaces` (`WorkspaceStore`, for the tab's `Target`), `ipc` (`is_valid_tab_id`, the hook payload and event names) | `automation`, `board` |
 | `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `platform` | `automation`, `board`, `workspaces` |
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
@@ -252,6 +252,36 @@ or turn totals. The UI leaves unknown figures blank and never derives context fr
 The "Terminal | Chat" selector is in the panel header (`PaneHeader`) and appears only if the tab's
 agent declares the `chat-bridge` contract (`capabilities` of `agent_profiles`); the chosen view is
 remembered per tab (`stores/paneView.ts`). Once started, the terminal stays mounted under the chat.
+
+**The terminal pane in the chat.** Everything that can be answered in the terminal can be answered
+without leaving the Chat view. When the agent waits for something that has no card in the chat, the lower
+part of the view shows the tab's own terminal (`stores/terminalPeek.ts`, `chat/useTerminalPeek.ts`,
+`TerminalPeekBar.tsx`). It is the same xterm element, made shorter with CSS: never a second terminal,
+never moved in the DOM. The `ResizeObserver` realigns rows and columns. The view is still "Chat" for the
+backend, so held permission cards stay held.
+- It opens by itself 400 ms after the wait begins (a permission card can arrive just after its hook) and
+  never takes the focus. It closes when the wait ends. The ⋯ menu and F6 open it by hand, and a pane closed
+  by hand stays closed until the next wait.
+- The first key typed in the terminal clears `needs-input`, but a dialog can need more of them: the pane
+  stays open until the agent resumes (a hook, a change in the conversation, or 3 s of continuous output).
+  Until then the composer accepts text and doesn't send it.
+- F6 moves the keyboard from the chat to the pane and back. Esc always goes to the CLI.
+
+**A session that stops before it starts.** An agent can stop on a dialog before any hook fires.
+- `app/startupMonitor.ts` (`lib/chatStartup.ts`, pure) watches every session with a chat from the moment
+  the launch command is written, in any view, restored tabs and workers included. Every 400 ms (2 s once
+  the start is no longer recent) it sends the rows written since the launch to `chat_startup`, which
+  answers `ready`, `starting`, `waiting` (with the dialog, if the agent's `StartupDialogs` contract
+  recognises it), or `ended`. It stops at `ready`.
+- An unrecognised wait is inferred from time, only with the chat open: 8 s without being ready and a
+  screen still for 1.5 s, or 20 s in any case. A regular start, however slow to print, shows nothing, and
+  a notice disappears as soon as the session is ready.
+- `waiting` puts the tab in "needs attention". With a dialog the chat shows `StartupDialogCard`, whose
+  buttons call `chat_startup_answer`: the backend recognises the dialog on a fresh screen before every key
+  and presses Enter only on the requested entry. Without one it shows the terminal pane.
+- A message sent meanwhile stays in the composer (`stores/chatSends.ts`, `held`). It goes out once, when
+  the session is ready, and the user can cancel it. If the agent exits, the text stays.
+- The screen goes only to the local backend, which keeps a hash of it to tell whether it changes.
 
 ```text
 agent adapter ──ChatSink::emit──▶ ChatHub / ChatState ──Channel<ChatEvent> per tab──▶ chatKeeper ──▶ ChatView
@@ -597,7 +627,8 @@ unreadable workspace is excluded and reported without losing the others).
   `apply(event) -> events to forward`, pure), `hub.rs` (`ChatHub`: one chat per tab, no `AppHandle`,
   tested with the `FakeIntegration`; `hub/live.rs` is the live conversation of a tab, `hub/afar.rs` who
   drives it from outside the window), `opening.rs` (from a tab to its `ChatContext`), `turns.rs`,
-  `terminal_gate.rs`, `sessions.rs` (see "Driving a chat from afar"), `commands.rs` (`chat_open`, `chat_send`, `chat_interrupt`,
+  `terminal_gate.rs`, `sessions.rs` (see "Driving a chat from afar"), `startup.rs`, `hub/startup.rs`, and
+  `startup_commands.rs` (a start that stops: `chat_startup`, `chat_startup_answer`), `commands.rs` (`chat_open`, `chat_send`, `chat_interrupt`,
   `chat_reply_permission`, `chat_close`), `launch.rs` and `launch_book.rs` (the launch with a support
   process: `chat_stage_launch`, `chat_launch_command`, `prepare_launch`, `release_launch`;
   `LaunchBook` remembers which tabs announced it and which agent prepared them), `tests/`.
@@ -630,7 +661,10 @@ writes from outside never takes it.
 - *Never into a dialog* (`terminal_gate.rs`). For some agents a message is keystrokes in the terminal, and
   an Enter could approve a permission. `send_from_afar` refuses when a hook said the agent waits for an
   answer, a request is held, or a permission card is open. `on_permission_request` does the opposite
-  check: it lets a write already started finish (at most 5 s) before the agent shows its dialog.
+  check: it lets a write already started finish (at most 5 s) before the agent shows its dialog. A start
+  that waits (`hub/startup.rs`) closes the same gate, and `wait_to_send` refuses at once instead of waiting
+  its 20 s. Until the session is ready the hub also refuses what the window would type there (a message,
+  an interruption, a change of model, effort, or mode).
 
 ### `ipc/` — the agent notification channel
 
@@ -1772,7 +1806,8 @@ src/
   activates its group; clicking a Sidebar card (not its buttons) selects the group; closing the last
   terminal makes the group disappear and selects another.
 - **Panes**: every terminal has a thin header (label, state, maximise, close; `PaneHeader.tsx`).
-  Clicking anywhere in the pane = active pane + xterm focus. If the terminal's agent declares
+  Clicking anywhere in the pane = active pane + xterm focus (in the Chat view the composer's, or the
+  terminal pane's if clicked). If the terminal's agent declares
   `chat-bridge` the header shows the "Terminal | Chat" selector (see "A tab's chat"). Dragging the
   header onto another pane of the same group (HTML5 DnD, hence `dragDropEnabled: false` in
   `tauri.conf.json`) moves it to that position. Maximise: the button, a header double-click, or

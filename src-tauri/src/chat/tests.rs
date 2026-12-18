@@ -6,6 +6,7 @@ mod afar;
 mod hub;
 mod launch_book;
 mod permissions;
+mod startup;
 mod state;
 
 fn assistant(id: &str, text: &str) -> ChatItem {

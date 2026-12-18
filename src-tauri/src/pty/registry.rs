@@ -24,6 +24,8 @@ pub(super) struct PtySession {
     /// altre sessioni). L'ordine dei byte e' quello di accodamento.
     pub writer: Sender<Vec<u8>>,
     pub child: Mutex<Box<dyn Child + Send + Sync>>,
+    /// Cartella di partenza della shell, nel formato del target.
+    pub dir: String,
 }
 
 impl PtySession {
@@ -32,6 +34,13 @@ impl PtySession {
     pub fn shutdown(self) {
         let _ = self.child.lock().unwrap().kill();
     }
+}
+
+/// Dove e' partito il terminale di un tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabPlace {
+    pub workspace_id: String,
+    pub dir: String,
 }
 
 /// Slot di un tab: prenotato (`session` assente) mentre la shell si avvia,
@@ -141,6 +150,13 @@ impl Registry {
     pub fn workspace_of_tab(&self, tab_id: &str) -> Option<&str> {
         let slot = self.slots.get(self.tabs.get(tab_id)?)?;
         slot.session.as_ref().map(|_| slot.workspace_id.as_str())
+    }
+
+    /// Workspace e cartella di partenza del tab con una sessione viva.
+    pub fn place_of_tab(&self, tab_id: &str) -> Option<TabPlace> {
+        let slot = self.slots.get(self.tabs.get(tab_id)?)?;
+        let session = slot.session.as_ref()?;
+        Some(TabPlace { workspace_id: slot.workspace_id.clone(), dir: session.dir.clone() })
     }
 
     /// Da ora non si aprono altre sessioni; restituisce quelle vive, tolte

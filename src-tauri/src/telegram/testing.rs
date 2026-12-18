@@ -321,6 +321,7 @@ impl AppPort for Arc<FakeApp> {
     fn send_to_session(&self, session: &OpenSession, text: &str) -> Result<TurnWatch, AfarError> {
         let (tab, agent) = (&session.tab_id, &session.agent_id);
         self.hub.open_unattended(&self.agent.0, agent, chat_context(tab)).map_err(AfarError::Unavailable)?;
+        self.hub.wait_to_send(tab)?;
         let watch = self.hub.send_from_afar(tab, text)?;
         self.replied.lock().unwrap().push(tab.clone());
         Ok(watch)

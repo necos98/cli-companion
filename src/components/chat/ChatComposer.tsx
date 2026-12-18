@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ClipboardEvent, KeyboardEvent } from "react";
 import {
   ArrowUp,
@@ -29,7 +29,10 @@ import {
 import type { ChatControls, ChatFeatures } from "../../lib/tauri";
 import type { PermissionMode } from "../../bindings/PermissionMode";
 import type { ChatSessionUsage } from "../../bindings/ChatSessionUsage";
+import { paneHandles } from "../../lib/terminalScreen";
 import { cn } from "../../lib/utils";
+import { useStore } from "../../hooks/useStore";
+import { chatSendsStore } from "../../stores/chatSends";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -59,7 +62,7 @@ interface Props {
   /** La chat e' aperta e pronta. */
   ready: boolean;
   closed: boolean;
-  /** L'agente aspetta una risposta da dare nel terminale. */
+  /** L'agente aspetta una risposta da dare nel terminale: si scrive ma non si invia. */
   awaitingTerminal: boolean;
   /** L'agente sta lavorando. */
   working: boolean;
@@ -101,7 +104,7 @@ export default function ChatComposer({
   usage,
 }: Props) {
   const { draft: value, setText, addFiles, pickFiles, pasteScreenshot, remove, clearSent, update } = draft;
-  const [sending, setSending] = useState(false);
+  const sending = useStore(chatSendsStore, (s) => s[tabId] !== undefined);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useDictationCaret(tabId, inputRef, value.text);
   useDictationEscape(tabId, inputRef);
@@ -117,8 +120,23 @@ export default function ChatComposer({
   });
 
   useEffect(() => {
-    if (focused && !state.readOnly) inputRef.current?.focus();
-  }, [focused, state.readOnly]);
+    if (!focused || state.readOnly) return;
+    // Chi sta rispondendo nel riquadro del terminale tiene la tastiera.
+    const host = document.activeElement?.closest<HTMLElement>("[data-terminal-host]:not([inert])");
+    if (host?.dataset.terminalHost !== tabId) inputRef.current?.focus();
+  }, [focused, state.readOnly, tabId]);
+
+  useEffect(
+    () =>
+      paneHandles.register(tabId, {
+        focusComposer: () => {
+          const el = inputRef.current;
+          if (el?.disabled) el.closest<HTMLElement>("[data-chat-root]")?.focus();
+          else el?.focus();
+        },
+      }),
+    [tabId],
+  );
 
   // Il campo cresce con il testo fino a 220px, poi scorre.
   useEffect(() => {
@@ -131,9 +149,7 @@ export default function ChatComposer({
   const send = async () => {
     const payload = sendPayload(value.text, value.attachments);
     if (!state.canSend || !payload) return;
-    setSending(true);
     const sent = await sendChatMessage(tabId, payload.text, payload.ids);
-    setSending(false);
     if (sent) clearSent(value.text, payload.ids);
   };
 

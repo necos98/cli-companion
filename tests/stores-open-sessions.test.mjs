@@ -57,6 +57,20 @@ describe("openSessions", () => {
     );
   });
 
+  it("una sessione ferma prima di cominciare aspetta una risposta nel terminale", () => {
+    const runtime = {
+      ferma: { busy: false, startup: { kind: "waiting", dialog: null } },
+      finita: { busy: false, startup: { kind: "ended", reason: "x" } },
+    };
+    assert.deepEqual(
+      sessions([tab("ferma"), tab("finita")], { runtime }).map((s) => [s.tab_id, s.awaits_terminal, s.activity]),
+      [
+        ["ferma", true, "wait"],
+        ["finita", false, "idle"],
+      ],
+    );
+  });
+
   it("il titolo è quello dell'intestazione: task, primo messaggio, avvio", () => {
     const tabs = [tab("a", { launchId: "dev" }), tab("b"), tab("c", { automated: true })];
     const found = sessions(tabs, {

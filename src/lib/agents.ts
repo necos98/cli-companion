@@ -129,6 +129,9 @@ export interface TabStatus {
   label: string;
 }
 
+/** L'agente e' fermo finche' l'utente non risponde. */
+export const AWAITING_ANSWER: TabStatus = { icon: "alert", tone: "attention", label: "Agente aspetta una risposta" };
+
 /** Cosa mostrare nel tab: per i tab-agente lo stato sostituisce l'euristica busy/idle. */
 export function tabStatus(agent: AgentTabState | undefined, busy: boolean): TabStatus {
   if (!agent || agent.ended) {
@@ -144,7 +147,7 @@ export function tabStatus(agent: AgentTabState | undefined, busy: boolean): TabS
     case "finished":
       return { icon: "check", tone: "done", label: "Agente ha finito" };
     case "needs-input":
-      return { icon: "alert", tone: "attention", label: "Agente aspetta una risposta" };
+      return AWAITING_ANSWER;
   }
 }
 

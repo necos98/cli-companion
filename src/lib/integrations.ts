@@ -30,6 +30,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   "proxy-routing": "Proxy Headroom",
   "exploration-delegation": "Esplorazione delegata",
   "chat-bridge": "Vista Chat",
+  "startup-dialogs": "Dialoghi di avvio",
 };
 
 const CAPABILITY_ORDER = Object.keys(CAPABILITY_LABELS) as Capability[];

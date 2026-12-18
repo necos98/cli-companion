@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { DragEvent } from "react";
 import { ImagePlus } from "lucide-react";
 import { announceChatView, choosePaneView, loadChatControls } from "../../app/actions/chat";
+import { showTerminalPeek } from "../../app/actions/terminalPeek";
 import { chatProposalFocus } from "../../app/actions/chatProposals";
 import { chatKeeper } from "../../app/chatKeeper";
 import { loadProject } from "../../app/project";
@@ -18,16 +19,20 @@ import { useStore } from "../../hooks/useStore";
 import { cn } from "../../lib/utils";
 import { queueStore } from "../../stores/queue";
 import { projectsStore } from "../../stores/project";
+import { runtimeStore } from "../../stores/tabRuntime";
+import { isAnswering } from "../../stores/terminalPeek";
 import { workspacesStore } from "../../stores/workspaces";
 import { Button } from "../ui/button";
 import ChatComposer from "./ChatComposer";
 import ChatMessageList from "./ChatMessageList";
+import ChatNotices from "./ChatNotices";
 import ChatProposalCard, { ChatProposalDetail } from "./ChatProposalCard";
 import ChatWorking from "./ChatWorking";
 import QueueOverlay from "./QueueOverlay";
 import { useQueueOverlay } from "./useQueueOverlay";
 import { useComposerDraft } from "./useComposerDraft";
 import { useDictationVisibility } from "./useDictation";
+import { useTerminalPeek } from "./useTerminalPeek";
 
 /** Cosa sa la chat della sua sessione, oltre alla conversazione (da `TerminalPane`). */
 export interface ChatPaneInfo {
@@ -56,7 +61,7 @@ interface Props {
   focused: boolean;
   /** Il pannello e' visibile. */
   active: boolean;
-  /** L'agente aspetta una risposta (permesso o domanda): il composer e' in sola lettura. */
+  /** L'agente aspetta una risposta (permesso o domanda). */
   awaitingAnswer: boolean;
   info?: ChatPaneInfo;
 }
@@ -169,6 +174,15 @@ export default function ChatView({
     [chat.order, chat.byId, proposals],
   );
   const openTerminal = useCallback(() => choosePaneView(tabId, "terminal"), [tabId]);
+  const peekTerminal = useCallback(() => showTerminalPeek(tabId), [tabId]);
+
+  const startup = useStore(runtimeStore, (s) => s[tabId]?.startup);
+  // Un permesso a cui si risponde dalla scheda non va cercato nel terminale, e cosi' un dialogo di avvio riconosciuto.
+  const answerHere = awaitingAnswer && hasAnswerablePermission(Object.values(chat.byId), features);
+  const unanswerable = awaitingAnswer && !answerHere;
+  const stuck = startup?.kind === "waiting" && startup.dialog === null;
+  const peek = useTerminalPeek(tabId, !prelaunch && (unanswerable || stuck), chat.byId);
+  const awaitingTerminal = unanswerable || isAnswering(peek);
   const onShowChanges = info?.onShowChanges;
   const onOpenFile = info?.onOpenFile;
 
@@ -222,9 +236,6 @@ export default function ChatView({
     );
   }
 
-  // Un permesso a cui si risponde dalla scheda non va cercato nel terminale.
-  const answerHere = awaitingAnswer && hasAnswerablePermission(Object.values(chat.byId), features);
-  const awaitingTerminal = awaitingAnswer && !answerHere;
   const mode = sessionMode(info?.workerTitle != null, info?.workerPermission, controls?.interactive_mode);
   const composer = (
     <ChatComposer
@@ -236,12 +247,23 @@ export default function ChatView({
       usage={chat.usage ?? turnTotals(chat.byId)}
       prelaunch={prelaunch}
       ready={prelaunch || status === "ready"}
-      closed={chat.closed}
+      closed={chat.closed || startup?.kind === "ended"}
       awaitingTerminal={awaitingTerminal}
       working={working}
       focused={focused && active}
       placeholder={composerPlaceholder(agentName, info?.workerTitle ?? null)}
       mode={mode}
+    />
+  );
+  const notices = (
+    <ChatNotices
+      tabId={tabId}
+      agentName={info?.agentName ?? "L'agente"}
+      startup={startup}
+      closed={chat.closed}
+      closedReason={chat.closedReason}
+      awaitingTerminal={awaitingTerminal}
+      peekOpen={peek.open}
     />
   );
   const empty = blocks.length === 0;
@@ -254,7 +276,16 @@ export default function ChatView({
   const proposalLabel = `${proposalCount} ${proposalCount === 1 ? "proposta" : "proposte"} da decidere`;
 
   return (
-    <div className="@container relative h-full min-h-0 bg-base">
+    <div
+      data-chat-root
+      tabIndex={-1}
+      className="@container relative h-full min-h-0 bg-base outline-none"
+      onKeyDown={(e) => {
+        if (e.key !== "F6" || prelaunch || starting) return;
+        e.preventDefault();
+        peekTerminal();
+      }}
+    >
       {queue.board && queue.model && info?.workspaceId && (
         <QueueOverlay workspaceId={info.workspaceId} tabId={tabId} board={queue.board} model={queue.model} />
       )}
@@ -285,7 +316,10 @@ export default function ChatView({
                 ? "Apertura della chat…"
                 : `Cosa facciamo in ${info?.workspaceName ?? "questo progetto"}?`}
             </h2>
-            <div className="mx-auto w-full max-w-[760px]">{composer}</div>
+            <div className="mx-auto w-full max-w-[760px]">
+              {notices}
+              {composer}
+            </div>
             <div className="mt-3.5 flex flex-wrap justify-center gap-2">
               {roleSuggestions(role).map(([label, text]) => (
                 <Button key={label} variant="ghost" size="sm" onClick={() => draft.setText(text)}>
@@ -303,7 +337,7 @@ export default function ChatView({
               footer={since !== null ? <ChatWorking since={since} /> : undefined}
               onShowChanges={onShowChanges}
               onOpenFile={onOpenFile}
-              onOpenTerminal={openTerminal}
+              onOpenTerminal={peekTerminal}
               reveal={active ? jump : undefined}
               renderProposal={(proposal) => (
                 <ChatProposalCard
@@ -316,34 +350,22 @@ export default function ChatView({
                 />
               )}
             />
-            {(chatUnavailable || chat.closed || awaitingTerminal) && (
+            {chatUnavailable && (
               <div className="mx-auto w-full max-w-[760px] px-2 @[520px]:px-6 pb-2">
-                {chatUnavailable ? (
-                  <div role="alert" className="flex flex-wrap items-center gap-2 text-xs">
-                    <p className="min-w-0 flex-1 break-words text-destructive">{error}</p>
-                    <Button variant="ghost" size="sm" onClick={retryChat}>
-                      Riprova
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={openTerminal}>
-                      Apri il terminale
-                    </Button>
-                  </div>
-                ) : chat.closed ? (
-                  <p className="m-0 text-xs text-status-attention">
-                    La sessione è terminata{chat.closedReason ? `: ${chat.closedReason}` : "."}
-                  </p>
-                ) : (
-                  <div role="status" className="flex items-center gap-3 text-xs text-status-attention">
-                    <p className="m-0 flex-1">L'agente aspetta una risposta nel terminale (permesso o domanda).</p>
-                    <Button variant="outline" size="sm" onClick={openTerminal}>
-                      Apri il terminale
-                    </Button>
-                  </div>
-                )}
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-xs">
+                  <p className="min-w-0 flex-1 break-words text-destructive">{error}</p>
+                  <Button variant="ghost" size="sm" onClick={retryChat}>
+                    Riprova
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={openTerminal}>
+                    Apri il terminale
+                  </Button>
+                </div>
               </div>
             )}
             <div className="flex-none px-2 @[520px]:px-6 pb-4">
               <div className="mx-auto max-w-[760px]">
+                {notices}
                 {proposalCount > 0 && (
                   <Button
                     type="button"

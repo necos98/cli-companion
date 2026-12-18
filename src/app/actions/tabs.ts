@@ -9,7 +9,7 @@ import { errorMessage, report } from "../../lib/errors";
 import { isIntakeLaunch, isProjectManagerLaunch } from "../../lib/automation";
 import { launchAgentId, launchCommands, unavailableDefaultLaunch } from "../../lib/launch";
 import { launchBlockReason } from "../../lib/launchMenu";
-import { chatAvailable } from "../../lib/chat";
+import { awaitsTerminalAnswer, chatAvailable } from "../../lib/chat";
 import { noticeStore } from "../../lib/notices";
 import { workspaceEnvKey } from "../../lib/usage";
 import { closeTabIn, openTab } from "../../lib/layout";
@@ -19,9 +19,11 @@ import { paneDragStore } from "../../stores/paneDrag";
 import { paneViewStore } from "../../stores/paneView";
 import { runtimeStore } from "../../stores/tabRuntime";
 import { tabsStore } from "../../stores/tabs";
+import { terminalPeekStore } from "../../stores/terminalPeek";
 import { workspacesStore } from "../../stores/workspaces";
 import { chatKeeper } from "../chatKeeper";
 import { isClosing } from "../lifecycle";
+import { startupMonitor } from "../startupMonitor";
 import { dictationTabClosed } from "./dictation";
 import { openAgentSettings } from "./settings";
 import { showTerminalsOf } from "./view";
@@ -247,6 +249,8 @@ export function closeTab(key: string): void {
   layoutStore.apply((l) => closeTabIn(l, key));
   runtimeStore.remove(key);
   paneViewStore.forget(key);
+  terminalPeekStore.forget(key);
+  startupMonitor.forget(key);
   dictationTabClosed(key);
   chatKeeper.close(key);
   // Un trascinamento con il tab chiuso come origine o bersaglio non può più finire.
@@ -271,6 +275,8 @@ export function handleTitle(key: string, title: string): void {
 
 /** Input dell'utente: Invio => l'agente lavora, altro input toglie ✓/❗. */
 export function handleInput(key: string, enter: boolean): void {
+  // Prima di `userInput`, che toglie subito l'attesa.
+  terminalPeekStore.typed(key, awaitsTerminalAnswer(runtimeStore.get(key)?.agent));
   runtimeStore.userInput(key, enter);
 }
 

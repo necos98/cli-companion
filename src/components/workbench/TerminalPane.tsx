@@ -12,9 +12,10 @@ import {
   toggleMaximizePane,
 } from "../../app/actions/panes";
 import { choosePaneView } from "../../app/actions/chat";
+import { onLaunched } from "../../app/startupMonitor";
 import { closeTab, handleExit, handleInput, handleStatus, handleTitle } from "../../app/actions/tabs";
 import { registerFlush } from "../../app/lifecycle";
-import { resolveInputOverride, tabAgentId, tabStatus } from "../../lib/agents";
+import { resolveInputOverride, tabAgentId } from "../../lib/agents";
 import { awaitsTerminalAnswer, chatAvailable } from "../../lib/chat";
 import { automationTooltip, isIntakeLaunch } from "../../lib/automation";
 import { usageText, usageTooltip } from "../../lib/usage";
@@ -26,7 +27,7 @@ import { launchNameOf } from "../../stores/selectors";
 import { sessionTitle } from "../../lib/chatSession";
 import { panelWidthPercent, showChanges, showFile } from "../../lib/reviewPanel";
 import type { ReviewPanelState } from "../../lib/reviewPanel";
-import { runtimeStore } from "../../stores/tabRuntime";
+import { runtimeStore, sameStatus, statusOf } from "../../stores/tabRuntime";
 import { findTab, tabsStore } from "../../stores/tabs";
 import { usageStore } from "../../stores/usage";
 import { workspaceById, workspacesStore } from "../../stores/workspaces";
@@ -72,7 +73,6 @@ function TerminalPane({ tabId }: Props) {
   const branch = useTerminalBranch(tabId, tab?.workspaceId ?? "");
 
   const agent = rt?.agent;
-  const busy = rt?.busy === true;
   const automation = rt?.automation;
   const ended = agent?.ended === true;
 
@@ -92,7 +92,7 @@ function TerminalPane({ tabId }: Props) {
     [],
   );
 
-  const status = useMemo(() => tabStatus(agent, busy), [agent, busy]);
+  const status = useStore(runtimeStore, (s) => statusOf(s[tabId]), sameStatus);
   const automationInfo = useMemo(
     () => (automation ? { status: automation.status, tooltip: automationTooltip(automation) } : undefined),
     [automation],
@@ -217,6 +217,7 @@ function TerminalPane({ tabId }: Props) {
         onExit={handleExit}
         onTitle={handleTitle}
         onStatus={handleStatus}
+        onLaunched={onLaunched}
         onInput={handleInput}
         sessionMeta={sessionMeta}
         chatInfo={chatAgentId !== null ? chatInfo : undefined}

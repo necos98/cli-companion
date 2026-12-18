@@ -50,6 +50,8 @@ pub(crate) mod test_registry;
 pub(crate) mod testing;
 #[cfg(test)]
 mod testing_chat;
+#[cfg(test)]
+mod testing_startup;
 mod worker_rules;
 mod worker_skill;
 

@@ -6,6 +6,7 @@ import { api } from "../lib/tauri";
 import type { AgentEvent, AutomationClose, AutomationSpawn, AutomationTabInfo } from "../lib/tauri";
 import { report } from "../lib/errors";
 import { notificationBody, shouldSystemNotify, soundForEvent } from "../lib/agents";
+import { awaitsTerminalAnswer } from "../lib/chat";
 import { openTabBackground } from "../lib/layout";
 import { playAttention, playDing } from "../lib/notifySound";
 import { notifyIfUnfocused } from "../lib/systemNotify";
@@ -17,10 +18,12 @@ import { layoutStore } from "../stores/layout";
 import { tabLabel } from "../stores/selectors";
 import { runtimeStore } from "../stores/tabRuntime";
 import { tabsStore } from "../stores/tabs";
+import { terminalPeekStore } from "../stores/terminalPeek";
 import { endsManualTurn, turnEndsStore } from "../stores/turnEnds";
 import { workspacesStore } from "../stores/workspaces";
 import { closeTab } from "./actions/tabs";
 import { focusTerminal } from "./actions/view";
+import { startupMonitor } from "./startupMonitor";
 import { onAgentEventUsage } from "./usage";
 
 /**
@@ -36,6 +39,9 @@ export function onAgentEvent(ev: AgentEvent): void {
   const tab = ev.tab_id ? tabsStore.get(ev.tab_id) : undefined;
   if (!tab) return;
   runtimeStore.agentEvent(tab.key, ev);
+  startupMonitor.agentSpoke(tab.key);
+  // Un'altra domanda dello stesso dialogo lascia aperto il riquadro in cui si sta rispondendo.
+  if (!awaitsTerminalAnswer(runtimeStore.get(tab.key)?.agent)) terminalPeekStore.settled(tab.key);
   if (endsManualTurn(ev.event, tab.automated)) turnEndsStore.record(tab.workspaceId, Date.now());
   onAgentEventUsage(tab.key, ev.event, ev.transcript_path, ev.agent);
   const sound = soundForEvent(ev.event);

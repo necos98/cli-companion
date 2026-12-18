@@ -41,6 +41,7 @@ fn live_session() -> PtySession {
         resize_seq: Arc::new(AtomicU64::new(0)),
         writer: spawn_writer(opened.writer),
         child: Mutex::new(opened.child),
+        dir: "C:/work".to_string(),
     }
 }
 
