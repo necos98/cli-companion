@@ -24,6 +24,10 @@ account: TelegramAccount | null, pairing: TelegramPairing | null, pairing_ended:
  */
 remote_permissions: boolean, 
 /**
+ * Da Telegram si scrive anche alle sessioni aperte.
+ */
+remote_chat: boolean, 
+/**
  * L'ultimo messaggio e' stato rifiutato: l'utente ha bloccato il bot.
  */
 blocked: boolean, };

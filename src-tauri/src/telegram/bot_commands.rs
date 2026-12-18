@@ -13,6 +13,12 @@ pub enum BotCommand {
     Queue,
     /// Cio' che aspetta una decisione dell'utente.
     Waiting,
+    /// Le sessioni aperte a cui si puo' scrivere.
+    Sessions,
+    /// Lascia la sessione scelta.
+    Leave,
+    /// Interrompe l'agente della sessione scelta.
+    Interrupt,
     Help,
     /// Un comando che non esiste, o un testo qualunque.
     Unknown,
@@ -28,6 +34,9 @@ impl BotCommand {
             "/workspace" => Self::Workspaces,
             "/coda" => Self::Queue,
             "/attesa" => Self::Waiting,
+            "/sessioni" => Self::Sessions,
+            "/esci" => Self::Leave,
+            "/ferma" => Self::Interrupt,
             // `/start` lo manda Telegram quando si apre la chat.
             "/aiuto" | "/help" | "/start" => Self::Help,
             _ => Self::Unknown,
@@ -86,6 +95,9 @@ mod tests {
             ("/workspace@esempio_bot", BotCommand::Workspaces),
             ("/coda adesso", BotCommand::Queue),
             ("/attesa", BotCommand::Waiting),
+            ("/sessioni", BotCommand::Sessions),
+            ("/esci", BotCommand::Leave),
+            ("/ferma", BotCommand::Interrupt),
             ("/aiuto", BotCommand::Help),
             ("/start ABCD2345", BotCommand::Help),
             ("/statoo", BotCommand::Unknown),

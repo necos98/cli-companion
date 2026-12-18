@@ -214,6 +214,7 @@ pub fn run() {
             chat::chat_reply_permission,
             chat::chat_set_view,
             chat::chat_close,
+            chat::chat_sessions_publish,
             chat::chat_stage_launch,
             chat::chat_launch_command,
             // fase 4a: chat
@@ -257,6 +258,7 @@ pub fn run() {
             telegram::telegram_pairing_confirm,
             telegram::telegram_alerts_set,
             telegram::telegram_remote_permissions_set,
+            telegram::telegram_remote_chat_set,
             telegram::telegram_send_test,
             toast::show_agent_notification,
             toast::show_completion_notification,

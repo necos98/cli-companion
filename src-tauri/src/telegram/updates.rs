@@ -1,7 +1,8 @@
 //! La lettura tollerante di `getUpdates` (pura). Il JSON arriva dalla rete: un
 //! aggiornamento incompleto o che non interessa si salta, senza far fallire gli
 //! altri, ma il suo `update_id` conta per non riceverlo di nuovo. Passano solo i
-//! testi scritti e i pulsanti toccati da una persona in una chat privata.
+//! testi scritti e i pulsanti toccati da una persona in una chat privata; di una foto o
+//! di un altro allegato si sa solo che e' arrivato.
 
 use super::status::TelegramAccount;
 use crate::validate::clip_with_ellipsis;
@@ -9,12 +10,16 @@ use serde_json::Value;
 
 const NAME_MAX: usize = 64;
 const PRIVATE_CHAT: &str = "private";
+/// I contenuti che una persona manda al posto di un testo.
+const ATTACHMENTS: [&str; 10] =
+    ["photo", "voice", "audio", "document", "video", "video_note", "animation", "sticker", "location", "contact"];
 
 /// Un testo scritto al bot in una chat privata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateMessage {
     pub chat_id: i64,
     pub sender: TelegramAccount,
+    /// Vuoto se il messaggio e' altro: una foto, un vocale, un file.
     pub text: String,
     /// Quando e' stato scritto, secondo Telegram (ms).
     pub sent_at: i64,
@@ -85,9 +90,17 @@ fn private_message(message: &Value) -> Option<PrivateMessage> {
             name: full_name(from),
             username: from["username"].as_str().filter(|name| super::api::valid_username(name)).map(str::to_string),
         },
-        text: message["text"].as_str()?.trim().to_string(),
+        text: text_of(message)?,
         sent_at: message["date"].as_i64()?.saturating_mul(1000),
     })
+}
+
+/// Il testo scritto; vuoto per un allegato, `None` per i messaggi di servizio.
+fn text_of(message: &Value) -> Option<String> {
+    match message["text"].as_str() {
+        Some(text) => Some(text.trim().to_string()),
+        None => ATTACHMENTS.iter().any(|kind| !message[*kind].is_null()).then(String::new),
+    }
 }
 
 /// Nome e cognome scelti dall'utente su Telegram: testo qualunque, qui solo ridotto a una riga.
@@ -127,6 +140,16 @@ mod tests {
         photo["message"].as_object_mut().unwrap().remove("text");
         let batch = parse(&json!([group, channel, bot, photo, { "update_id": 24 }, "x"])).unwrap();
         assert_eq!(batch, Batch { next_offset: Some(25), ..Batch::default() });
+    }
+
+    #[test]
+    fn an_attachment_is_a_message_without_text_even_with_a_caption() {
+        let mut photo = text_update(5, USER_ID, "");
+        photo["message"].as_object_mut().unwrap().remove("text");
+        photo["message"]["photo"] = json!([{ "file_id": "x" }]);
+        photo["message"]["caption"] = json!("guarda qui");
+        let messages = parse(&json!([photo])).unwrap().messages;
+        assert_eq!((messages.len(), messages[0].text.as_str()), (1, ""));
     }
 
     #[test]

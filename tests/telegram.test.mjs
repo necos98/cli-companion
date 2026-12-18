@@ -14,6 +14,7 @@ const status = (patch = {}) => ({
   pairing_ended: null,
   alerts: ALERTS,
   remote_permissions: false,
+  remote_chat: false,
   blocked: false,
   ...patch,
 });

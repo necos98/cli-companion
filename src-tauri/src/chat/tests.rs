@@ -2,6 +2,7 @@
 
 use super::model::*;
 
+mod afar;
 mod hub;
 mod launch_book;
 mod permissions;

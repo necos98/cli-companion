@@ -41,7 +41,12 @@ function ConnectedBot({ status, bot }: { status: TelegramStatus; bot: string }) 
         </p>
       )}
       {status.account ? (
-        <LinkedAccount account={status.account} alerts={status.alerts} remotePermissions={status.remote_permissions} />
+        <LinkedAccount
+          account={status.account}
+          alerts={status.alerts}
+          remotePermissions={status.remote_permissions}
+          remoteChat={status.remote_chat}
+        />
       ) : (
         !needsToken(status) && <PairingSection bot={bot} pairing={status.pairing} ended={status.pairing_ended} />
       )}
@@ -63,7 +68,7 @@ function ConnectedBot({ status, bot }: { status: TelegramStatus; bot: string }) 
   );
 }
 
-/** App › Telegram: guida, abbinamento, stato, avvisi e permessi del bot personale. */
+/** App › Telegram: guida, abbinamento, stato, avvisi, permessi e chat del bot personale. */
 export default function TelegramPage() {
   const { status, loadError } = useStore(telegramStore, (s) => s);
 
@@ -74,8 +79,8 @@ export default function TelegramPage() {
     <>
       <p className="max-w-[62ch] text-[12px] text-muted-foreground">
         Funziona solo mentre cli-companion è aperto e il PC è acceso. I messaggi passano dai server di Telegram e non
-        sono cifrati end-to-end: contengono nomi dei workspace, titoli dei task, domande dei worker e, quando apri il
-        dettaglio, il testo delle proposte.
+        sono cifrati end-to-end: contengono nomi dei workspace, titoli dei task, domande dei worker, il testo delle
+        proposte quando apri il dettaglio e, se accendi la chat, i messaggi e le risposte degli agenti.
       </p>
       {!status && !loadError && (
         <p role="status" className="mt-4 text-[12px] text-muted-foreground">

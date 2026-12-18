@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Send } from "lucide-react";
-import { changeTelegramAlerts, changeTelegramPermissions, sendTelegramTest } from "../../../app/actions/telegram";
+import {
+  changeTelegramAlerts,
+  changeTelegramChat,
+  changeTelegramPermissions,
+  sendTelegramTest,
+} from "../../../app/actions/telegram";
 import { ALERT_TEXTS, accountLabel } from "../../../lib/telegram";
 import type { TelegramAccount } from "../../../bindings/TelegramAccount";
 import type { TelegramAlerts } from "../../../bindings/TelegramAlerts";
@@ -66,14 +71,42 @@ function RemotePermissions({ enabled }: { enabled: boolean }) {
   );
 }
 
+const CHAT_TITLE = "Scrivi alle sessioni da Telegram";
+const CHAT_WARNING_ID = "telegram-chat-warning";
+
+/** L'interruttore della chat con le sessioni: spento di fabbrica, con il suo rischio sempre in vista. */
+function RemoteChat({ enabled }: { enabled: boolean }) {
+  return (
+    <>
+      <SettingsGroup>Chat con le sessioni aperte</SettingsGroup>
+      <p id={CHAT_WARNING_ID} className="max-w-[58ch] text-[12px] text-status-attention">
+        Attenzione: con questo interruttore acceso, i messaggi che scrivi al bot comandano un agente su questo PC, e le
+        sue risposte, che possono citare codice e file, passano dai server di Telegram.
+      </p>
+      <SettingRow
+        title={CHAT_TITLE}
+        help="Con /sessioni scegli una sessione già aperta: le arrivano i tuoi messaggi e ricevi la risposta finale. /ferma interrompe l'agente, /esci lascia la sessione; dopo 30 minuti senza uso va scelta di nuovo."
+      >
+        <Switch
+          checked={enabled}
+          label={CHAT_TITLE}
+          describedBy={CHAT_WARNING_ID}
+          onCheckedChange={(on) => void changeTelegramChat(on)}
+        />
+      </SettingRow>
+    </>
+  );
+}
+
 interface LinkedAccountProps {
   account: TelegramAccount;
   alerts: TelegramAlerts;
   remotePermissions: boolean;
+  remoteChat: boolean;
 }
 
-/** L'account collegato, il messaggio di prova, gli avvisi da ricevere e i permessi. */
-export default function LinkedAccount({ account, alerts, remotePermissions }: LinkedAccountProps) {
+/** L'account collegato, il messaggio di prova, gli avvisi da ricevere, i permessi e la chat. */
+export default function LinkedAccount({ account, alerts, remotePermissions, remoteChat }: LinkedAccountProps) {
   return (
     <>
       <SettingRow title="Account collegato" help={accountLabel(account)} />
@@ -92,6 +125,7 @@ export default function LinkedAccount({ account, alerts, remotePermissions }: Li
         </SettingRow>
       ))}
       <RemotePermissions enabled={remotePermissions} />
+      <RemoteChat enabled={remoteChat} />
     </>
   );
 }

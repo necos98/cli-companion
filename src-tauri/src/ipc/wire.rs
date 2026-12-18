@@ -29,7 +29,7 @@ pub const PORT_ENV: &str = "CLI_COMPANION_PORT";
 pub(super) const KNOWN_EVENTS: [&str; 7] =
     ["test", "session-start", "session-end", "finished", "needs-input", "permission-request", EVENT_CHAT];
 pub(super) const EVENT_FINISHED: &str = "finished";
-pub(super) const EVENT_NEEDS_INPUT: &str = "needs-input";
+pub(crate) const EVENT_NEEDS_INPUT: &str = "needs-input";
 /// Evento di richiesta di un permesso: il backend lo converte in `needs-input`
 /// con il dettaglio di cosa aspetta il permesso.
 pub(super) const EVENT_PERMISSION_REQUEST: &str = "permission-request";

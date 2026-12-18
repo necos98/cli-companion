@@ -96,6 +96,13 @@ impl Outbox {
         self.changed.notify_all();
     }
 
+    /// Il prossimo messaggio, se arriva entro `max`.
+    #[cfg(test)]
+    pub fn next_within(&self, max: std::time::Duration) -> Option<Outgoing> {
+        let empty = |queue: &mut Queue| queue.items.is_empty();
+        self.changed.wait_timeout_while(self.queue(), max, empty).unwrap().0.items.pop_front()
+    }
+
     #[cfg(test)]
     pub fn drain(&self) -> Vec<Outgoing> {
         self.queue().items.drain(..).collect()

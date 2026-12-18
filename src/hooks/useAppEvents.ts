@@ -14,6 +14,7 @@ import {
   onUserReplied,
   realignAutomationSessions,
 } from "../app/events";
+import { watchOpenSessions } from "../app/openSessions";
 
 const noop: Unlisten = () => undefined;
 
@@ -65,6 +66,7 @@ export function useAppEvents(): boolean {
     void realignAutomationSessions();
   }, []);
   useEffect(watchCompletionNotifications, []);
+  useEffect(watchOpenSessions, []);
 
   return ready;
 }

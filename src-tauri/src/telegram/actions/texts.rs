@@ -37,6 +37,10 @@ pub fn answered(workspace: &str, task: &str, answer: &str) -> Message {
     heading("✅ Risposta inviata", workspace).text(&title(task)).blank().paragraphs(answer, ANSWER_SHOWN_MAX)
 }
 
+pub fn text_dropped() -> Message {
+    Message::new().text("Va bene, non ho inviato il messaggio a nessuno.")
+}
+
 pub fn question_closed() -> Message {
     Message::new().text("La domanda non è più aperta: è già stata gestita altrove. Non ho inviato nulla.")
 }

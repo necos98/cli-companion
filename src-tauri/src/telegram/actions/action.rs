@@ -52,6 +52,22 @@ pub enum Action {
         workspace_id: String,
         paused: bool,
     },
+    /// I prossimi testi dell'utente vanno alla sessione del tab.
+    ChooseSession(String),
+    WriteToSession {
+        tab_id: String,
+        text: String,
+    },
+    InterruptSession(String),
+    /// L'utente non vuole mandare il testo a nessuno.
+    DropText,
+}
+
+impl Action {
+    /// Riguarda la chat con le sessioni, che ha un interruttore suo.
+    pub fn is_session_chat(&self) -> bool {
+        matches!(self, Self::ChooseSession(_) | Self::WriteToSession { .. } | Self::InterruptSession(_))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

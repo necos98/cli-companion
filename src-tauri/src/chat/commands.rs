@@ -4,10 +4,10 @@
 use super::controls::{controls_for, controls_of, ChatControls};
 use super::hub::{ChatHub, ChatOutput};
 use super::model::{ChatEvent, ChatFeatures, PermissionDecision};
+use super::opening;
 use super::outgoing::{OutgoingAttachment, OutgoingMessage};
 use super::permissions::{PermissionPrompt, PERMISSION_WAIT};
-use super::terminal::TabTerminal;
-use crate::agents::{registry, ChatContext, Effort, HookEvents, PermissionMode, PermissionVerdict};
+use crate::agents::{registry, Effort, HookEvents, PermissionMode, PermissionVerdict};
 use crate::attachments::listing::{describe_with_path, AttachmentPaths};
 use crate::attachments::storage::Claimed;
 use crate::ipc::NotifyPayload;
@@ -35,28 +35,6 @@ fn channel_output(on_event: Channel<ChatEvent>) -> ChatOutput {
     })
 }
 
-fn open(app: &AppHandle, tab_id: &str, agent_id: &str, on_event: Channel<ChatEvent>) -> Result<ChatFeatures, String> {
-    let integration = registry::find(agent_id)?;
-    let bridge = integration
-        .capabilities()
-        .chat_bridge
-        .ok_or_else(|| format!("L'agente {} non supporta la vista Chat", integration.display_name()))?;
-    let workspace_id = crate::pty::workspace_of_tab(app, tab_id).ok_or("Il terminale di questo tab non e' attivo")?;
-    let target = app.state::<WorkspaceStore>().find(&workspace_id).ok_or("workspace non trovato")?.target()?;
-    let hub = app.state::<ChatHub>();
-    // Il core ha scartato il lancio con la chat di questo terminale: il motivo e' il suo, non dell'agente.
-    if let Some(reason) = hub.launches.refusal(tab_id) {
-        return Err(reason);
-    }
-    let ctx = ChatContext {
-        tab_id: tab_id.to_string(),
-        target,
-        transcript_path: hub.transcript_hint(tab_id, agent_id),
-        terminal: Arc::new(TabTerminal { app: app.clone(), tab_id: tab_id.to_string() }),
-    };
-    hub.open(bridge, agent_id, ctx, channel_output(on_event))
-}
-
 /// Apre (o riaggancia) la chat di un tab. Il primo evento sul canale e' uno `Snapshot`.
 #[tauri::command]
 pub async fn chat_open(
@@ -66,7 +44,7 @@ pub async fn chat_open(
     on_event: Channel<ChatEvent>,
 ) -> Result<ChatFeatures, String> {
     validate_tab(&tab_id)?;
-    crate::blocking(move || open(&app, &tab_id, &agent_id, on_event)).await
+    crate::blocking(move || opening::open(&app, &tab_id, &agent_id, channel_output(on_event))).await
 }
 
 /// Invia un messaggio dell'utente alla sessione del tab, con gli allegati
@@ -336,6 +314,7 @@ pub fn close_tab(app: &AppHandle, tab_id: &str, owner: u32, reopened: bool) {
 pub fn on_hook(app: &AppHandle, payload: &NotifyPayload) {
     let Some(tab_id) = payload.tab_id.as_deref() else { return };
     let hub = app.state::<ChatHub>();
+    hub.note_hook(tab_id, payload);
     if let Some(path) = payload.transcript_path.as_deref() {
         hub.remember_transcript(tab_id, &payload.agent, path);
         hub.transcript(tab_id, &payload.agent, path);
@@ -369,6 +348,8 @@ pub fn on_permission_request(
     abandoned: &dyn Fn() -> bool,
 ) -> Option<PermissionVerdict> {
     let tab_id = payload.tab_id.as_deref()?;
+    // Vale anche se non si risponde da qui: fra poco l'agente apre il suo dialogo.
+    app.state::<ChatHub>().settle_writes(tab_id);
     let hooks = registry::find(&payload.agent).ok().and_then(|integration| integration.capabilities().hook_events);
     if !hook_applies_decisions(hooks) {
         return None;

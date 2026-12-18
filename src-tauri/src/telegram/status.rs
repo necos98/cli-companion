@@ -70,6 +70,8 @@ pub struct TelegramStatus {
     pub alerts: TelegramAlerts,
     /// I permessi degli agenti si decidono anche da Telegram.
     pub remote_permissions: bool,
+    /// Da Telegram si scrive anche alle sessioni aperte.
+    pub remote_chat: bool,
     /// L'ultimo messaggio e' stato rifiutato: l'utente ha bloccato il bot.
     pub blocked: bool,
 }

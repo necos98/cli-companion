@@ -46,6 +46,10 @@ export const changeTelegramAlerts = (patch: Partial<TelegramAlerts>) =>
 export const changeTelegramPermissions = (enabled: boolean) =>
   change("permessi da Telegram", () => api.telegramRemotePermissionsSet(enabled));
 
+/** Accende o spegne la chat con le sessioni aperte da Telegram. */
+export const changeTelegramChat = (enabled: boolean) =>
+  change("chat da Telegram", () => api.telegramRemoteChatSet(enabled));
+
 /** Manda il messaggio di prova; restituisce l'errore da mostrare, `null` se è partito. */
 export async function sendTelegramTest(): Promise<string | null> {
   try {

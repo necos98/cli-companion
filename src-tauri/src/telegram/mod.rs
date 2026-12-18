@@ -1,5 +1,6 @@
-//! Collegamento con un bot Telegram personale: avvisi sulle code, pochi comandi e le
-//! decisioni che l'utente prende dal telefono, per un solo account. Spento finche'
+//! Collegamento con un bot Telegram personale: avvisi sulle code, pochi comandi, le
+//! decisioni che l'utente prende dal telefono e, se accesa, la chat con una sessione
+//! aperta, per un solo account. Spento finche'
 //! l'utente non inserisce un token. Solo richieste in uscita (long polling): nessuna porta aperta, nessun
 //! webhook. Sta sopra `automation`, che non lo conosce.
 //!
@@ -16,7 +17,7 @@
 //! - `api`: metodi della Bot API e classi d'errore; `settings`: `telegram.json`;
 //! - `link`: stato condiviso; `receiver`, `sender`: un giro di ricezione, un invio;
 //! - `outbox`, `stop`, `session`: coda d'invio, arresto e i due thread;
-//! - `actions`: cosa si decide da Telegram e come si esegue;
+//! - `actions`: cosa si decide da Telegram, la chat con le sessioni e come si esegue;
 //! - `service`: le operazioni; `port`, `app`, `commands`: il confine con Tauri.
 
 mod actions;

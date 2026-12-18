@@ -32,6 +32,15 @@ export interface SidebarTerminal {
   active: boolean;
 }
 
+/** Il nome dell'avvio da cui è nato il tab, se esiste ancora. */
+export function launchNameOf(
+  tab: Pick<TabEntry, "launchId">,
+  ws: Workspace | undefined,
+  builtins: BuiltinLaunch[],
+): string | undefined {
+  return tab.launchId && ws ? allLaunches(ws, builtins).find((l) => l.id === tab.launchId)?.name : undefined;
+}
+
 /**
  * Etichetta di un tab: titolo del task (worker) > titolo OSC > nome
  * dell'avvio > nome del workspace. Il worker mostra il titolo del task perché
@@ -45,9 +54,7 @@ export function tabLabel(
   builtins: BuiltinLaunch[],
 ): string {
   if (rt?.automation?.title) return rt.automation.title;
-  const launchName =
-    tab.launchId && ws ? allLaunches(ws, builtins).find((l) => l.id === tab.launchId)?.name : undefined;
-  return rt?.title ?? launchName ?? ws?.name ?? "";
+  return rt?.title ?? launchNameOf(tab, ws, builtins) ?? ws?.name ?? "";
 }
 
 /** Sessioni di un workspace, nell'ordine della griglia (worker compresi, segnati). */
