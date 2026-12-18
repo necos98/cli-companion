@@ -208,6 +208,8 @@ fn parse_head(raw: &[u8]) -> Result<Option<Head>, String> {
 fn response_complete(raw: &[u8]) -> bool {
     let Ok(Some(head)) = parse_head(raw) else { return false };
     match head.content_length {
+        // Una risposta 204 non ha corpo, e puo' non dirlo.
+        None if head.status == 204 => true,
         Some(len) => raw.len() >= head.len + len,
         None => head.chunked && raw.ends_with(b"0\r\n\r\n"),
     }

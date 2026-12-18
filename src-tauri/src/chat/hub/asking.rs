@@ -4,7 +4,7 @@
 use super::{lock, run, ChatHub};
 use crate::chat::model::{ChatCommand, ChatEvent, ChatItem};
 use crate::chat::question::{question_card_id, QuestionReply, QuestionRequest, QuestionState};
-use crate::chat::question_rules::{check_request, validate_reply, without_secrets};
+use crate::chat::question_rules::{check_request, validate_reply};
 use std::time::Duration;
 
 const NOT_WAITING: &str = "La domanda non è più in attesa: ha già avuto una risposta o è passata al terminale";
@@ -43,7 +43,7 @@ impl ChatHub {
         tab.live.dispatch(question_card(&id, request, QuestionState::Open));
         let reply = self.held.wait(pending, timeout, &|| abandoned() || !self.is_current(tab_id, &tab));
         let state = match &reply {
-            Some(reply) => QuestionState::Answered { reply: without_secrets(request, reply) },
+            Some(reply) => QuestionState::answered(request, reply),
             None if abandoned() => QuestionState::Expired,
             None => QuestionState::InTerminal,
         };
@@ -58,27 +58,35 @@ impl ChatHub {
         if !tab.features.question_reply {
             return Err("L'agente non permette di rispondere alle domande dalla chat".to_string());
         }
+        // Prima di chi e' la domanda, poi se e' aperta: un hook chiude la sua card prima di
+        // lasciarla, quindi una che finisce nel mezzo non passa per una della sessione.
+        let of_a_hook = self.held.holds_question(tab_id, id);
         let request = lock(&tab.live.state).open_question(id).cloned().ok_or(NOT_WAITING)?;
         let reply = validate_reply(&request, reply)?;
-        if !self.held.holds_question(tab_id, id) {
+        if !of_a_hook {
             return run(&tab, ChatCommand::ReplyQuestion { id: id.to_string(), reply }, "risposta alla domanda");
         }
-        let kept = without_secrets(&request, &reply);
+        let answered = QuestionState::answered(&request, &reply);
         if !self.held.answer(tab_id, id, reply) {
             return Err(NOT_WAITING.to_string());
         }
         // La card si chiude qui, non quando l'hook si sveglia: un secondo clic la trova risposta.
-        tab.live.dispatch(question_card(id, &request, QuestionState::Answered { reply: kept }));
+        tab.live.dispatch(question_card(id, &request, answered));
         Ok(())
     }
 
-    /// L'utente preferisce rispondere nel terminale: l'hook della domanda si rilascia e
-    /// l'agente mostra il suo dialogo.
+    /// L'utente preferisce rispondere nel terminale. Una domanda trattenuta da un hook si
+    /// rilascia e l'agente mostra il suo dialogo; una della sessione e' gia' anche nel
+    /// terminale, e resta aperta da entrambe le parti.
     pub fn question_to_terminal(&self, tab_id: &str, id: &str) -> Result<(), String> {
         if self.held.release(tab_id, id) {
-            Ok(())
-        } else {
-            Err(NOT_WAITING.to_string())
+            return Ok(());
         }
+        let tab = self.live_tab(tab_id)?;
+        let of_the_session = !self.held.holds_question(tab_id, id);
+        if of_the_session && lock(&tab.live.state).open_question(id).is_some() {
+            return Ok(());
+        }
+        Err(NOT_WAITING.to_string())
     }
 }

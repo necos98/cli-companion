@@ -109,6 +109,19 @@ export function answerableQuestion(items: Iterable<ChatItem>, features: ChatFeat
   return null;
 }
 
+/**
+ * L'ultimo scambio si è fermato su una domanda a cui si risponde solo nel terminale. Una di uno
+ * scambio già passato non aspetta più nulla, anche se la sua scheda è rimasta così.
+ */
+export function hasTerminalQuestion(order: readonly string[], byId: Readonly<Record<string, ChatItem>>): boolean {
+  for (let at = order.length - 1; at >= 0; at--) {
+    const item = byId[order[at]];
+    if (item.kind === "question" && item.state.kind === "in-terminal") return true;
+    if (item.kind === "user" || item.kind === "turn-end") return false;
+  }
+  return false;
+}
+
 /** Che cosa chiede l'agente, come intestazione della scheda; `settled`: non aspetta più una risposta. */
 export function questionHeading(request: QuestionRequest, settled = false): string {
   switch (request.ask) {

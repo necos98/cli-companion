@@ -191,7 +191,7 @@ pub(super) fn file_diffs(changes: Option<&Value>, cwd: Option<&str>) -> Vec<File
 /// Una modifica come diff unificato. Il server manda il contenuto intero per
 /// un file aggiunto o tolto e l'elenco dei blocchi (`@@ ... @@`, senza
 /// intestazione) per uno modificato: l'intestazione si aggiunge qui.
-fn file_diff(change: &Value, cwd: Option<&str>) -> Option<FileDiff> {
+pub(super) fn file_diff(change: &Value, cwd: Option<&str>) -> Option<FileDiff> {
     let path = display_path(str_of(change, "path")?, cwd);
     let kind = change.get("kind");
     let diff = change.get("diff").and_then(Value::as_str).unwrap_or_default();

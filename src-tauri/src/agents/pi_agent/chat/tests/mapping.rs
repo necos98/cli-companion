@@ -327,6 +327,26 @@ fn an_open_dialog_is_removed_when_pi_settles() {
 }
 
 #[test]
+fn a_dialog_still_open_comes_back_with_the_history_and_closes_when_it_ends() {
+    let mut mirror = Mirror::default();
+    let history = [
+        json!({"t":"hist_begin"}),
+        json!({"t":"hist","m":{"role":"user","ts":1,"text":"ciao"}}),
+        json!({"t":"prompt","title":"Scegli un file"}),
+    ];
+    // Il dialogo di un comando si apre anche con Pi fermo.
+    for busy in [true, false] {
+        apply_all(&mut mirror, &history);
+        let events = apply_all(&mut mirror, &[json!({"t":"hist_end","busy":busy})]);
+        let [ChatEvent::Snapshot { items }] = &events[..] else { panic!("una storia: {events:?}") };
+        let open = items.last().unwrap();
+        assert!(open.is_left_to_terminal(), "{items:?}");
+        let closed = apply_all(&mut mirror, &[json!({"t":"prompt_end"})]);
+        assert_eq!(closed, [ChatEvent::Remove { id: open.id().to_string() }]);
+    }
+}
+
+#[test]
 fn unknown_or_malformed_frames_are_ignored() {
     for line in [
         "",

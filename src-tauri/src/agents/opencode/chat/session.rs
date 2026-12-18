@@ -1,10 +1,10 @@
 //! La chat di un tab di OpenCode: un client del server del tab, alla pari del
 //! TUI nel terminale. Un thread legge il flusso di eventi (`GET /api/event`),
 //! li mappa in elementi (`Conversation`) e li invia all'hub; i comandi
-//! (messaggio, interruzione, permesso) sono richieste HTTP. Se il flusso cade
+//! (messaggio, interruzione, permesso, domanda) sono richieste HTTP. Se il flusso cade
 //! si riconnette, rilegge la storia e rimanda lo `Snapshot`.
 
-use super::api::Api;
+use super::api::{Api, FormError};
 use super::history::items_from_messages;
 use super::http::{EventStream, StreamRead};
 use super::mapping::{Conversation, PERMISSION_PREFIX};
@@ -12,7 +12,7 @@ use super::server::TabServer;
 use super::sse::{SseEvent, SseParser};
 use super::wire::{parse_event, WireEvent};
 use crate::agents::{ChatSession, ChatSink};
-use crate::chat::{ChatCommand, ChatEvent, ChatItem};
+use crate::chat::{ChatCommand, ChatEvent, ChatItem, QuestionReply};
 use serde_json::Value;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -30,6 +30,9 @@ const RETRY_MAX: Duration = if cfg!(test) { Duration::from_millis(20) } else { D
 /// Riconnessioni consecutive fallite (storia illeggibile, flusso rifiutato) dopo
 /// le quali la chat si arrende dicendo perche', invece di riprovare per sempre.
 const MAX_RECONNECT_FAILURES: u32 = 8;
+const NOT_WAITING: &str = "La domanda non è più in attesa: ha già avuto una risposta";
+const FORMS_UNSUPPORTED: &str =
+    "Questa versione di OpenCode non riceve la risposta dalla chat: rispondi dal riquadro del terminale";
 /// Granularita' con cui l'attesa fra due tentativi controlla la chiusura.
 const PAUSE_STEP: Duration = Duration::from_millis(100);
 
@@ -45,6 +48,11 @@ fn recording_path() -> Option<PathBuf> {
 #[cfg(not(debug_assertions))]
 fn recording_path() -> Option<PathBuf> {
     None
+}
+
+/// L'evento porta cio' che l'utente ha risposto? (La decisione su un permesso non e' un contenuto.)
+fn carries_answers(kind: &str) -> bool {
+    kind.ends_with(".replied") && kind != "permission.replied"
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -102,6 +110,29 @@ impl OpenCodeChat {
         }
         sent
     }
+
+    /// Risponde al modulo della scheda `card`. La richiesta parte senza il lock della
+    /// conversazione: l'evento che chiude il modulo puo' arrivare prima dell'esito.
+    fn reply_question(&self, card: &str, reply: &QuestionReply) -> Result<(), String> {
+        let form = lock(&self.state).open_form(card).ok_or(NOT_WAITING)?;
+        let sent = match reply {
+            QuestionReply::Answer { answers } => {
+                let answer = form.answer(answers).ok_or("La risposta non corrisponde alla richiesta")?;
+                self.api.reply_form(&self.session, &form.id, answer)
+            }
+            QuestionReply::Decline { .. } | QuestionReply::Cancel => self.api.cancel_form(&self.session, &form.id),
+        };
+        let mut conversation = lock(&self.state);
+        let (events, outcome) = match sent {
+            Ok(()) => (conversation.form_answered(card, &form, reply), Ok(())),
+            Err(FormError::Settled) => (conversation.form_closed(card), Err(NOT_WAITING.to_string())),
+            Err(FormError::Unsupported) => (conversation.form_to_terminal(card), Err(FORMS_UNSUPPORTED.to_string())),
+            // La scheda resta aperta: si puo' correggere la risposta o riprovare.
+            Err(FormError::Failed(e)) => (Vec::new(), Err(e)),
+        };
+        self.emit_all(events);
+        outcome
+    }
 }
 
 impl ChatSession for OpenCodeChat {
@@ -127,7 +158,7 @@ impl ChatSession for OpenCodeChat {
                     .ok_or_else(|| "Questa richiesta di permesso non si puo' rispondere dalla chat".to_string())?;
                 self.api.reply_permission(&self.session, request, decision)
             }
-            ChatCommand::ReplyQuestion { .. } => Err("A questa domanda si risponde nel terminale".to_string()),
+            ChatCommand::ReplyQuestion { id, reply } => self.reply_question(&id, &reply),
         }
     }
 
@@ -195,21 +226,26 @@ impl Worker {
                     failures += 1;
                     if failures >= MAX_RECONNECT_FAILURES && self.server.exit_reason().is_none() {
                         let reason = format!("la chat non riesce a ricollegarsi al server: {e}");
-                        self.sink.emit(ChatEvent::Closed { reason: Some(reason) });
-                        return;
+                        return self.finish(reason);
                     }
                 }
             }
             if let Some(reason) = self.server.exit_reason() {
-                self.sink.emit(ChatEvent::Closed { reason: Some(reason) });
-                return;
+                return self.finish(reason);
             }
             self.pause(delay);
             delay = (delay * 2).min(RETRY_MAX);
         }
     }
 
-    /// Si abbona agli eventi, poi legge la storia e i permessi ancora aperti:
+    /// La chat non si ricollega piu': nessuna richiesta si puo' ancora rispondere da qui.
+    fn finish(&self, reason: String) {
+        let mut conversation = lock(&self.state);
+        conversation.close_requests().into_iter().for_each(|event| self.sink.emit(event));
+        self.sink.emit(ChatEvent::Closed { reason: Some(reason) });
+    }
+
+    /// Si abbona agli eventi, poi legge la storia, i permessi e le domande ancora aperti:
     /// cio' che accade nel mezzo resta nel flusso e viene applicato dopo. Dopo
     /// la prima volta la storia rimpiazza quanto l'hub ha, per recuperare gli
     /// eventi persi. Una storia che non si legge (errore, risposta troncata) e'
@@ -217,13 +253,17 @@ impl Worker {
     fn connect(&self, first: bool) -> Result<EventStream, String> {
         let stream = self.api.open_events()?;
         let items = items_from_messages(&self.api.messages(&self.session)?);
-        // L'elenco dei permessi e' un'aggiunta: se non si legge la chat funziona lo stesso.
-        let pending = self.api.pending_permissions(&self.session).unwrap_or_default();
+        // Questi elenchi sono un'aggiunta: se non si leggono la chat funziona lo stesso.
+        let permissions = self.api.pending_permissions(&self.session).unwrap_or_default();
+        let forms = self.api.pending_forms(&self.session).unwrap_or_else(|_| Some(Vec::new()));
+        let asked = permissions.into_iter().map(|data| ("permission.asked", data));
+        let created = forms.iter().flatten().cloned().map(|data| ("form.created", data));
         let mut conversation = lock(&self.state);
         conversation.reset(items);
-        for data in pending {
+        conversation.set_forms_supported(forms.is_some());
+        for (kind, data) in asked.chain(created) {
             // Le card tornano nell'elenco (e nello `Snapshot`): nessun evento da inviare.
-            conversation.apply(&WireEvent { kind: "permission.asked".to_string(), data });
+            conversation.apply(&WireEvent { kind: kind.to_string(), data });
         }
         if !first {
             self.sink.emit(ChatEvent::Snapshot { items: conversation.items() });
@@ -248,8 +288,12 @@ impl Worker {
     }
 
     fn handle(&self, sse: &SseEvent) {
-        self.record(sse);
-        let Some(event) = parse_event(sse) else { return };
+        let event = parse_event(sse);
+        // Le risposte dell'utente non si registrano mai.
+        if event.as_ref().is_none_or(|event| !carries_answers(&event.kind)) {
+            self.record(sse);
+        }
+        let Some(event) = event else { return };
         let mut conversation = lock(&self.state);
         for out in conversation.apply(&event) {
             self.sink.emit(out);

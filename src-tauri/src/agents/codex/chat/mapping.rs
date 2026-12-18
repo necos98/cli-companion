@@ -8,12 +8,15 @@
 //! sono `turn:<id>`, le richieste del server `permission:<id>` e
 //! `question:<id>`. Un `Upsert` ripetuto sostituisce, come richiede il contratto.
 
-use super::items::{chat_item, file_diffs, readable_command, reasoning_id, text_id, tool_id};
-use super::wire::{card_options, offered_decisions, request_key, str_of, thread_of, ApprovalKind};
+mod requests;
+
+use super::items::{chat_item, file_diffs, reasoning_id, text_id, tool_id};
+use super::wire::{str_of, thread_of};
 use crate::chat::{
-    ChatEvent, ChatItem, ChatOrigin, ChatSessionUsage, ChatUsage, NoticeLevel, PermissionDecision, PermissionState,
-    TodoEntry, TodoStatus, ToolStatus, TurnOutcome, MAX_ITEMS, MAX_TODO_ITEMS,
+    ChatEvent, ChatItem, ChatOrigin, ChatSessionUsage, ChatUsage, NoticeLevel, TodoEntry, TodoStatus, ToolStatus,
+    TurnOutcome, MAX_ITEMS, MAX_TODO_ITEMS,
 };
+pub(super) use requests::PendingRequest;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -28,26 +31,11 @@ const MAX_SEEN_WARNINGS: usize = 32;
 const INTERRUPTED: &str = "Interrotto";
 const PERMISSION_PREFIX: &str = "permission:";
 const QUESTION_PREFIX: &str = "question:";
-const QUESTION_IN_TERMINAL: &str = "Codex ha una domanda: rispondi nel terminale";
-const PERMISSIONS_IN_TERMINAL: &str = "Codex chiede permessi aggiuntivi: rispondi nel terminale";
-const APPROVAL_IN_TERMINAL: &str = "Codex chiede un'approvazione: rispondi nel terminale";
-const FILE_CHANGES: &str = "Modifiche ai file";
-const COMMAND_TOOL: &str = "exec_command";
-const PATCH_TOOL: &str = "apply_patch";
 
 /// L'id dell'anteprima di un messaggio scritto dalla chat, finche' il server
 /// non lo restituisce con lo stesso `clientId`.
 pub(super) fn local_user_id(client_id: &str) -> String {
     format!("user:local:{client_id}")
-}
-
-/// Una richiesta del server in attesa della risposta dell'utente.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct PendingRequest {
-    /// L'`id` JSON-RPC della richiesta: la risposta lo riporta.
-    pub rpc_id: Value,
-    /// `Some` per un permesso a cui la chat sa rispondere; `None` per una domanda (si risponde nel terminale).
-    pub kind: Option<ApprovalKind>,
 }
 
 /// Le parti di un ragionamento viste finora (il riassunto ha piu' parti).
@@ -171,39 +159,6 @@ impl Conversation {
         }
     }
 
-    /// Applica una richiesta del server (un'approvazione o una domanda).
-    pub fn apply_request(&mut self, id: &Value, method: &str, params: &Value) -> Vec<ChatEvent> {
-        if self.is_other_thread(params) {
-            return Vec::new();
-        }
-        match method {
-            "item/commandExecution/requestApproval" => self.approval(id, params, ApprovalKind::Command),
-            "item/fileChange/requestApproval" => self.approval(id, params, ApprovalKind::FileChange),
-            "item/permissions/requestApproval"
-            | "item/tool/requestUserInput"
-            | "mcpServer/elicitation/request"
-            | "applyPatchApproval"
-            | "execCommandApproval" => self.question(id, method, params),
-            _ => Vec::new(),
-        }
-    }
-
-    /// La richiesta aperta dell'elemento `card_id`, se la chat sa rispondere.
-    pub fn pending_request(&self, card_id: &str) -> Option<PendingRequest> {
-        self.requests.get(card_id).filter(|request| request.kind.is_some()).cloned()
-    }
-
-    /// La chat ha risposto al permesso `card_id`.
-    pub fn answered(&mut self, card_id: &str, decision: PermissionDecision) -> Vec<ChatEvent> {
-        self.requests.remove(card_id);
-        self.set_permission_state(card_id, PermissionState::Answered { decision })
-    }
-
-    /// Le richieste di un'altra connessione non valgono piu' (riconnessione).
-    pub fn forget_requests(&mut self) {
-        self.requests.clear();
-    }
-
     fn is_other_thread(&self, params: &Value) -> bool {
         thread_of(params).is_some_and(|thread| self.thread.as_deref() != Some(thread))
     }
@@ -253,22 +208,14 @@ impl Conversation {
         self.store(item)
     }
 
-    fn set_permission_state(&mut self, card_id: &str, state: PermissionState) -> Vec<ChatEvent> {
-        let Some(at) = self.find(card_id) else { return Vec::new() };
-        match &mut self.items[at] {
-            ChatItem::Permission { state: current, .. } => *current = state,
-            _ => return Vec::new(),
-        }
-        vec![ChatEvent::Upsert { item: self.items[at].clone() }]
-    }
-
     // --- turni ---
 
     fn turn_started(&mut self, params: &Value) -> Vec<ChatEvent> {
         self.turn = params.get("turn").and_then(|turn| str_of(turn, "id")).map(str::to_string);
         self.usage = None;
         self.usage_base = None;
-        Vec::new()
+        // Il server annulla le richieste rimaste dal turno prima.
+        self.drop_requests()
     }
 
     fn turn_completed(&mut self, params: &Value) -> Vec<ChatEvent> {
@@ -305,11 +252,10 @@ impl Conversation {
     }
 
     /// Chiude cio' che il turno lascia aperto: testo in streaming, strumenti in
-    /// corso, permessi in attesa, domande (si rispondono nel terminale).
+    /// corso, richieste senza una risposta.
     fn settle(&mut self, outcome: TurnOutcome) -> Vec<ChatEvent> {
         self.reasoning.clear();
         let mut events = Vec::new();
-        let mut questions = Vec::new();
         for item in &mut self.items {
             let changed = match item {
                 ChatItem::Assistant { streaming, .. } | ChatItem::Reasoning { streaming, .. } if *streaming => {
@@ -327,24 +273,13 @@ impl Conversation {
                     }
                     true
                 }
-                ChatItem::Permission { state, .. } if *state == PermissionState::Open => {
-                    *state = PermissionState::Expired;
-                    true
-                }
-                ChatItem::Question { id, .. } => {
-                    questions.push(id.clone());
-                    false
-                }
                 _ => false,
             };
             if changed {
                 events.push(ChatEvent::Upsert { item: item.clone() });
             }
         }
-        self.requests.clear();
-        for id in questions {
-            events.extend(self.remove(&id));
-        }
+        events.extend(self.drop_requests());
         events
     }
 
@@ -558,92 +493,5 @@ impl Conversation {
         let turn = str_of(params, "turnId").unwrap_or("turn");
         let text = "Contesto compattato".to_string();
         vec![self.store(ChatItem::Notice { id: format!("compacted:{turn}"), level: NoticeLevel::Info, text })]
-    }
-
-    // --- richieste del server ---
-
-    fn approval(&mut self, rpc_id: &Value, params: &Value, kind: ApprovalKind) -> Vec<ChatEvent> {
-        let card = format!("{PERMISSION_PREFIX}{}", request_key(rpc_id));
-        let offered = offered_decisions(params);
-        let reason = str_of(params, "reason");
-        let (tool, summary, resources) = match kind {
-            ApprovalKind::Command => {
-                let command = readable_command(params).unwrap_or_default();
-                let summary = match reason {
-                    Some(reason) => format!("{command}\n{reason}"),
-                    None => command,
-                };
-                let resources: Vec<String> = str_of(params, "cwd").map(str::to_string).into_iter().collect();
-                (COMMAND_TOOL, summary, resources)
-            }
-            ApprovalKind::FileChange => {
-                let mut resources = self.changed_paths(params);
-                resources.extend(str_of(params, "grantRoot").map(str::to_string));
-                (PATCH_TOOL, reason.unwrap_or(FILE_CHANGES).to_string(), resources)
-            }
-        };
-        self.requests.insert(card.clone(), PendingRequest { rpc_id: rpc_id.clone(), kind: Some(kind) });
-        vec![self.store(ChatItem::Permission {
-            id: card,
-            tool: tool.to_string(),
-            summary,
-            resources,
-            options: card_options(kind, offered.as_deref()),
-            state: PermissionState::Open,
-        })]
-    }
-
-    /// I file che la modifica in attesa tocca, se l'elemento dello strumento e' gia' noto.
-    fn changed_paths(&self, params: &Value) -> Vec<String> {
-        let Some(item_id) = str_of(params, "itemId") else { return Vec::new() };
-        match self.find(&tool_id(item_id)).map(|at| &self.items[at]) {
-            Some(ChatItem::Tool { diffs, .. }) => diffs.iter().map(|diff| diff.path.clone()).collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Una richiesta a cui la chat non risponde: una domanda, da rispondere nel terminale.
-    fn question(&mut self, rpc_id: &Value, method: &str, params: &Value) -> Vec<ChatEvent> {
-        let card = format!("{QUESTION_PREFIX}{}", request_key(rpc_id));
-        let first = params.get("questions").and_then(|questions| questions.get(0));
-        let prompt = match method {
-            "item/tool/requestUserInput" => {
-                first.and_then(|question| str_of(question, "question").or_else(|| str_of(question, "header")))
-            }
-            "mcpServer/elicitation/request" => str_of(params, "message"),
-            _ => str_of(params, "reason"),
-        };
-        let fallback = match method {
-            "item/tool/requestUserInput" | "mcpServer/elicitation/request" => QUESTION_IN_TERMINAL,
-            "item/permissions/requestApproval" => PERMISSIONS_IN_TERMINAL,
-            _ => APPROVAL_IN_TERMINAL,
-        };
-        let choices: Vec<String> = first
-            .and_then(|question| question.get("options"))
-            .and_then(Value::as_array)
-            .map(|options| options.iter().filter_map(|option| str_of(option, "label")).map(str::to_string).collect())
-            .unwrap_or_default();
-        self.requests.insert(card.clone(), PendingRequest { rpc_id: rpc_id.clone(), kind: None });
-        vec![self.store(ChatItem::terminal_question(card, prompt.unwrap_or(fallback).to_string(), choices))]
-    }
-
-    /// `serverRequest/resolved`: qualcuno ha risposto (la chat, o il terminale).
-    fn request_resolved(&mut self, params: &Value) -> Vec<ChatEvent> {
-        let Some(request_id) = params.get("requestId") else { return Vec::new() };
-        let found = self.requests.iter().find(|(_, request)| &request.rpc_id == request_id);
-        let Some(card) = found.map(|(card, _)| card.clone()) else { return Vec::new() };
-        self.requests.remove(&card);
-        if card.starts_with(QUESTION_PREFIX) {
-            return self.remove(&card);
-        }
-        // Se la chat ha risposto la card e' gia' `Answered`: resta com'e'.
-        let open = self
-            .find(&card)
-            .is_some_and(|at| matches!(self.items[at], ChatItem::Permission { state: PermissionState::Open, .. }));
-        if open {
-            self.set_permission_state(&card, PermissionState::InTerminal)
-        } else {
-            Vec::new()
-        }
     }
 }

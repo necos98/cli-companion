@@ -30,6 +30,14 @@ fn cut_text(text: &mut String) -> bool {
     cut(text, MAX_TEXT_BYTES)
 }
 
+/// Il testo e le risorse di un permesso si mostrano per intero? Quello che la card taglierebbe
+/// non si puo' concedere dalla chat: chi risponde deve aver letto tutto.
+pub fn permission_is_shown_whole(summary: &str, resources: &[String]) -> bool {
+    summary.len() <= MAX_TEXT_BYTES
+        && resources.len() <= MAX_RESOURCES
+        && resources.iter().all(|resource| resource.len() <= MAX_TEXT_BYTES)
+}
+
 fn cut_all(texts: &mut [String]) {
     for text in texts {
         cut_text(text);

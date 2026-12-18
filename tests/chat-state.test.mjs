@@ -148,7 +148,7 @@ describe("chatFormat: permessi e testi", () => {
 
   it("permissionStateLabel: aperto = null", () => {
     assert.equal(permissionStateLabel({ kind: "open" }), null);
-    assert.equal(permissionStateLabel({ kind: "expired" }), "Scaduto");
+    assert.equal(permissionStateLabel({ kind: "expired" }), "Non più in attesa");
     assert.equal(permissionStateLabel({ kind: "in-terminal" }), "Da rispondere nel terminale");
     assert.equal(permissionStateLabel({ kind: "answered", decision: "once" }), "Consentito");
     assert.equal(permissionStateLabel({ kind: "answered", decision: "always" }), "Consentito sempre");

@@ -188,6 +188,21 @@ impl ChatItem {
     pub fn terminal_question(id: String, prompt: String, choices: Vec<String>) -> Self {
         Self::Question { id, request: QuestionRequest::plain(prompt, choices), state: QuestionState::InTerminal }
     }
+
+    /// Un permesso o una domanda ancora aperti non aspettano piu'. `true` se lo erano.
+    pub fn expire(&mut self) -> bool {
+        match self {
+            Self::Permission { state, .. } if *state == PermissionState::Open => *state = PermissionState::Expired,
+            Self::Question { state, .. } if *state == QuestionState::Open => *state = QuestionState::Expired,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Una domanda lasciata al terminale: quando non aspetta piu' non ha altro da dire.
+    pub fn is_left_to_terminal(&self) -> bool {
+        matches!(self, Self::Question { state: QuestionState::InTerminal, .. })
+    }
 }
 
 /// Evento della chat: dall'adattatore all'hub e dall'hub al frontend.
@@ -284,6 +299,32 @@ mod tests {
         assert_eq!(wire(&PermissionState::InTerminal), json!({ "kind": "in-terminal" }));
         assert_eq!(wire(&ChatEvent::Closed { reason: None }), json!({ "kind": "closed", "reason": null }));
         assert_eq!(wire(&ChatEvent::Remove { id: "a".into() }), json!({ "kind": "remove", "id": "a" }));
+    }
+
+    #[test]
+    fn only_an_open_request_expires() {
+        let question = |state| ChatItem::Question {
+            id: "q".into(),
+            request: QuestionRequest::plain("Quale?".into(), Vec::new()),
+            state,
+        };
+        let permission = |state| ChatItem::Permission {
+            id: "p".into(),
+            tool: "shell".into(),
+            summary: String::new(),
+            resources: Vec::new(),
+            options: Vec::new(),
+            state,
+        };
+        let mut open = [question(QuestionState::Open), permission(PermissionState::Open)];
+        assert!(open.iter_mut().all(ChatItem::expire));
+        assert_eq!(open, [question(QuestionState::Expired), permission(PermissionState::Expired)]);
+        let answered = PermissionState::Answered { decision: PermissionDecision::Once };
+        let mut closed = [question(QuestionState::InTerminal), question(QuestionState::Expired), permission(answered)];
+        let before = closed.clone();
+        assert!(!closed.iter_mut().any(ChatItem::expire));
+        assert_eq!(closed, before);
+        assert_eq!(closed.map(|item| item.is_left_to_terminal()), [true, false, false]);
     }
 
     #[test]

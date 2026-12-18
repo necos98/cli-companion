@@ -179,8 +179,9 @@ export default function ChatView({
 
   const startup = useStore(runtimeStore, (s) => s[tabId]?.startup);
   // Cio' a cui si risponde da una scheda non va cercato nel terminale, e cosi' un dialogo di avvio riconosciuto.
-  const questions = useChatQuestions(tabId, workspaceId, chat.byId, features);
-  const unanswerable = awaitingAnswer && !questions.answerHere;
+  const questions = useChatQuestions(tabId, workspaceId, chat, features);
+  // Non tutti gli agenti avvisano di una domanda: se il turno è in corso basta la sua scheda.
+  const unanswerable = (awaitingAnswer || (working && questions.inTerminal)) && !questions.answerHere;
   const stuck = startup?.kind === "waiting" && startup.dialog === null;
   const peek = useTerminalPeek(tabId, !prelaunch && (unanswerable || stuck), chat.byId);
   const awaitingTerminal = unanswerable || isAnswering(peek);

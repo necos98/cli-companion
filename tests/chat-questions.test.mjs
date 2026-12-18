@@ -11,6 +11,7 @@ import {
   chooseOther,
   draftReply,
   fieldDraft,
+  hasTerminalQuestion,
   missingField,
   questionAnnouncement,
   questionHeading,
@@ -113,6 +114,18 @@ describe("la scheda di una domanda", () => {
     const closed = ["in-terminal", "expired"].map((kind) => item(open.request, { kind }));
     assert.equal(answerableQuestion(closed, YES), null);
     assert.equal(answerableQuestion([...closed, open], YES), open);
+  });
+
+  it("una domanda lasciata al terminale aspetta solo nell'ultimo scambio", () => {
+    const state = (...items) => [items.map((i) => i.id), Object.fromEntries(items.map((i) => [i.id, i]))];
+    const left = { ...item(ask([choice("x")]), { kind: "in-terminal" }), id: "q" };
+    const other = (kind) => ({ kind, id: kind });
+    assert.equal(hasTerminalQuestion(...state(other("user"), left)), true);
+    assert.equal(hasTerminalQuestion(...state(left, other("tool"), other("notice"))), true);
+    assert.equal(hasTerminalQuestion(...state(left, other("turn-end"))), false);
+    assert.equal(hasTerminalQuestion(...state(left, other("user"))), false);
+    assert.equal(hasTerminalQuestion(...state({ ...left, state: { kind: "expired" } })), false);
+    assert.equal(hasTerminalQuestion([], {}), false);
   });
 
   it("l'intestazione e l'annuncio dicono cosa si chiede, in breve", () => {

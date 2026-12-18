@@ -229,6 +229,19 @@ fn the_session_answers_the_questions_it_published() {
 }
 
 #[test]
+fn a_question_of_the_session_can_also_be_answered_in_the_terminal() {
+    let chat = chat(true);
+    let card = |state: QuestionState| upsert(ChatItem::Question { id: "q".to_string(), request: request(None), state });
+    chat.fake.chat.emit(card(QuestionState::Open));
+    // Non c'e' un hook da rilasciare: la scheda resta aperta finche' qualcuno risponde.
+    chat.hub.question_to_terminal(TAB, "q").unwrap();
+    assert_eq!(chat.card().1, QuestionState::Open);
+    chat.fake.chat.emit(card(QuestionState::Expired));
+    assert!(chat.hub.question_to_terminal(TAB, "q").is_err());
+    assert!(chat.hub.question_to_terminal(TAB, "mai vista").is_err());
+}
+
+#[test]
 fn a_secret_answer_reaches_the_hook_but_not_the_card() {
     let chat = chat(true);
     let mut secret = request(Some("c1"));

@@ -65,9 +65,9 @@ pub(super) fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str).filter(|text| !text.is_empty())
 }
 
-/// Il thread a cui appartiene una notifica.
+/// Il thread a cui appartiene un messaggio (`conversationId` nelle richieste della forma vecchia).
 pub(super) fn thread_of(params: &Value) -> Option<&str> {
-    str_of(params, "threadId")
+    str_of(params, "threadId").or_else(|| str_of(params, "conversationId"))
 }
 
 /// L'id di una richiesta del server come testo (e' un numero o una stringa).

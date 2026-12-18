@@ -36,7 +36,7 @@ pub use model::{
     ChatCommand, ChatEvent, ChatFeatures, ChatItem, ChatOrigin, ChatSessionUsage, ChatUsage, FileDiff, NoticeLevel,
     PermissionDecision, PermissionState, TodoEntry, TodoStatus, ToolStatus, TurnOutcome,
 };
-pub use normalize::cut;
+pub use normalize::{cut, permission_is_shown_whole};
 pub use opening::open_unattended;
 pub use outgoing::OutgoingMessage;
 #[cfg(test)]

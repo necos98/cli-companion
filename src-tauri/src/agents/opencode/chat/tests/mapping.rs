@@ -276,7 +276,7 @@ fn a_message_that_was_not_delivered_disappears() {
 }
 
 #[test]
-fn a_question_is_shown_and_goes_away_with_the_turn() {
+fn a_form_that_cannot_be_read_is_left_to_the_terminal_and_goes_away_with_the_turn() {
     let mut conversation = conversation();
     apply_json(
         &mut conversation,

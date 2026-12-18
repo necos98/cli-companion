@@ -891,10 +891,39 @@ state: `Open`, `Answered { reply }`, `InTerminal`, `Expired`. There are three ca
   most `QUESTION_WAIT`. If the chat's source also sees the call, use `question_card_id(<call id>)` for its item:
   both update the same card, and an answered card is never reopened.
 - The answer goes through the agent's server: emit the item as `Open` and handle `ChatCommand::ReplyQuestion`
-  in `ChatSession::send`.
+  in `ChatSession::send`. When the server accepts the answer, update the card with `QuestionState::answered`,
+  which removes the secrets.
 
 The core validates request and reply (`chat/question_rules.rs`); the adapter only translates. Mark as `secret`
 a field that looks like a password or a token: its value reaches the agent but is removed from the card.
+
+Rules for an adapter that answers through a server:
+
+- *All or nothing.* Emit the item as `Open` only if you could read every field and `check_request` accepts it.
+  Otherwise emit `ChatItem::terminal_question(..)`: the chat must not send an answer to something it didn't
+  show. `agents/form_values.rs` (fields, options, typed values) and `agents/mcp_form.rs` (schemas of the MCP
+  servers) do the translation and are shared: use them instead of writing it again.
+- *Closed elsewhere.* When another client answers, the turn ends, or the connection drops, close what is
+  still open: `ChatItem::expire()` leaves the card readable, and a question left to the terminal
+  (`is_left_to_terminal()`) is removed. After a reconnection show only what the server still has pending.
+- *Unknown requests.* Don't drop them and don't approve them: emit a `Notice` with the name of the request and
+  a terminal question.
+- *Consents* (a command, a file change, extra permissions, a tool of an MCP server) are `Permission` items, not
+  questions. Offer only the decisions the request admits. If `permission_is_shown_whole` says the content
+  doesn't fit, or a part of it has an unknown form, offer only `Reject`.
+
+The terminal pane opens by itself when the agent waits and there's no card to answer: on the `needs-input`
+hook, or on a terminal question of the turn in progress for an agent that has no such hook
+(`hasTerminalQuestion` in `src/lib/chatQuestions.ts`).
+
+What is answered from the chat and what goes to the terminal pane, agent by agent:
+
+| Agent | Answered from the chat | Terminal pane |
+| --- | --- | --- |
+| Claude Code | permissions, `AskUserQuestion`, plans, simple MCP forms, the questions of a worker | MCP forms with other fields or with an address to open; every dialog when the chat isn't in view |
+| OpenCode | permissions, forms with declared fields (table in its section) | forms with a field the chat can't show or check; every form if the server lacks the `form` routes |
+| Pi | nothing (Pi has no permissions) | every dialog of the extensions |
+| Codex | commands, file changes, extra permissions, old approvals, MCP tools, `requestUserInput`, simple MCP forms (table in its section) | MCP requests with other modes, fields or metadata; unknown requests |
 
 **Permissions from hooks** (`chat/permissions.rs`, waits in `chat/held.rs`). An admitted `permission-request` first reaches the
 frontend and automation as `needs-input` (orange dot, "Needs you"), then `IpcHandler::permission_request`,
@@ -1434,7 +1463,7 @@ side appears in the other, and a permission is answered from both. Code: `agents
 provisional id, which the server event replaces; if the server refuses, it disappears). Interrupt: `POST
 .../interrupt`. Permission: `POST .../permission/<request>/reply` with `{"decision":"once|always|reject"}`
 [tested]: the card has the three replies, and closes on `permission.replied` even if the reply came from
-the TUI. `features()` says `permission_reply` and `interrupt`. Attachments arrive as paths in the text
+the TUI. Question: see below. `features()` says `permission_reply`, `question_reply`, and `interrupt`. Attachments arrive as paths in the text
 (`send_message`'s base behaviour).
 
 **Mapping** (`mapping.rs`, live events; `history.rs`, history). `session.text.*` and
@@ -1445,9 +1474,31 @@ start of a tool); `session.tool.called/progress/success/failed` → `Tool` with 
 `permission:hook:`); `session.usage.updated` → `TurnEnd` usage; `session.execution.started/succeeded/
 failed/interrupted` → end of turn (closes streaming text, in-progress tools, open permissions and
 questions); `session.retry.scheduled`, `session.compaction.started` → `Notice`; `form.created` →
-`Question` (answered in the terminal); `session.inbox.enqueued` → `User` (`Chat` if it matches a message
+`Question`, closed by `form.replied`/`form.cancelled`; `session.inbox.enqueued` → `User` (`Chat` if it matches a message
 written from the chat, otherwise `Terminal`). **Unknown events are ignored**, as are fields: all the
-knowledge of the names is in `wire.rs` (multiple names per field, never an error).
+knowledge of the names is in `wire.rs` (multiple names per field, never an error). The exception is an unknown
+`*.asked` event: it's a request, so it becomes a notice and a terminal question.
+
+**Questions** (`forms.rs`, `mapping/requests.rs`). OpenCode asks with a *form*: a title and one or more fields
+(`Form.Info` in the server's OpenAPI). The chat shows them all and answers with `POST
+/api/session/<id>/form/<form>/reply` and `{"answer":{"<key>": <value>}}`; Decline and Cancel are both `DELETE
+/api/session/<id>/form/<form>`, the only refusal the server has. The forms opened before the chat connected
+come from `GET /api/session/<id>/form`, read again at every reconnection.
+
+| Field | From the chat | Terminal pane |
+| --- | --- | --- |
+| `string` | text with length limits and the `email`, `uri`, `date` formats; a choice with `options`, plus free text with `custom` | `pattern`, `date-time`, text limits together with `options` |
+| `number`, `integer` | with whole limits | limits with decimals or infinite |
+| `boolean` | Yes / No | |
+| `multiselect` | the options, plus free text with `custom` | `minItems` above 1, `maxItems` below the number of options |
+| `external` (an address to open) | | always |
+| any type with `hidden` or a `when` condition, an unknown type or property | | always |
+
+One field for the terminal sends the **whole form** there. The server's outcomes: 2xx closes the card as
+answered; 409 or `FormNotFoundError` means someone else closed it; 400 keeps the card open with the error; a
+404 without the server's error name, or a 405, means the route doesn't exist, and from then on the questions
+go to the terminal pane. If `GET .../form` already says so, no card is offered at all. The placeholder of a field
+and several default options of a `multiselect` aren't shown.
 
 **Losses and limits.**
 
@@ -1462,8 +1513,7 @@ knowledge of the names is in `wire.rs` (multiple names per field, never an error
 - A session requested with `--session` isn't verified: if the server doesn't know it, the TUI creates
   it, as always, and the chat stays on the old one.
 - A hand-typed `opencode` in the terminal, a custom launch, and workers (task T5) remain without chat.
-- The server's experimental functions (voice, artifacts) and the questions (`form`) remain out: they're
-  answered in the terminal.
+- The server's experimental functions (voice, artifacts) remain out.
 - An app that exits badly (crash) leaves its tabs' servers alive: they listen only on `127.0.0.1` and
   with their password.
 - The plugin still sends `permission-request` to the app; the core doesn't hold it as a card (OpenCode's
@@ -1521,9 +1571,13 @@ data folder). Manual checklist left:
       and one resumed after restart show the same session in the TUI and the chat; a message written from
       one side appears in the other; text and reasoning stream; a tool shows input, output, and diff; a
       permission card (Allow once / always / Deny) unblocks the agent and closes even if answered from
-      the TUI; Interrupt stops the turn; closing the tab makes the `opencode serve` process disappear
+      the TUI; a question with several fields is completed from the chat, closes when it's answered in the TUI,
+      and is still there if the chat is opened after it was asked; Interrupt stops the turn; closing the tab makes the `opencode serve` process disappear
       (Task Manager); with `CLI_COMPANION_OPENCODE_SSE_LOG` the real events are logged to replace the
       fixtures.
+
+The questions (`form`) are written from the server's OpenAPI (`https://opencode.ai/v2/openapi.json`, read in
+December 2026) and tested only with the fake server: OpenCode wasn't installed on the PC.
 
 ### Sources
 
@@ -1735,7 +1789,8 @@ app (PiChat) --TCP 127.0.0.1:<bridge port>, first line {"key":..}--> bridge
    `bashExecution`, `custom`, `summary`), `delta` (text or reasoning, grouped per 40 ms),
    `tool_start`/`tool_update`/`tool_end` (partial results at most every 250 ms; calls made by another
    tool, with `parentToolCallId`, are ignored), `settled` (from `agent_settled`), `compaction` (from
-   `session_compact` and `session_compact_failed`), `prompt`/`prompt_end` (from `ui_prompt_*`), and
+   `session_compact` and `session_compact_failed`), `prompt`/`prompt_end` (from `ui_prompt_*`; a dialog
+   still open is sent again with the history), and
    `error`. Every text has a cap (32 KiB, output 32 KiB, arguments 64 KiB, diff 96 KiB) and a line over
    1 MB (in bytes) isn't sent.
 4. **Mapping** (`mapping.rs`, pure). The ids come from Pi, so history and live talk about the same
@@ -1755,8 +1810,17 @@ app (PiChat) --TCP 127.0.0.1:<bridge port>, first line {"key":..}--> bridge
    disappears the chat says so and reconnects at the next `hello`; if after 5 s it has never connected it
    warns that the active extension is needed (Pi already open before the app update: it must be
    restarted).
-7. **What's lost.** Extensions' dialogs (`ctx.ui.*`) stay in the terminal (the chat shows a question
-   "answer in the terminal"); the model's new automatic retries (`auto_retry_*`) aren't extension events,
+7. **Questions.** Pi tells the extensions that a dialog (`ctx.ui.*`) opened and closed, but gives them no way to
+   answer the dialog of another one: `question_reply` is `false`. The chat doesn't simulate keys.
+
+   | Request | From the chat | Terminal pane |
+   | --- | --- | --- |
+   | dialog of an extension (`select`, `confirm`, `input`, `editor`...) | its title, in a card | the answer; the pane opens by itself |
+   | permissions | Pi has none | |
+
+   The card goes away when the dialog ends, however it ends, and when the link with Pi drops; if the dialog
+   is still open it comes back with the next history.
+8. **What's lost.** The model's new automatic retries (`auto_retry_*`) aren't extension events,
    so the model's error is seen as a notice and then the response; no permissions (Pi has none) nor
    todo; model, reasoning, and mode aren't changed from the chat (`live_controls` base). The session of a
    `pi` launched by hand outside a tab, or in RPC/JSON/print mode, has no chat.
@@ -1794,7 +1858,8 @@ the WSL environment.
 The chat (section 15) is written from the Pi 1.6 documentation (`docs/extensions.md`, `docs/json.md`,
 `docs/session-format.md`): the mapping tests' fixtures are built by hand on those formats and no model
 was called. To try in the app, with a low-cost model: text and reasoning streaming, an `edit` tool and a
-`write` one (diff), sending from the chat while Pi works (steer), interrupt, `/new` and `/resume` with the
+`write` one (diff), a dialog of an extension (the pane opens and closes), sending from the chat while Pi works
+(steer), interrupt, `/new` and `/resume` with the
 chat open, Pi in WSL.
 
 ## Reference integration n. 4: Codex
@@ -1888,8 +1953,28 @@ that the server element replaces. Interrupt: `turn/interrupt` (no turn = nothing
 reply to the server request with the same `id` (`accept` / `acceptForSession` / `decline`); the card's
 options come from `availableDecisions` (the persistent rules, `acceptWithExecpolicyAmendment` and
 `applyNetworkPolicyAmendment`, are **not** shown) and the card closes on `serverRequest/resolved` even if
-the reply came from the TUI. Extra permissions, questions to the user (`requestUserInput`, elicitation),
-and legacy requests are `Question`: they're answered in the terminal.
+the reply came from the TUI.
+
+**Requests to the user** (`approvals.rs`, `grants.rs`, `questions.rs`, `mapping/requests.rs`). The answers follow
+the schemas of `codex app-server generate-json-schema --experimental`. Every request keeps its JSON-RPC `id`
+until someone answers (`serverRequest/resolved`), the turn changes, or the connection drops; the server sends the
+pending ones again after `thread/resume`.
+
+| Request | From the chat | Terminal pane |
+| --- | --- | --- |
+| `item/commandExecution/requestApproval` | permission card with the command, the folder, the network host and the extra permissions it asks for; the decisions in `availableDecisions` | |
+| `item/fileChange/requestApproval` | permission card with the files and the folder it opens for writing | |
+| `item/permissions/requestApproval` | permission card with one line per grant (network, each path and its access); Once = this turn, Always = this session; the answer gives back exactly the profile shown | |
+| `execCommandApproval`, `applyPatchApproval` (old form) | permission card with the command or the whole diff | |
+| `mcpServer/elicitation/request` that asks the consent for a tool | permission card with the tool and its parameters; Always only if the server admits `session` | |
+| `item/tool/requestUserInput` | all the questions, with options, free text (`isOther`) and secrets (`isSecret`) | questions without an id or a text, or over the limits of the chat |
+| `mcpServer/elicitation/request`, mode `form` | text, number, yes/no, single and multiple choice; accept, decline, cancel | other fields, patterns, limits on how many options; a form with metadata |
+| `mcpServer/elicitation/request`, modes `url`, `openai/form`... | | always |
+| a request with an unknown name | a notice with its name | always, and never approved |
+
+A permission whose content is missing, has an unknown form, or doesn't fit in the card can only be denied, and
+the card says so. Free text goes back as the TUI writes it: `user_note: <text>`, after `None of the above` when
+the question has options. The requests meant for the program (`item/tool/call`, `currentTime/read`...) are ignored.
 
 **Live controls with a session open** (`live_controls`: model, reasoning, and mode are all live).
 `thread/settings/update` applies the choice immediately to the thread, so also to the next message
@@ -1932,7 +2017,7 @@ identical notice isn't repeated. **Unknown notifications and fields are ignored*
 - An app that exits badly (crash) leaves its tabs' servers alive: they listen only on `127.0.0.1` and
   with their token.
 - With a real account's data the server can send things not seen here (a real model's `apply_patch`, a
-  long command's streaming output, raw reasoning, `requestUserInput`).
+  long command's streaming output, raw reasoning).
 
 **Fixtures.** `agents/codex/chat/tests/fixtures/*.jsonl` are real Codex 0.178.0 streams recorded with a
 local fake provider (`codex app-server` with `model_provider` on `127.0.0.1`, temporary `CODEX_HOME`): a
@@ -1965,6 +2050,13 @@ clients on the same server (thread discovery, `no rollout found`, resume, pendin
 `experimentalApi`, `item/fileChange/*` with `apply_patch` (new, modified, removed file) and their
 approval, errors with retries, the `-c` overrides passed through `cmd /c` (MCP, four hooks) and the trust
 with `hooks.state` (the hooks start), the fingerprint's equality between `-c` and `config.toml`.
+
+The answers to the user's requests were verified with the server of Codex 0.167.0-alpha.4.1 on Windows
+(`app-server` on stdio, fake provider, temporary `CODEX_HOME`, features `default_mode_request_user_input` and
+`request_permissions_tool` turned on): two questions with an option and a free text, extra permissions for the
+session, the consent for an MCP tool, and the form of an MCP server. Their requests are the fixture
+`requests.jsonl`. The schemas of these answers are the same in the sources of 0.178.0. The old approvals
+(`execCommandApproval`, `applyPatchApproval`) were tested only with the fake server.
 
 **To try in the app** (it couldn't be compiled nor open a PTY): the `--remote` TUI in the app's PTY
 (ConPTY) with resizing and Ctrl+C; the rewritten line (also a resume and with `--model`/`-c
