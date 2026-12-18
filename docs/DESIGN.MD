@@ -107,11 +107,11 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `agents` | `platform`, `validate`, `wsl`, `net`, `ttl_cache`, `chat` (only the model types exchanged by the `ChatBridge` contract) (+ `launch_settings` in the Tauri commands only) | `workspaces`, `board`, `automation`, `ipc` |
 | `workspaces` | `agents` (contract types), `validate`, `platform`, `store`, `wsl` (+ `automation` in the commands only, to realign the scheduler) | `board`, `ipc`, `pty` |
 | `board` | `workspaces` (`Delivery`, `Workspace`, `SettingsPatch`), `agents` (the default agent), `validate`, `store` | `automation`, `ipc`, `pty`, `mcp`, `tauri` |
-| `chat` | `agents` (the `ChatBridge` contract and `registry::find`), `pty` (`workspace_of_tab`), `workspaces` (`WorkspaceStore`, for the tab's `Target`), `ipc` (`is_valid_tab_id`) | `automation`, `board` |
+| `chat` | `agents` (the `ChatBridge` contract and `registry::find`), `pty` (`workspace_of_tab`), `workspaces` (`WorkspaceStore`, for the tab's `Target`), `ipc` (`is_valid_tab_id`, the hook payload and event names) | `automation`, `board` |
 | `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `platform` | `automation`, `board`, `workspaces` |
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
-| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` depends on `telegram` |
+| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` depends on `telegram` |
 | `mcp` | `automation` (`Role`, `Gates`, `lock`, method names), `agents`, `workspaces`, `project` (operation names and limits, in the `propose_project_changes` schema), `ipc` (RPC client) | `tauri` |
 | `project` | `store`, `validate` (typed errors, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX`, and `id_from_title`: the task id rule; the `TaskStatus` of linked tasks), `workspaces` (`Workspace` for the switch, `WorkspaceStore` in the commands to know whether the workspace exists, `now_millis`, `de_double_option`); the tasks linked to the goals come from a `TaskSource` registered by `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; only `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` on workspace removal), `automation` (MCP tools and tasks' goal, `automation/project.rs`), and `mcp` (tool schema) depend on `project` |
 
@@ -173,7 +173,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `attachments/` | the files attached to a session: save, list, and cleanup, in an app data folder and never in the user's repository. Extracted in 0.32 from the Agents HUB attachments, which no longer exist |
 | `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. It holds the Telegram bot's token (`telegram/`) and deletes at startup the Agents HUB key and the old connectors' secrets (`legacy_cleanup`) |
 | `dictation/` | local voice dictation for the chat composer (Windows): consented download of whisper.cpp and its models, verification, transcription in a separate process, settings in `dictation.json` |
-| `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, commands, decisions taken from the phone (`actions/`), settings in `telegram.json`, log of the decisions in `telegram-actions.json`, token in the keychain |
+| `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, commands, decisions taken from the phone and the chat with an open session (`actions/`), settings in `telegram.json`, log of the decisions in `telegram-actions.json`, token in the keychain |
 | `wav.rs` | the PCM WAV parser shared by `notify_sounds/` and `dictation/`; each module applies its own limits |
 | `user_skills.rs`, `user_skills/` | the user's global skills: store and synchronisation into the agents' folders |
 | `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | clickable toast (Windows), CLI update check, HTTP client via `curl` (`net/private_call.rs` for calls whose URL is secret), expiring cache, file logging |
@@ -291,6 +291,8 @@ ChatSession::send  ◀──── ChatHub ◀──── chat_send / chat_inte
    (`ChatSession::on_frame`); the chat connects to it and events and commands travel on that
    connection. No socket starts from the agent, so it also works with the agent in WSL (wiki, Pi
    section 15).
+7. A chat can also be driven from outside the window (today, from Telegram): see "Driving a chat from
+   afar" under `chat/`.
 
 ### Hook → event
 
@@ -586,7 +588,9 @@ unreadable workspace is excluded and reported without losing the others).
   `PermissionDecision`…; `ChatCommand` is Rust-only), `limits.rs` (the limits), `normalize.rs`
   (trimming on a character boundary), `state.rs` (`ChatState`: the ordered per-tab list,
   `apply(event) -> events to forward`, pure), `hub.rs` (`ChatHub`: one chat per tab, no `AppHandle`,
-  tested with the `FakeIntegration`), `commands.rs` (`chat_open`, `chat_send`, `chat_interrupt`,
+  tested with the `FakeIntegration`; `hub/live.rs` is the live conversation of a tab, `hub/afar.rs` who
+  drives it from outside the window), `opening.rs` (from a tab to its `ChatContext`), `turns.rs`,
+  `terminal_gate.rs`, `sessions.rs` (see "Driving a chat from afar"), `commands.rs` (`chat_open`, `chat_send`, `chat_interrupt`,
   `chat_reply_permission`, `chat_close`), `launch.rs` and `launch_book.rs` (the launch with a support
   process: `chat_stage_launch`, `chat_launch_command`, `prepare_launch`, `release_launch`;
   `LaunchBook` remembers which tabs announced it and which agent prepared them), `tests/`.
@@ -602,6 +606,24 @@ unreadable workspace is excluded and reported without losing the others).
   with another agent, or if the source already sent `Closed`, it closes the previous session and
   opens a new one. Closing a chat, the hub sends `Closed` to the frontend (if the source hadn't
   already), so the view knows it's over.
+
+**Driving a chat from afar** (`hub/afar.rs`). The frontend keeps the only event channel of a tab; whoever
+writes from outside never takes it.
+- *Open sessions* (`sessions.rs`). Titles and states are computed by the frontend, so it publishes the list
+  (`stores/openSessions.ts`, `app/openSessions.ts` → `chat_sessions_publish`) whenever it changes. It stays
+  in memory, and holds only tabs whose agent has the chat and has been started.
+- *Opening.* `open_unattended` opens the chat of a tab that nobody has opened yet and leaves an attached
+  channel alone. A frontend that arrives later gets the whole conversation in its `Snapshot`.
+- *Waiting for the reply* (`turns.rs`). `send_from_afar` registers a watcher, at most one per tab, and
+  returns a `TurnWatch`. The hub updates it before forwarding the same events to the frontend, without I/O
+  and without waiting for its reader: a slow or stuck one delays nothing. It finds the sent message by its
+  text and not by its id, because ids can change in the `Snapshot` after a reconnection, then gives the
+  last text of the turn exactly once. If the chat closes it waits 30 s for it to reopen. Dropping or
+  cancelling the watch removes the watcher.
+- *Never into a dialog* (`terminal_gate.rs`). For some agents a message is keystrokes in the terminal, and
+  an Enter could approve a permission. `send_from_afar` refuses when a hook said the agent waits for an
+  answer, a request is held, or a permission card is open. `on_permission_request` does the opposite
+  check: it lets a write already started finish (at most 5 s) before the agent shows its dialog.
 
 ### `ipc/` — the agent notification channel
 
@@ -1514,11 +1536,12 @@ chooses model and language and frees the disk space.
 ### `telegram/` — personal Telegram link
 
 A bot the user owns sends alerts about the queues, answers a few commands (`/stato`, `/workspace`,
-`/coda`, `/attesa`, `/aiuto`) and takes the user's decisions, for a single account. Off until a token is
+`/coda`, `/attesa`, `/aiuto`), takes the user's decisions and, with a switch of its own, carries on the
+chat with an open session (`/sessioni`, `/ferma`, `/esci`), for a single account. Off until a token is
 entered in Settings → App → Telegram. It only works while the app is open and the PC is on, and messages
 go through Telegram's servers: they carry workspace names, task titles, summaries, the workers' questions,
-the text of a proposal when its detail is opened and, with the permissions switch on, the command an
-agent wants to run.
+the text of a proposal when its detail is opened, with the permissions switch on the command an agent
+wants to run, and with the chat switch on the messages and the agents' replies.
 
 **Boundaries.** The module sits above `automation`, which doesn't know it: `TauriHost` reports board
 changes and Project proposals to the `ActivityObserver` registered by `telegram::init`
@@ -1535,7 +1558,7 @@ and reports only the exit code. `cancel` kills the running curl; the processes a
 **Token.** Only in the OS keychain, account `telegram-bot-token` (`token.rs`), which `legacy_cleanup`
 never touches. `BotToken` has a redacted `Debug`; API errors (`api.rs`) are fixed classes without
 Telegram's text. The token never goes back to the frontend. `telegram.json` holds the bot's id and
-username, the linked account, the chosen alerts, the permissions switch and the update offset.
+username, the linked account, the chosen alerts, the permissions and chat switches and the update offset.
 Disconnecting deletes the token first: if the keychain refuses, nothing changes.
 
 **Pairing** (`pairing.rs`). The app shows an 8-character one-time code (5 minutes, 5 wrong attempts). The
@@ -1596,8 +1619,31 @@ that Telegram account can authorize commands on the PC, and the page says so. `t
 With the switch on, the "permission waiting" alert of a worker says that the request may follow with its
 buttons: the alert comes from the board, which doesn't know whether the agent's hook can be answered.
 
+**Chat with an open session** (`actions/sessions.rs`, `session_actions.rs`, `session_texts.rs`). A switch of
+its own (`remote_chat`), off by default and off again when the account or the bot changes: messages command
+an agent on the PC and its replies go through Telegram's servers, and the page says so. It can't open
+sessions, send attachments, or change model or permissions.
+- *Choosing.* `/sessioni` lists the open sessions (workspace, title, state) with a button each. The choice
+  is explicit, lives in memory and expires after 30 minutes without use; a message, `/ferma` and a reply
+  count as use. `/esci` leaves it. Without a choice a text goes to nobody, and the user is told.
+- *Sending.* The session is read again first. If it is closed, working, waiting for an answer in the
+  terminal or on a card, or if its worker has an open question, nothing is sent: the reply says why and
+  quotes the beginning of the text. Otherwise the message goes through the hub (see "Driving a chat from
+  afar") and `user-replied` marks the tab as working.
+- *The reply.* A `telegram-reply` thread per message waits for the end of the turn (at most 12 hours) and
+  sends only its final text, headed by workspace and session: no reasoning, tool output or file contents.
+  Past 12,000 characters it points to the app. It arrives once, even after `/esci`, then with a
+  button to choose the session again.
+- *Worker or session?* While the user is writing an answer to a worker, or if a worker's question was shown
+  after the last message to the session, a text could be for either: the user is asked, and nothing
+  leaves before the tap. An answer to a question that has closed or expired doesn't go to the session.
+  A text that starts with `/` is always a command.
+- *`/ferma`* interrupts the turn if the agent declares it (`ChatFeatures::interrupt`), otherwise says so.
+- *Switching off*, unlinking or closing the app forgets the choice, voids the buttons and cancels the
+  waits: no watcher stays in the hub, and actions already queued don't run.
+
 **Sending** (`sender.rs`, `outbox.rs`). One message every 1.1 s from a queue of at most 100, which drops the
-oldest. All dynamic text is escaped (`message.rs`) and long lists are split between lines, up to 8 parts;
+oldest. All dynamic text is escaped (`message.rs`) and long texts are split between lines, up to 8 parts;
 if Telegram rejects the HTML the same part goes out as plain text. Buttons go under the last part, and an
 outcome replaces the message that carried them (a new message if it can no longer be edited). If the
 network drops between delivery and reply, that message can arrive twice.
@@ -2000,7 +2046,8 @@ src/
   (see "`store/`").
 - The Telegram link lives inside the app: with the app closed or the PC off there are no alerts, and
   the commands sent meanwhile are skipped. One bot and one account. After a restart the buttons already
-  sent no longer work: `/attesa` and `/coda` send new ones.
+  sent no longer work: `/attesa` and `/coda` send new ones. The session chosen for the chat is forgotten too,
+  and a reply still awaited isn't sent: it is in the app.
 - Voice dictation is Windows-only: the app pins only the official Windows x64 build of whisper.cpp.
 - JS bundle ~1.2 MB (React, xterm.js, React Flow): acceptable for a desktop app, code-splitting worth
   evaluating if it grows.

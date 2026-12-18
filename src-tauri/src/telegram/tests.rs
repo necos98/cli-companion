@@ -19,6 +19,7 @@ mod actions;
 mod listening;
 mod permissions;
 mod service;
+mod sessions;
 
 /// Il portachiavi finto, visibile anche al test, con un guasto a richiesta.
 #[derive(Default)]

@@ -2,7 +2,7 @@
 //! della sessione: impostazioni, abbinamento, salute. Decide anche cosa rispondere a
 //! un messaggio. Nessun lock resta preso durante una chiamata di rete.
 
-use super::actions::{ActionDesk, Draft, SharedClock};
+use super::actions::{chat_off, only_text, ActionDesk, Draft, SharedClock};
 use super::bot_commands::{admit, may_tap, Admission, BotCommand};
 use super::message::Message;
 use super::pairing::{Claim, Pairing, CODE_LEN};
@@ -67,6 +67,7 @@ impl Link {
             pairing_ended,
             alerts: config.alerts,
             remote_permissions: config.remote_permissions,
+            remote_chat: config.remote_chat,
             blocked: condition.blocked,
         }
     }
@@ -190,16 +191,35 @@ impl Link {
             BotCommand::Workspaces => texts::workspaces(&self.app.overview()),
             BotCommand::Queue => return vec![self.actions.queue(texts::queue(&self.app.overview()))],
             BotCommand::Waiting => return self.actions.waiting(),
+            BotCommand::Sessions | BotCommand::Leave | BotCommand::Interrupt if !self.settings.get().remote_chat => {
+                chat_off()
+            }
+            BotCommand::Sessions => return vec![self.actions.sessions()],
+            BotCommand::Leave => self.actions.leave_session(),
+            BotCommand::Interrupt => match self.actions.interrupt_session(message.chat_id) {
+                Some(answer) => answer,
+                None => return Vec::new(),
+            },
             BotCommand::Help => texts::help(),
-            // Un comando sbagliato non diventa mai la risposta a un worker.
-            BotCommand::Unknown if !message.text.starts_with('/') && self.reply(message) => return Vec::new(),
+            // Un comando sbagliato non diventa mai un messaggio per un agente.
+            BotCommand::Unknown if !message.text.starts_with('/') => return self.written(message),
             BotCommand::Unknown => texts::unknown_command(),
         };
         vec![answer.into()]
     }
 
-    /// Il testo risponde a una domanda scelta poco fa?
-    fn reply(&self, message: &PrivateMessage) -> bool {
-        self.actions.text(message.chat_id, &message.text)
+    /// Cio' che non e' un comando: la risposta a una domanda scelta poco fa o, con la chat
+    /// accesa, un messaggio per la sessione scelta.
+    fn written(&self, message: &PrivateMessage) -> Vec<Draft> {
+        let remote_chat = self.settings.get().remote_chat;
+        if message.text.is_empty() {
+            return if remote_chat { vec![only_text().into()] } else { Vec::new() };
+        }
+        if remote_chat {
+            self.actions.text_with_sessions(message.chat_id, &message.text);
+        } else if !self.actions.text(message.chat_id, &message.text) {
+            return vec![texts::unknown_command().into()];
+        }
+        Vec::new()
     }
 }

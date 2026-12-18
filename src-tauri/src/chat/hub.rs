@@ -3,7 +3,11 @@
 //! richieste di permesso degli hook come card, finche' la chat e' in vista, o per
 //! chi decide lontano dal PC (`permissions`, `remote`). Non conosce Tauri ne'
 //! quale agente c'e' dietro: i comandi gli passano il contratto e la chiusura che
-//! inoltra gli eventi, cosi' si prova con un agente finto.
+//! inoltra gli eventi, cosi' si prova con un agente finto. Oltre al canale del
+//! frontend, chi guida la chat da lontano puo' aspettare una risposta (`afar`).
+
+mod afar;
+mod live;
 
 use super::launch_book::LaunchBook;
 use super::limits::{MAX_SEND_BYTES, MAX_TRANSCRIPT_HINTS, MAX_TRANSCRIPT_PATH_BYTES};
@@ -13,8 +17,10 @@ use super::permissions::{
     final_state, is_hook_card, permission_card, remote_verdict, verdict_of, PermissionDesk, PermissionPrompt,
 };
 use super::remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision, RemoteSlot};
-use super::state::ChatState;
+use super::sessions::SessionDirectory;
 use crate::agents::{ChatBridge, ChatContext, ChatSession, ChatSink, Effort, PermissionMode, PermissionVerdict};
+pub use afar::AfarError;
+use live::{Afar, Live};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,46 +31,8 @@ pub type ChatOutput = Arc<dyn Fn(ChatEvent) + Send + Sync>;
 
 const KIB: usize = 1024;
 
-/// Stato di un tab condiviso col sink dell'adattatore, che vive su altri thread.
-struct Live {
-    state: Mutex<ChatState>,
-    /// `None` finche' il primo `Snapshot` non e' partito: niente deve precederlo.
-    output: Mutex<Option<ChatOutput>>,
-}
-
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl Live {
-    fn new() -> Self {
-        Self { state: Mutex::default(), output: Mutex::new(None) }
-    }
-
-    /// Applica un evento della sorgente e inoltra il risultato. L'inoltro avviene
-    /// col lock dello stato in mano: e' quello che mantiene l'ordine fra thread
-    /// diversi, e l'invio sul canale non blocca.
-    fn dispatch(&self, event: ChatEvent) {
-        let mut state = lock(&self.state);
-        let events = state.apply(event);
-        self.forward(events);
-    }
-
-    /// Da chiamare con il lock dello stato in mano.
-    fn forward(&self, events: Vec<ChatEvent>) {
-        let Some(output) = lock(&self.output).clone() else { return };
-        events.into_iter().for_each(|event| output(event));
-    }
-
-    /// Il nuovo canale sostituisce il vecchio e riceve subito lo stato attuale.
-    fn attach(&self, output: ChatOutput) {
-        let state = lock(&self.state);
-        *lock(&self.output) = Some(Arc::clone(&output));
-        output(state.snapshot());
-        if let Some(event) = state.usage_update() {
-            output(event);
-        }
-    }
 }
 
 struct ChatTab {
@@ -101,6 +69,9 @@ pub struct ChatHub {
     hints: Mutex<HashMap<String, TranscriptHint>>,
     permissions: PermissionDesk,
     remote: RemoteSlot,
+    afar: Afar,
+    /// Le sessioni aperte come le mostra l'app.
+    pub sessions: SessionDirectory,
     pub(super) launches: LaunchBook,
 }
 
@@ -124,13 +95,14 @@ impl ChatHub {
             }
             self.close(&tab_id);
         }
-        let tab = Arc::new(open_tab(bridge, agent_id, ctx)?);
+        let tab = Arc::new(open_tab(bridge, agent_id, ctx, self.afar.clone())?);
         tab.live.attach(output);
         // Due aperture concorrenti dello stesso tab: vince l'ultima, l'altra si chiude.
-        let displaced = lock(&self.tabs).insert(tab_id, Arc::clone(&tab));
+        let displaced = lock(&self.tabs).insert(tab_id.clone(), Arc::clone(&tab));
         if let Some(displaced) = displaced {
             displaced.shut_down();
         }
+        self.afar.watchers.reopened(&tab_id);
         Ok(tab.features)
     }
 
@@ -316,6 +288,8 @@ impl ChatHub {
         self.close(tab_id);
         lock(&self.hints).remove(tab_id);
         self.permissions.forget_tab(tab_id);
+        self.afar.gate.set_dialog(tab_id, false);
+        self.afar.watchers.forget(tab_id);
     }
 
     /// Ricorda l'ultimo transcript indicato da un hook del tab (sostituisce il
@@ -390,8 +364,8 @@ fn run(tab: &ChatTab, command: ChatCommand, what: &str) -> Result<(), String> {
 
 /// Apre la sorgente e ne allinea lo stato: la sessione e' la fonte di verita'
 /// del primo `Snapshot`.
-fn open_tab(bridge: &dyn ChatBridge, agent_id: &str, ctx: ChatContext) -> Result<ChatTab, String> {
-    let live = Arc::new(Live::new());
+fn open_tab(bridge: &dyn ChatBridge, agent_id: &str, ctx: ChatContext, afar: Afar) -> Result<ChatTab, String> {
+    let live = Arc::new(Live::new(ctx.tab_id.clone(), afar));
     let sink = {
         let live = Arc::clone(&live);
         ChatSink::new(move |event| live.dispatch(event))

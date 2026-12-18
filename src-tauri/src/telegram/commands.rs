@@ -59,6 +59,12 @@ pub async fn telegram_remote_permissions_set(app: AppHandle, enabled: bool) -> R
     with_service(app, move |service| service.set_remote_permissions(enabled)).await
 }
 
+/// Accende o spegne la chat con le sessioni aperte da Telegram.
+#[tauri::command]
+pub async fn telegram_remote_chat_set(app: AppHandle, enabled: bool) -> Result<TelegramStatus, String> {
+    with_service(app, move |service| service.set_remote_chat(enabled)).await
+}
+
 #[tauri::command]
 pub async fn telegram_send_test(app: AppHandle) -> Result<TelegramStatus, String> {
     with_service(app, TelegramService::send_test).await

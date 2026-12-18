@@ -49,11 +49,11 @@ impl Draft {
     }
 }
 
-fn one_per_row(choices: Vec<Choice>) -> Vec<Vec<Choice>> {
+pub(super) fn one_per_row(choices: Vec<Choice>) -> Vec<Vec<Choice>> {
     choices.into_iter().map(|choice| vec![choice]).collect()
 }
 
-fn label(icon: &str, text: &str) -> String {
+pub(super) fn label(icon: &str, text: &str) -> String {
     format!("{icon} {}", clip_with_ellipsis(text.trim(), LABEL_MAX))
 }
 
@@ -65,13 +65,28 @@ pub fn fingerprint(shown: &impl Serialize) -> String {
 
 // --- domande ---
 
-/// La domanda in attesa del task, con le risposte suggerite.
-pub fn question(message: Message, workspace_id: &str, task: &TaskView) -> Draft {
-    let Some(question) = &task.question else { return message.into() };
-    let about = QuestionRef {
+/// La domanda in attesa del task.
+pub fn question_ref(workspace_id: &str, task: &TaskView) -> Option<QuestionRef> {
+    let question = task.question.as_ref()?;
+    Some(QuestionRef {
         workspace_id: workspace_id.to_string(),
         task_id: task.task.id.clone(),
         question_id: question.id.clone(),
+    })
+}
+
+/// L'ultima domanda elencata da `waiting`.
+pub fn last_question(boards: &[WorkspaceBoard]) -> Option<QuestionRef> {
+    boards.iter().rev().find_map(|board| {
+        let tasks = board.view.tasks.iter().rev();
+        tasks.filter_map(|task| question_ref(&board.view.workspace_id, task)).next()
+    })
+}
+
+/// La domanda in attesa del task, con le risposte suggerite.
+pub fn question(message: Message, workspace_id: &str, task: &TaskView) -> Draft {
+    let (Some(question), Some(about)) = (&task.question, question_ref(workspace_id, task)) else {
+        return message.into();
     };
     let suggested = question
         .options

@@ -10,16 +10,20 @@ mod launch_book;
 mod limits;
 mod model;
 mod normalize;
+mod opening;
 pub(crate) mod outgoing;
 mod permissions;
 mod remote;
+mod sessions;
 mod state;
 mod terminal;
+mod terminal_gate;
 #[cfg(test)]
 mod tests;
+mod turns;
 
 pub use commands::*;
-pub use hub::ChatHub;
+pub use hub::{AfarError, ChatHub};
 pub use launch::*;
 pub use limits::{MAX_ID_BYTES, MAX_ITEMS, MAX_TODO_ITEMS};
 pub use model::{
@@ -27,7 +31,10 @@ pub use model::{
     PermissionDecision, PermissionState, TodoEntry, TodoStatus, ToolStatus, TurnOutcome,
 };
 pub use normalize::cut;
+pub use opening::open_unattended;
 pub use outgoing::OutgoingMessage;
 #[cfg(test)]
 pub use permissions::PermissionPrompt;
 pub use remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};
+pub use sessions::*;
+pub use turns::{TurnReply, TurnWatch, WatchCancel, WatchEnd, WatchLimits};

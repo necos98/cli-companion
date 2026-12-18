@@ -2,9 +2,10 @@
 //! le scritture vanno nel pty come se l'utente le digitasse, con gli stessi
 //! effetti di `pty_write` sull'automazione.
 
+use super::hub::ChatHub;
 use crate::agents::TerminalInput;
 use std::time::Duration;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 pub(super) struct TabTerminal {
     pub app: AppHandle,
@@ -29,9 +30,12 @@ impl TerminalInput for TabTerminal {
 
     fn write_after(&self, delay: Duration, data: Vec<u8>) {
         let (app, tab_id) = (self.app.clone(), self.tab_id.clone());
+        // Un permesso chiesto nel frattempo aspetta che la scrittura sia arrivata.
+        let pending = app.state::<ChatHub>().pending_write(&tab_id);
         crate::automation::defer(
             delay,
             Box::new(move || {
+                let _pending = pending;
                 if let Err(e) = write(&app, &tab_id, &data) {
                     log::warn!("chat: scrittura differita non riuscita nel tab {tab_id}: {e}");
                 }

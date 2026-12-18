@@ -2,16 +2,19 @@
 //! Nessun test di questo modulo usa la rete o il portachiavi vero.
 
 use super::overview::WorkspaceOverview;
-use super::port::{AppPort, Origin, WorkspaceBoard};
+use super::port::{AppPort, Origin, RemoteSession, WorkspaceBoard};
 use super::status::TelegramStatus;
 use super::token::BotToken;
 use super::transport::{NoReply, Reply, Transport};
+use crate::agents::testing::FakeIntegration;
+use crate::agents::{ChatContext, TerminalInput};
 use crate::automation::{AnswerError, QuestionRef};
 use crate::board::{
     AgentGate, Board, BoardView, FailCause, FailReason, Finished, Run, RunPhase, Task, TaskAction, TaskRef, TaskReport,
     TaskSpec, TaskState, WorkerActivity,
 };
-use crate::chat::{ChatHub, RemoteDecision};
+use crate::chat::{AfarError, ChatHub, OpenSession, RemoteDecision, TurnWatch};
+use crate::platform::Target;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -25,7 +28,7 @@ pub const STRANGER_ID: i64 = 2002;
 pub const NOW_MS: i64 = 1_800_000_000_000;
 
 /// Limite di un'attesa su un altro thread: scatta solo se il codice e' rotto.
-const PATIENCE: Duration = Duration::from_secs(20);
+pub const PATIENCE: Duration = Duration::from_secs(20);
 
 pub fn fake_token() -> BotToken {
     BotToken::parse(FAKE_TOKEN).unwrap()
@@ -194,6 +197,35 @@ pub struct FakeApp {
     /// L'esito delle prossime risposte a un worker.
     pub answer_error: Mutex<Option<AnswerError>>,
     pub hub: ChatHub,
+    /// L'agente di tutte le sessioni.
+    pub agent: FakeAgent,
+    /// Le sessioni aperte, tutte nel workspace `ws-1`.
+    pub sessions: Mutex<Vec<OpenSession>>,
+    /// I tab il cui agente ha ricevuto un messaggio: l'interfaccia li mostra al lavoro.
+    pub replied: Mutex<Vec<String>>,
+}
+
+pub struct FakeAgent(pub FakeIntegration);
+
+impl Default for FakeAgent {
+    fn default() -> Self {
+        Self(FakeIntegration::full("fake"))
+    }
+}
+
+struct NoTerminal;
+
+impl TerminalInput for NoTerminal {
+    fn write(&self, _: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn write_after(&self, _: Duration, _: Vec<u8>) {}
+}
+
+pub fn chat_context(tab_id: &str) -> ChatContext {
+    let terminal = Arc::new(NoTerminal);
+    ChatContext { tab_id: tab_id.to_string(), target: Target::Windows, transcript_path: None, terminal }
 }
 
 impl FakeApp {
@@ -270,6 +302,31 @@ impl AppPort for Arc<FakeApp> {
         let QuestionRef { workspace_id, task_id, question_id } = question;
         self.decisions.lock().unwrap().push(format!("answer {workspace_id}/{task_id}/{question_id}: {text}"));
         Ok(())
+    }
+
+    fn sessions(&self) -> Vec<RemoteSession> {
+        let sessions = self.sessions.lock().unwrap().clone();
+        let remote = |session: OpenSession| {
+            let at_rest = self.hub.is_at_rest(&session.tab_id);
+            RemoteSession { session, workspace_id: "ws-1".into(), workspace: "Alfa".into(), at_rest }
+        };
+        sessions.into_iter().map(remote).collect()
+    }
+
+    fn send_to_session(&self, session: &OpenSession, text: &str) -> Result<TurnWatch, AfarError> {
+        let (tab, agent) = (&session.tab_id, &session.agent_id);
+        self.hub.open_unattended(&self.agent.0, agent, chat_context(tab)).map_err(AfarError::Unavailable)?;
+        let watch = self.hub.send_from_afar(tab, text)?;
+        self.replied.lock().unwrap().push(tab.clone());
+        Ok(watch)
+    }
+
+    fn interrupt_session(&self, session: &OpenSession) -> Result<bool, String> {
+        self.hub.open_unattended(&self.agent.0, &session.agent_id, chat_context(&session.tab_id))?;
+        if !self.hub.can_interrupt(&session.tab_id) {
+            return Ok(false);
+        }
+        self.hub.interrupt(&session.tab_id).map(|()| true)
     }
 
     fn origin(&self, tab_id: &str, agent_id: &str) -> Origin {

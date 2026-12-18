@@ -3,7 +3,7 @@
 //! conosce soltanto il suo `ActivityObserver`.
 
 use super::overview::WorkspaceOverview;
-use super::port::{AppPort, Origin, WorkspaceBoard};
+use super::port::{AppPort, Origin, RemoteSession, WorkspaceBoard};
 use super::settings::Settings;
 use super::status::TelegramStatus;
 use super::transport::CurlTransport;
@@ -11,7 +11,10 @@ use super::TelegramService;
 use crate::agents::registry;
 use crate::automation::{self, ActivityObserver, AnswerError, AutomationState, QuestionRef, TauriHost};
 use crate::board::{BoardView, TaskAction, TaskRef};
-use crate::chat::{ChatHub, HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};
+use crate::chat::{
+    open_unattended, AfarError, ChatHub, HeldOutcome, HeldPermission, OpenSession, RemoteApprover, RemoteDecision,
+    TurnWatch,
+};
 use crate::secrets::OsKeyring;
 use crate::store::data_dir;
 use crate::workspaces::{Workspace, WorkspaceStore};
@@ -66,6 +69,29 @@ impl AppPort for TauriApp {
         automation::answer_worker(&self.0, question, text)
     }
 
+    fn sessions(&self) -> Vec<RemoteSession> {
+        self.0.state::<ChatHub>().sessions.list().into_iter().filter_map(|s| self.remote_session(s)).collect()
+    }
+
+    fn send_to_session(&self, session: &OpenSession, text: &str) -> Result<TurnWatch, AfarError> {
+        let tab_id = &session.tab_id;
+        open_unattended(&self.0, tab_id, &session.agent_id).map_err(AfarError::Unavailable)?;
+        let hub = self.0.state::<ChatHub>();
+        hub.wait_to_send(tab_id).map_err(AfarError::Unavailable)?;
+        let watch = hub.send_from_afar(tab_id, text)?;
+        automation::announce_reply(&self.0, tab_id);
+        Ok(watch)
+    }
+
+    fn interrupt_session(&self, session: &OpenSession) -> Result<bool, String> {
+        open_unattended(&self.0, &session.tab_id, &session.agent_id)?;
+        let hub = self.0.state::<ChatHub>();
+        if !hub.can_interrupt(&session.tab_id) {
+            return Ok(false);
+        }
+        hub.interrupt(&session.tab_id).map(|()| true)
+    }
+
     fn origin(&self, tab_id: &str, agent_id: &str) -> Origin {
         let ws = crate::pty::workspace_of_tab(&self.0, tab_id);
         let ws = ws.and_then(|id| self.0.state::<WorkspaceStore>().find(&id));
@@ -106,6 +132,14 @@ impl RemoteApprover for Approver {
 impl TauriApp {
     fn active_workspaces(&self) -> impl Iterator<Item = Workspace> {
         self.0.state::<WorkspaceStore>().all().into_iter().filter(|ws| !ws.archived)
+    }
+
+    /// `None` se il terminale non e' piu' vivo o il workspace e' archiviato.
+    fn remote_session(&self, session: OpenSession) -> Option<RemoteSession> {
+        let workspace_id = crate::pty::workspace_of_tab(&self.0, &session.tab_id)?;
+        let ws = self.0.state::<WorkspaceStore>().find(&workspace_id).filter(|ws| !ws.archived)?;
+        let at_rest = self.0.state::<ChatHub>().is_at_rest(&session.tab_id);
+        Some(RemoteSession { session, workspace_id, workspace: ws.name, at_rest })
     }
 
     /// `None` se il workspace e' stato tolto nel frattempo.

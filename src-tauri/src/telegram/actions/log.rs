@@ -23,6 +23,8 @@ pub enum ActionKind {
     StopTask,
     PauseQueue,
     ResumeQueue,
+    WriteToSession,
+    InterruptSession,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

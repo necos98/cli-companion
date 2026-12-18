@@ -154,6 +154,8 @@ impl TelegramService {
         if let Some(session) = slot.session.take() {
             session.cancel();
         }
+        drop(slot);
+        self.link.actions.end_session_chat();
     }
 
     /// Collega il bot di `raw_token`, dopo averlo provato. Bloccante (rete).
@@ -253,6 +255,20 @@ impl TelegramService {
         }
         self.link.settings.set_remote_permissions(enabled)?;
         self.link.release_permissions_if_off();
+        Ok(self.published())
+    }
+
+    /// Accende o spegne la chat con le sessioni aperte. Serve un account collegato.
+    /// Spegnerla lascia la sessione scelta e smette di aspettare le risposte.
+    pub fn set_remote_chat(&self, enabled: bool) -> Result<TelegramStatus, String> {
+        let _change = self.begin_change()?;
+        if enabled && self.link.settings.get().owner.is_none() {
+            return Err(NOT_LINKED.to_string());
+        }
+        self.link.settings.set_remote_chat(enabled)?;
+        if !enabled {
+            self.link.actions.end_session_chat();
+        }
         Ok(self.published())
     }
 

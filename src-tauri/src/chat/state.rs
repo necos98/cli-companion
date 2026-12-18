@@ -70,6 +70,23 @@ impl ChatState {
         }
     }
 
+    pub fn items(&self) -> &[ChatItem] {
+        &self.items
+    }
+
+    /// Una richiesta di permesso aspetta ancora una risposta.
+    pub fn has_open_permission(&self) -> bool {
+        self.items.iter().any(|item| matches!(item, ChatItem::Permission { state: PermissionState::Open, .. }))
+    }
+
+    /// Dopo la fine dell'ultimo turno non e' cominciato altro. Una storia riletta puo' non
+    /// dire dove finiscono i turni: in quel caso e' `false`.
+    pub fn is_at_rest(&self) -> bool {
+        let said =
+            self.items.iter().rev().find(|item| !matches!(item, ChatItem::Notice { .. } | ChatItem::Todo { .. }));
+        matches!(said, Some(ChatItem::TurnEnd { .. }))
+    }
+
     fn replace_all(&mut self, items: Vec<ChatItem>) {
         self.items.clear();
         self.index.clear();

@@ -5,6 +5,8 @@
 use super::action::{Action, ProposalChoice, ProposalRef};
 use super::log::{ActionKind, ActionOutcome};
 use super::offers::{self, Draft};
+use super::session_actions;
+use super::sessions::SessionStep;
 use super::texts;
 use crate::automation::{AnswerError, QuestionRef};
 use crate::board::{Proposal, SettingsProposalView, TaskAction, TaskRef, TaskView};
@@ -13,7 +15,7 @@ use crate::telegram::message::Message;
 use crate::telegram::port::{AppPort, WorkspaceBoard};
 
 /// Cosa resta da fare dopo un'azione.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Default)]
 pub struct Performed {
     /// Cosa rispondere; `None` quando l'esito arriva da solo (permessi).
     pub reply: Option<Draft>,
@@ -21,14 +23,16 @@ pub struct Performed {
     pub record: Option<(ActionKind, ActionOutcome)>,
     /// Il prossimo testo dell'utente risponde a questa domanda.
     pub answer_next: Option<QuestionRef>,
+    /// Cosa cambia per la chat con le sessioni.
+    pub session: Option<SessionStep>,
 }
 
 impl Performed {
-    fn reply(draft: impl Into<Draft>) -> Self {
+    pub fn reply(draft: impl Into<Draft>) -> Self {
         Self { reply: Some(draft.into()), ..Self::default() }
     }
 
-    fn recorded(kind: ActionKind, outcome: ActionOutcome, draft: impl Into<Draft>) -> Self {
+    pub fn recorded(kind: ActionKind, outcome: ActionOutcome, draft: impl Into<Draft>) -> Self {
         Self { record: Some((kind, outcome)), ..Self::reply(draft) }
     }
 
@@ -67,6 +71,10 @@ pub fn perform(app: &dyn AppPort, action: Action) -> Performed {
         Action::Stop { task, attempt } => act_on_task(app, &task, attempt, TaskAction::Stop),
         Action::KeepRunning(_) => Performed::reply(texts::not_stopped()),
         Action::PauseQueue { workspace_id, paused } => pause_queue(app, &workspace_id, paused),
+        Action::ChooseSession(tab_id) => session_actions::choose(app, &tab_id),
+        Action::WriteToSession { tab_id, text } => session_actions::write(app, &tab_id, &text),
+        Action::InterruptSession(tab_id) => session_actions::interrupt(app, &tab_id),
+        Action::DropText => Performed::reply(texts::text_dropped()),
     }
 }
 
@@ -84,7 +92,7 @@ fn permission(app: &dyn AppPort, tab_id: &str, id: &str, decision: RemoteDecisio
 // --- domande ---
 
 /// La domanda ancora aperta, col suo task.
-fn find_question(app: &dyn AppPort, question: &QuestionRef) -> Option<(WorkspaceBoard, TaskView)> {
+pub fn find_question(app: &dyn AppPort, question: &QuestionRef) -> Option<(WorkspaceBoard, TaskView)> {
     let board = app.board(&question.workspace_id)?;
     let task = board.view.tasks.iter().find(|t| t.task.id == question.task_id)?.clone();
     let open = task.question.as_ref().is_some_and(|q| q.id == question.question_id);

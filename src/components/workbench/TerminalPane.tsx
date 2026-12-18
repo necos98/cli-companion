@@ -22,7 +22,7 @@ import { configStore } from "../../stores/config";
 import { layoutStore, samePaneLayout, shownPaneLayouts } from "../../stores/layout";
 import { paneDragStore } from "../../stores/paneDrag";
 import { paneViewOf, paneViewStore } from "../../stores/paneView";
-import { allLaunches } from "../../lib/launch";
+import { launchNameOf } from "../../stores/selectors";
 import { sessionTitle } from "../../lib/chatSession";
 import { panelWidthPercent, showChanges, showFile } from "../../lib/reviewPanel";
 import type { ReviewPanelState } from "../../lib/reviewPanel";
@@ -142,12 +142,10 @@ function TerminalPane({ tabId }: Props) {
   );
 
   // Titolo automatico: task del worker, primo messaggio della chat, avvio + titolo del terminale.
-  const launchName =
-    tab?.launchId && workspace ? allLaunches(workspace, builtins).find((l) => l.id === tab.launchId)?.name : undefined;
   const label = sessionTitle({
     workerTitle: automation?.title,
     chatTitle: chatAgentId !== null ? summary.title : null,
-    launchName,
+    launchName: tab && launchNameOf(tab, workspace, builtins),
     terminalTitle: rt?.title,
     workspaceName: workspace?.name,
   });

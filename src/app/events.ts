@@ -95,9 +95,12 @@ export function onAutomationClose(ev: AutomationClose): void {
   closeTab(ev.tab_id);
 }
 
-/** Una risposta da Telegram vale come un invio nel terminale: l'agente riprende a lavorare. */
+/** Una risposta o un messaggio da Telegram vale come un invio dall'app: l'agente riprende a lavorare. */
 export function onUserReplied(ev: { tab_id: string }): void {
-  if (tabsStore.get(ev.tab_id)) runtimeStore.userInput(ev.tab_id, true);
+  const tab = tabsStore.get(ev.tab_id);
+  if (!tab) return;
+  if (tab.awaitingFirstMessage) tabsStore.updateTab(ev.tab_id, { awaitingFirstMessage: false });
+  runtimeStore.userInput(ev.tab_id, true);
 }
 
 export function onAutomationUpdate(ev: AutomationTabInfo): void {

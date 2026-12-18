@@ -214,6 +214,11 @@ impl PermissionDesk {
         desk.hold(tab_id, false)
     }
 
+    /// Una richiesta del tab aspetta una risposta.
+    pub fn is_waiting(&self, tab_id: &str) -> bool {
+        self.desk().waiting.values().any(|waiter| waiter.tab_id == tab_id)
+    }
+
     /// Consegna la risposta all'hook in attesa della card `id` del tab.
     /// `false` = non c'e' piu' (gia' risposta, rilasciata o scaduta).
     pub fn answer(&self, tab_id: &str, id: &str, verdict: PermissionVerdict) -> bool {

@@ -33,6 +33,7 @@ import type { GitPullRequestsResult } from "../bindings/GitPullRequestsResult.ts
 import type { GitStatusSummary } from "../bindings/GitStatusSummary.ts";
 import type { HeadroomSettings } from "../bindings/HeadroomSettings.ts";
 import type { HeadroomStatus } from "../bindings/HeadroomStatus.ts";
+import type { OpenSession } from "../bindings/OpenSession.ts";
 import type { TelegramAlerts } from "../bindings/TelegramAlerts.ts";
 import type { TelegramStatus } from "../bindings/TelegramStatus.ts";
 import type { ChatEvent } from "../bindings/ChatEvent.ts";
@@ -350,6 +351,8 @@ export const api = {
 
   /** Idempotente. */
   chatClose: (tabId: string) => invoke<void>("chat_close", { tabId }),
+  /** Le sessioni aperte con la chat, per chi le guida da fuori (Telegram). */
+  chatSessionsPublish: (sessions: OpenSession[]) => invoke<void>("chat_sessions_publish", { sessions }),
 
   // fase 4a: chat
   /**
@@ -440,6 +443,8 @@ export const api = {
   /** Decisioni sui permessi degli agenti anche da Telegram. */
   telegramRemotePermissionsSet: (enabled: boolean) =>
     invoke<TelegramStatus>("telegram_remote_permissions_set", { enabled }),
+  /** Chat con le sessioni aperte anche da Telegram. */
+  telegramRemoteChatSet: (enabled: boolean) => invoke<TelegramStatus>("telegram_remote_chat_set", { enabled }),
   telegramSendTest: () => invoke<TelegramStatus>("telegram_send_test"),
 
   getBotSettings: () => invoke<BotSettings>("get_bot_settings"),

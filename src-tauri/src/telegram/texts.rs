@@ -8,7 +8,7 @@ use super::pairing::PAIRING_TTL_MS;
 use crate::validate::clip_with_ellipsis;
 use Span::{Bold, Text};
 
-const NAME_MAX: usize = 60;
+pub const NAME_MAX: usize = 60;
 const TITLE_MAX: usize = 120;
 const SUMMARY_MAX: usize = 300;
 /// Una domanda si legge per intero (`board::QUESTION_MAX`): da qui si risponde.
@@ -87,13 +87,14 @@ fn with_help(message: Message) -> Message {
         .text("/workspace: l'elenco dei workspace")
         .text("/coda: i task in corso e in attesa, con i pulsanti per fermarli, riprovarli o mettere in pausa")
         .text("/attesa: le domande e le proposte che aspettano te")
+        .text("/sessioni: le sessioni aperte a cui scrivere, se hai acceso la chat nell'app; poi /ferma ed /esci")
         .text("/aiuto: questo messaggio")
         .blank()
         .text("Rispondo solo mentre cli-companion è aperto e il PC è acceso.")
 }
 
 pub fn unknown_command() -> Message {
-    Message::new().text("Non conosco questo comando. Prova /stato, /workspace, /coda, /attesa o /aiuto.")
+    Message::new().text("Non conosco questo comando. Prova /stato, /workspace, /coda, /attesa, /sessioni o /aiuto.")
 }
 
 pub fn stale_command() -> Message {

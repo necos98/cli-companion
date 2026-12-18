@@ -54,7 +54,10 @@ long-running team around your repositories:
   workspaces and queues with `/stato`, `/workspace` and `/coda`, and act from the phone: answer a worker,
   decide proposals (`/attesa`), retry or stop a task, pause a queue. Allowing or denying an agent's
   permissions from Telegram is a separate switch, off by default: whoever controls that Telegram account
-  could authorize commands on your PC. The guided setup is under
+  could authorize commands on your PC. Another switch, also off by default, lets you carry on the chat with
+  a session already open on the PC: choose it with `/sessioni`, write, and get the agent's final reply
+  (`/ferma` interrupts it, `/esci` leaves). Your messages command that agent, and its replies go through
+  Telegram's servers. The guided setup is under
   Settings → App → Telegram: the bot answers only your account and its token stays in the system keychain.
   It works while the app is open and the PC is on; messages go through Telegram's servers.
 - **Tasks Manager** — choose per-project queues or a single global queue, with a deterministic scheduler and

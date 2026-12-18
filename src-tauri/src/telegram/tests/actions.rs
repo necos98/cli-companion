@@ -12,15 +12,15 @@ use crate::workspaces::SettingsPatch;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// Un bot in ascolto, con l'utente che tocca e scrive.
-struct Phone<'a> {
-    bench: &'a Bench,
-    listening: &'a Listening,
+pub(super) struct Phone<'a> {
+    pub(super) bench: &'a Bench,
+    pub(super) listening: &'a Listening,
     receiver: Receiver<'a>,
     updates: i64,
 }
 
 impl<'a> Phone<'a> {
-    fn new(bench: &'a Bench, listening: &'a Listening) -> Self {
+    pub(super) fn new(bench: &'a Bench, listening: &'a Listening) -> Self {
         Self { bench, listening, receiver: listening.receiver(), updates: 0 }
     }
 
@@ -29,8 +29,9 @@ impl<'a> Phone<'a> {
         self.updates
     }
 
-    fn write(&mut self, text: &str) -> Vec<Outgoing> {
-        let update = private_message(self.next_update(), USER_ID, text);
+    pub(super) fn write(&mut self, text: &str) -> Vec<Outgoing> {
+        let now = (self.bench.clock.reader())() / 1000;
+        let update = message_at(self.next_update(), USER_ID, text, now);
         self.listening.outgoing(&mut self.receiver, json!([update]))
     }
 
@@ -39,7 +40,7 @@ impl<'a> Phone<'a> {
         self.listening.outgoing(&mut self.receiver, json!([update]))
     }
 
-    fn tap(&mut self, data: &str) -> Vec<Outgoing> {
+    pub(super) fn tap(&mut self, data: &str) -> Vec<Outgoing> {
         self.tap_as(USER_ID, data)
     }
 
@@ -50,41 +51,41 @@ impl<'a> Phone<'a> {
     }
 
     /// Il pulsante non porta a nulla, e chi l'ha toccato lo legge.
-    fn assert_gone(&mut self, data: &str) {
+    pub(super) fn assert_gone(&mut self, data: &str) {
         assert!(self.tap(data).is_empty());
         assert_eq!(self.notices().pop(), Some(Some(BUTTON_GONE.to_string())));
         assert!(self.bench.app.decided().is_empty());
     }
 
-    fn log(&self) -> Vec<(ActionKind, ActionOutcome)> {
+    pub(super) fn log(&self) -> Vec<(ActionKind, ActionOutcome)> {
         let log = ActionLog::load(self.bench.dir.path().to_path_buf());
         log.entries().iter().map(|entry| (entry.action, entry.outcome)).collect()
     }
 }
 
-fn text(outgoing: &Outgoing) -> String {
+pub(super) fn text(outgoing: &Outgoing) -> String {
     outgoing.message.parts().into_iter().map(|part| part.plain).collect::<Vec<_>>().join("\n---\n")
 }
 
-fn labels(outgoing: &Outgoing) -> Vec<String> {
+pub(super) fn labels(outgoing: &Outgoing) -> Vec<String> {
     let rows = outgoing.keyboard.iter().flat_map(|keyboard| &keyboard.rows);
     rows.flatten().map(|button| button.label.clone()).collect()
 }
 
 /// Il riferimento del pulsante la cui scritta contiene `label`.
-fn button(outgoing: &Outgoing, label: &str) -> String {
+pub(super) fn button(outgoing: &Outgoing, label: &str) -> String {
     let mut buttons = outgoing.keyboard.iter().flat_map(|keyboard| &keyboard.rows).flatten();
     let found = buttons.find(|button| button.label.contains(label));
     found.unwrap_or_else(|| panic!("manca {label} in {:?}", labels(outgoing))).data.clone()
 }
 
-fn only(mut sent: Vec<Outgoing>) -> Outgoing {
+pub(super) fn only(mut sent: Vec<Outgoing>) -> Outgoing {
     assert_eq!(sent.len(), 1, "{sent:?}");
     sent.remove(0)
 }
 
 /// Una board con il task "a" che ha fatto una domanda con due risposte suggerite.
-fn asking() -> Board {
+pub(super) fn asking() -> Board {
     let mut board = Board::new("ws-1");
     put_task(&mut board, "a", live(WorkerActivity::Running));
     let options = vec!["Rosso".to_string(), "Blu".to_string()];
@@ -94,7 +95,7 @@ fn asking() -> Board {
 }
 
 /// L'id della domanda di `asking`.
-fn question_id() -> String {
+pub(super) fn question_id() -> String {
     asking().tasks[0].questions()[0].id.clone()
 }
 
@@ -125,7 +126,7 @@ fn with_settings(patch: &Value) -> BoardView {
 }
 
 /// La prova di un flusso: banco, ascolto e telefono dell'account collegato.
-fn with_phone(name: &str, test: impl FnOnce(&mut Phone)) {
+pub(super) fn with_phone(name: &str, test: impl FnOnce(&mut Phone)) {
     let bench = Bench::new(name);
     bench.link_owner();
     let listening = Listening::new(&bench);

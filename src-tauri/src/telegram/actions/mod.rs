@@ -4,6 +4,7 @@
 //!
 //! - `action`: cosa puo' fare un pulsante; `refs`: i riferimenti opachi e monouso;
 //! - `offers`: quali scelte si offrono; `texts`: i testi; `permissions`: i permessi;
+//! - `sessions`, `session_actions`, `session_texts`: la chat con una sessione aperta;
 //! - `perform`: l'esecuzione, dopo aver riletto lo stato; `log`: il registro locale.
 
 mod action;
@@ -12,6 +13,9 @@ mod offers;
 mod perform;
 mod permissions;
 mod refs;
+mod session_actions;
+mod session_texts;
+mod sessions;
 mod texts;
 
 use self::log::{ActionLog, LogEntry};
@@ -27,6 +31,8 @@ pub use offers::Draft;
 use perform::{perform, Performed};
 use permissions::Announced;
 use refs::RefBook;
+pub use session_texts::{chat_off, only_text};
+use sessions::SessionChat;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -52,6 +58,7 @@ struct State {
     answering: Option<AnswerWindow>,
     /// I permessi annunciati, per id della richiesta.
     permissions: HashMap<String, Announced>,
+    chat: SessionChat,
     /// La coda d'invio della sessione in corso.
     outbox: Option<Arc<Outbox>>,
 }
@@ -89,7 +96,9 @@ impl ActionDesk {
     /// L'account o il bot sono cambiati: nessun pulsante gia' mandato vale piu'.
     pub fn reset(&self) {
         let mut state = self.state();
-        *state = State { outbox: state.outbox.take(), ..State::default() };
+        state.chat.end();
+        let (outbox, chat) = (state.outbox.take(), std::mem::take(&mut state.chat));
+        *state = State { outbox, chat, ..State::default() };
     }
 
     // --- invio ---
@@ -122,6 +131,9 @@ impl ActionDesk {
 
     /// L'avviso di una novita' con le scelte che la riguardano.
     pub fn send_alert(&self, chat_id: i64, message: Message, workspace_id: &str, about: &About) {
+        if let About::Question(task) = about {
+            self.question_shown(offers::question_ref(workspace_id, task));
+        }
         let draft = match about {
             About::Question(task) => offers::question(message, workspace_id, task),
             About::Failure(task) => offers::failed_task(message, workspace_id, task),
@@ -132,6 +144,13 @@ impl ActionDesk {
         self.send(chat_id, draft);
     }
 
+    /// Da qui in poi un testo potrebbe rispondere a questa domanda.
+    fn question_shown(&self, question: Option<QuestionRef>) {
+        if let Some(question) = question {
+            self.state().chat.question_shown(question);
+        }
+    }
+
     /// La coda (`message`) con i pulsanti per gestirla.
     pub fn queue(&self, message: Message) -> Draft {
         offers::queue(message, &self.app.boards())
@@ -139,7 +158,9 @@ impl ActionDesk {
 
     /// Le domande e le proposte che aspettano una decisione, una per messaggio.
     pub fn waiting(&self) -> Vec<Draft> {
-        let waiting = offers::waiting(&self.app.boards());
+        let boards = self.app.boards();
+        self.question_shown(offers::last_question(&boards));
+        let waiting = offers::waiting(&boards);
         if waiting.is_empty() {
             vec![texts::nothing_waiting().into()]
         } else {
@@ -174,13 +195,21 @@ impl ActionDesk {
     /// messaggio `replaces`, o ne diventa uno nuovo.
     fn execute(self: &Arc<Self>, chat_id: i64, replaces: Option<i64>, action: Action) {
         let desk = self.clone();
+        let generation = {
+            let mut guard = self.state();
+            let state = &mut *guard;
+            sessions::settle_doubt(&mut state.chat, &mut state.answering, &action);
+            state.chat.generation()
+        };
         self.app.run(Box::new(move || {
-            let performed = perform(&*desk.app, action);
-            desk.conclude(chat_id, replaces, performed);
+            // La chat con le sessioni puo' essere stata spenta mentre l'azione aspettava il suo turno.
+            let withdrawn = action.is_session_chat() && desk.state().chat.generation() != generation;
+            let performed = if withdrawn { Performed::reply(chat_off()) } else { perform(&*desk.app, action) };
+            desk.conclude(chat_id, replaces, generation, performed);
         }));
     }
 
-    fn conclude(&self, chat_id: i64, replaces: Option<i64>, performed: Performed) {
+    fn conclude(self: &Arc<Self>, chat_id: i64, replaces: Option<i64>, generation: u64, performed: Performed) {
         let now = (self.clock)();
         if let Some((action, outcome)) = performed.record {
             self.log.add(LogEntry { at: now, action, outcome });
@@ -189,10 +218,15 @@ impl ActionDesk {
             let expires_at = now.saturating_add(ANSWER_WINDOW_MS);
             self.state().answering = Some(AnswerWindow { question, expires_at });
         }
+        let sent = performed.session.and_then(|step| self.take_step(generation, step));
         if let Some(draft) = performed.reply {
             let mut outgoing = Outgoing::new(chat_id, draft.message.clone());
             outgoing.replaces = replaces;
             self.deliver(outgoing, draft);
+        }
+        // Dopo la conferma: la risposta non deve arrivare prima.
+        if let Some(sent) = sent {
+            self.await_reply(chat_id, generation, sent);
         }
     }
 

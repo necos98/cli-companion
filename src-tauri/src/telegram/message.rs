@@ -12,7 +12,7 @@ const PART_UNITS_MAX: usize = 4000;
 const LINE_CHARS_MAX: usize = 700;
 /// Parti di un messaggio, al massimo.
 const PARTS_MAX: usize = 8;
-const TRUNCATED: &str = "\n… elenco interrotto: il resto è nell'app.";
+const TRUNCATED: &str = "\n… testo interrotto: il resto è nell'app.";
 
 /// Un pezzo di riga.
 #[derive(Debug, Clone, Copy)]
