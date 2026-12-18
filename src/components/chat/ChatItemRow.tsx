@@ -86,7 +86,7 @@ function Row({ tabId, block, features, onShowChanges, onOpenFile, onOpenTerminal
     case "permission":
       return <ChatPermissionCard tabId={tabId} item={block.item} features={features} onOpenTerminal={onOpenTerminal} />;
     case "question":
-      return <ChatQuestionCard item={block.item} onOpenTerminal={onOpenTerminal} />;
+      return <ChatQuestionCard tabId={tabId} item={block.item} features={features} onOpenTerminal={onOpenTerminal} />;
     case "notice":
       return (
         <p className={cn("m-0 text-[12.5px]", NOTICE_STYLES[block.item.level])}>

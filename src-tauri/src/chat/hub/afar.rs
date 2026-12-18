@@ -63,7 +63,7 @@ impl ChatHub {
         // L'attesa comincia prima dell'invio: la sorgente puo' rispondere subito.
         let watch = {
             let state = lock(&tab.live.state);
-            if state.has_open_permission() {
+            if state.has_open_request() {
                 return Err(AfarError::Dialog);
             }
             self.afar.watchers.watch(tab_id, text, state.items()).ok_or(AfarError::Busy)?
@@ -74,7 +74,7 @@ impl ChatHub {
 
     fn enter_terminal(&self, tab_id: &str) -> Result<Writing, AfarError> {
         let writing = self.afar.gate.enter(tab_id).ok_or(AfarError::Dialog)?;
-        if self.permissions.is_waiting(tab_id) {
+        if self.held.is_waiting(tab_id) {
             return Err(AfarError::Dialog);
         }
         Ok(writing)

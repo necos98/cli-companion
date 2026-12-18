@@ -472,7 +472,7 @@ impl Conversation {
             .or_else(|| field.and_then(|f| str_of(f, &["title", "label"])))
             .unwrap_or_else(|| QUESTION_IN_TERMINAL.to_string());
         let choices = strings_of(field.and_then(|f| value_of(f, &["options", "choices"])));
-        vec![self.store(ChatItem::Question { id, prompt, choices })]
+        vec![self.store(ChatItem::terminal_question(id, prompt, choices))]
     }
 }
 

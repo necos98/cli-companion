@@ -5,6 +5,8 @@ import type { FileDiff } from "./FileDiff";
 import type { NoticeLevel } from "./NoticeLevel";
 import type { PermissionDecision } from "./PermissionDecision";
 import type { PermissionState } from "./PermissionState";
+import type { QuestionRequest } from "./QuestionRequest";
+import type { QuestionState } from "./QuestionState";
 import type { TodoEntry } from "./TodoEntry";
 import type { ToolStatus } from "./ToolStatus";
 import type { TurnOutcome } from "./TurnOutcome";
@@ -13,4 +15,4 @@ import type { TurnOutcome } from "./TurnOutcome";
  * Un elemento della conversazione. Ogni elemento ha un `id` non vuoto: un
  * `Upsert` con lo stesso id lo sostituisce (idempotente).
  */
-export type ChatItem = { "kind": "user", id: string, text: string, origin: ChatOrigin, truncated: boolean, } | { "kind": "assistant", id: string, text: string, streaming: boolean, truncated: boolean, } | { "kind": "reasoning", id: string, text: string, streaming: boolean, truncated: boolean, } | { "kind": "tool", id: string, name: string, title: string | null, input: string, status: ToolStatus, output: string | null, diffs: Array<FileDiff>, truncated: boolean, } | { "kind": "permission", id: string, tool: string, summary: string, resources: Array<string>, options: Array<PermissionDecision>, state: PermissionState, } | { "kind": "question", id: string, prompt: string, choices: Array<string>, } | { "kind": "todo", id: string, items: Array<TodoEntry>, } | { "kind": "notice", id: string, level: NoticeLevel, text: string, } | { "kind": "turn-end", id: string, outcome: TurnOutcome, usage: ChatUsage | null, };
+export type ChatItem = { "kind": "user", id: string, text: string, origin: ChatOrigin, truncated: boolean, } | { "kind": "assistant", id: string, text: string, streaming: boolean, truncated: boolean, } | { "kind": "reasoning", id: string, text: string, streaming: boolean, truncated: boolean, } | { "kind": "tool", id: string, name: string, title: string | null, input: string, status: ToolStatus, output: string | null, diffs: Array<FileDiff>, truncated: boolean, } | { "kind": "permission", id: string, tool: string, summary: string, resources: Array<string>, options: Array<PermissionDecision>, state: PermissionState, } | { "kind": "question", id: string, request: QuestionRequest, state: QuestionState, } | { "kind": "todo", id: string, items: Array<TodoEntry>, } | { "kind": "notice", id: string, level: NoticeLevel, text: string, } | { "kind": "turn-end", id: string, outcome: TurnOutcome, usage: ChatUsage | null, };

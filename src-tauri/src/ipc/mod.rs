@@ -15,8 +15,8 @@
 //! consegna e' a best effort (un errore non fa uscire l'hook con un errore).
 //!
 //! Il listener risponde a ogni notifica con una riga JSON (`{}`,
-//! `{"block":"<motivo>"}` oppure `{"permission":{"behavior":..}}`), scritta
-//! dopo che il core ha elaborato l'hook. La leggono solo, con il segreto:
+//! `{"block":"<motivo>"}`, `{"permission":{"behavior":..}}` oppure
+//! `{"question":{"kind":..}}`), scritta dopo che il core ha elaborato l'hook. La leggono solo, con il segreto:
 //! - `--notify finished`, con un timeout breve: se c'e' `block` stampa su
 //!   stdout la riga che l'agente si aspetta (`HookEvents::stop_block_output`)
 //!   e l'agente prosegue il turno;
@@ -25,7 +25,11 @@
 //!   Con una decisione stampa la riga di `HookEvents::permission_output`;
 //!   senza (vista Terminale, chat chiusa, scadenza) non stampa nulla e
 //!   l'agente mostra il suo dialogo. Il core smette di aspettare anche se
-//!   l'hook chiude la connessione.
+//!   l'hook chiude la connessione;
+//! - `--notify question`, allo stesso modo e con un timeout ancora piu' lungo:
+//!   porta la domanda in forma neutra (`HookEvent::question`) e, con una
+//!   risposta, stampa la riga di `HookEvents::question_output`. Come il
+//!   permesso, per il resto dell'app e' un `needs-input`.
 //!
 //! I client vecchi chiudono senza leggere: scrivere su un socket chiuso e'
 //! innocuo. Su stdout, `--notify` non scrive nient'altro.
@@ -52,8 +56,8 @@ mod gate;
 mod server;
 mod wire;
 
-pub(crate) use client::PERMISSION_REPLY_TIMEOUT;
 pub use client::{app_port, rpc_call, run_chat_relay, run_notify};
+pub(crate) use client::{PERMISSION_REPLY_TIMEOUT, QUESTION_REPLY_TIMEOUT};
 pub use server::*;
 pub use wire::{is_valid_tab_id, NotifyPayload, RpcRequest, RpcResponse, PORT_ENV, SESSION_ENV, TOKEN_ENV};
 pub(crate) use wire::{EVENT_CHAT, EVENT_NEEDS_INPUT};

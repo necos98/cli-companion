@@ -186,6 +186,7 @@ impl ChatSession for PiChat {
             ChatCommand::Send { text } => self.send_text(&text),
             ChatCommand::Interrupt => self.shared.link()?.send(&abort_line()),
             ChatCommand::ReplyPermission { .. } => Err("Pi non chiede permessi".to_string()),
+            ChatCommand::ReplyQuestion { .. } => Err("A questa domanda si risponde nel terminale".to_string()),
         }
     }
 

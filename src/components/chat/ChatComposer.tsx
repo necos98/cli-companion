@@ -64,6 +64,8 @@ interface Props {
   closed: boolean;
   /** L'agente aspetta una risposta da dare nel terminale: si scrive ma non si invia. */
   awaitingTerminal: boolean;
+  /** Una domanda aspetta una risposta nella chat: si scrive ma non si invia. */
+  awaitingReply: boolean;
   /** L'agente sta lavorando. */
   working: boolean;
   /** Il pannello riceve la tastiera: il campo prende il focus. */
@@ -96,6 +98,7 @@ export default function ChatComposer({
   ready,
   closed,
   awaitingTerminal,
+  awaitingReply,
   working,
   focused,
   placeholder,
@@ -114,6 +117,7 @@ export default function ChatComposer({
     ready,
     closed,
     awaitingTerminal,
+    awaitingReply,
     working,
     sending,
     canInterrupt: features?.interrupt === true,

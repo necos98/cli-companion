@@ -4,6 +4,7 @@ use crate::agents::claude_code::chat::transcript::parse_history;
 use crate::agents::claude_code::chat::transcript_file::read_tail;
 use crate::agents::claude_code::chat::transcript_lines::for_each_line;
 use crate::chat::{ChatItem, ChatOrigin, FileDiff, TodoEntry, TodoStatus, ToolStatus, TurnOutcome, MAX_ITEMS};
+use crate::chat::{QuestionAnswer, QuestionReply, QuestionState};
 use serde_json::{json, Value};
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -231,4 +232,57 @@ fn a_missing_transcript_is_an_italian_error() {
     let missing = std::env::temp_dir().join("mc-chat-does-not-exist").join("s.jsonl");
     let error = read_tail(&missing, 1024).unwrap_err();
     assert!(error.starts_with("Transcript non leggibile"), "{error}");
+}
+
+fn states(items: &[ChatItem]) -> Vec<(&str, &QuestionState)> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            ChatItem::Question { id, state, .. } => Some((id.as_str(), state)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn questions_and_plans_keep_the_answer_after_a_restart() {
+    let ask = |id: &str| {
+        let options = json!([{ "label": "A", "description": "a" }, { "label": "B", "description": "b" }]);
+        let input = json!({ "questions": [{ "question": "Quale?", "options": options }] });
+        assistant(id, json!([{ "type": "tool_use", "id": id, "name": "AskUserQuestion", "input": input }]))
+    };
+    let plan = |id: &str, input: Value| {
+        assistant(id, json!([{ "type": "tool_use", "id": id, "name": "ExitPlanMode", "input": input }]))
+    };
+    let refused = |id: &str, reason: &str| {
+        let block = json!({ "type": "tool_result", "tool_use_id": id, "is_error": true, "content": reason });
+        user(&format!("r-{id}"), json!([block]))
+    };
+    let items = history(&lines(&[
+        user("u1", json!("vai")),
+        ask("q1"),
+        tool_result("r1", "q1", "ok", json!({ "answers": { "Quale?": "B" } })),
+        plan("p1", json!({ "plan": "# Piano" })),
+        refused("p1", "PreToolUse:ExitPlanMode hook error: altro"),
+        plan("p2", json!({ "plan": "# Piano 2" })),
+        tool_result("r3", "p2", "ok", json!({ "plan": "# Piano 2" })),
+        // Claude Code riscrive la chiamata senza l'input: non e' un altro piano.
+        plan("p2", json!({})),
+        ask("q2"),
+        user("u2", json!("lascia stare")),
+        ask("q3"),
+    ]));
+    let picked = QuestionAnswer { key: "0".to_string(), selected: vec!["1".to_string()], text: None };
+    let answered = |answers| QuestionState::Answered { reply: QuestionReply::Answer { answers } };
+    assert_eq!(
+        states(&items),
+        [
+            ("question:q1", &answered(vec![picked])),
+            ("question:p1", &QuestionState::Answered { reply: QuestionReply::Decline { note: None } }),
+            ("question:p2", &answered(Vec::new())),
+            ("question:q2", &QuestionState::Expired),
+            ("question:q3", &QuestionState::InTerminal),
+        ]
+    );
+    assert!(!items.iter().any(|item| matches!(item, ChatItem::Tool { .. })));
 }

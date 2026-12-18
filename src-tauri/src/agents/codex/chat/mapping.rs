@@ -624,7 +624,7 @@ impl Conversation {
             .map(|options| options.iter().filter_map(|option| str_of(option, "label")).map(str::to_string).collect())
             .unwrap_or_default();
         self.requests.insert(card.clone(), PendingRequest { rpc_id: rpc_id.clone(), kind: None });
-        vec![self.store(ChatItem::Question { id: card, prompt: prompt.unwrap_or(fallback).to_string(), choices })]
+        vec![self.store(ChatItem::terminal_question(card, prompt.unwrap_or(fallback).to_string(), choices))]
     }
 
     /// `serverRequest/resolved`: qualcuno ha risposto (la chat, o il terminale).

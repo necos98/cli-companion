@@ -165,6 +165,7 @@ impl ChatSession for CodexChat {
             ChatCommand::Send { text } => self.core.send_turn(&text, &[]),
             ChatCommand::Interrupt => self.core.interrupt(),
             ChatCommand::ReplyPermission { id, decision } => self.core.reply(&id, decision),
+            ChatCommand::ReplyQuestion { .. } => Err("A questa domanda si risponde nel terminale".to_string()),
         }
     }
 

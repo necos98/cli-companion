@@ -22,6 +22,7 @@ fn payload(event: &str, token: Option<&str>) -> NotifyPayload {
         tool_summary: None,
         tool_summary_complete: false,
         chat: None,
+        question: None,
     }
 }
 
@@ -46,6 +47,9 @@ struct FakeHandler {
     events: Mutex<Vec<NotifyPayload>>,
     /// Richieste di permesso ricevute, con la sonda `abandoned()` letta allora.
     permissions: Mutex<Vec<(NotifyPayload, bool)>>,
+    /// Risposta alle domande, e quelle ricevute.
+    reply: Option<QuestionReply>,
+    questions: Mutex<Vec<(NotifyPayload, Option<QuestionRequest>)>>,
 }
 
 impl FakeHandler {
@@ -55,6 +59,8 @@ impl FakeHandler {
             verdict: None,
             events: Mutex::default(),
             permissions: Mutex::default(),
+            reply: None,
+            questions: Mutex::default(),
         }
     }
 
@@ -92,6 +98,16 @@ impl IpcHandler for FakeHandler {
     fn permission_request(&self, payload: &NotifyPayload, abandoned: &dyn Fn() -> bool) -> Option<PermissionVerdict> {
         self.permissions.lock().unwrap().push((payload.clone(), abandoned()));
         self.verdict.clone()
+    }
+
+    fn question_request(
+        &self,
+        payload: &NotifyPayload,
+        request: Option<&QuestionRequest>,
+        _: &dyn Fn() -> bool,
+    ) -> Option<QuestionReply> {
+        self.questions.lock().unwrap().push((payload.clone(), request.cloned()));
+        self.reply.clone()
     }
 }
 
@@ -213,7 +229,7 @@ fn an_agent_with_its_own_notification_names_gets_the_same_rewrite_and_dedupe() {
 fn a_blocked_stop_is_replied_but_not_forwarded() {
     let handler = FakeHandler::new(Some("keep going"));
     let (reply, forwarded) = run(&handler, payload("finished", Some("secret")));
-    assert_eq!(reply, Ok(NotifyReply { block: Some("keep going".to_string()), permission: None }));
+    assert_eq!(reply, Ok(NotifyReply { block: Some("keep going".to_string()), ..NotifyReply::default() }));
     assert!(forwarded.is_empty());
     assert_eq!(handler.received().len(), 1);
     // Uno stop con lavoro in background e' in pausa anche senza blocco.
@@ -379,10 +395,10 @@ fn serve_conn_replies_to_notify_and_tolerates_legacy_client() {
     serve_conn(
         &mut s,
         |_| panic!("attesa una notifica"),
-        |_, _| Ok(NotifyReply { block: Some("r".into()), permission: None }),
+        |_, _| Ok(NotifyReply { block: Some("r".into()), ..NotifyReply::default() }),
     )
     .unwrap();
-    assert_eq!(client.join().unwrap(), Some(NotifyReply { block: Some("r".into()), permission: None }));
+    assert_eq!(client.join().unwrap(), Some(NotifyReply { block: Some("r".into()), ..NotifyReply::default() }));
     // Client vecchio: invia e chiude subito; il server non deve fallire.
     send_to(port, &finished).unwrap();
     let (mut s, _) = listener.accept().unwrap();
@@ -390,7 +406,7 @@ fn serve_conn_replies_to_notify_and_tolerates_legacy_client() {
     serve_conn(
         &mut s,
         |_| panic!("attesa una notifica"),
-        |_, _| Ok(NotifyReply { block: Some("r".into()), permission: None }),
+        |_, _| Ok(NotifyReply { block: Some("r".into()), ..NotifyReply::default() }),
     )
     .unwrap();
 }
@@ -443,7 +459,7 @@ fn a_permission_request_waits_for_the_decision_after_signalling_the_wait() {
     for verdict in [None, Some(PermissionVerdict::Allow), Some(PermissionVerdict::Deny { message: "no".into() })] {
         let handler = FakeHandler::deciding(verdict.clone());
         let (reply, forwarded) = run(&handler, permission_request("Bash"));
-        assert_eq!(reply, Ok(NotifyReply { block: None, permission: verdict.clone() }));
+        assert_eq!(reply, Ok(NotifyReply { permission: verdict.clone(), ..NotifyReply::default() }));
         // Il needs-input e' gia' partito verso il frontend e l'automazione.
         assert_eq!(forwarded.len(), 1);
         assert_eq!(
@@ -456,6 +472,27 @@ fn a_permission_request_waits_for_the_decision_after_signalling_the_wait() {
         assert_eq!(asked.len(), 1);
         assert_eq!((asked[0].0.token.as_deref(), asked[0].0.tool_name.as_deref()), (None, Some("Bash")));
         assert_eq!((asked[0].0.tool_summary.as_deref(), asked[0].1), (Some("ls -la"), false));
+    }
+}
+
+#[test]
+fn a_question_waits_for_the_answer_and_the_request_never_reaches_the_frontend() {
+    let asked = QuestionRequest::plain("Quale?".to_string(), vec!["A".to_string()]);
+    for (request, reply) in [(Some(asked), Some(QuestionReply::Cancel)), (None, None)] {
+        let handler = FakeHandler { reply: reply.clone(), ..FakeHandler::new(None) };
+        let question = NotifyPayload { question: request.clone(), ..payload("question", Some("secret")) };
+        let (given, forwarded) = run(&handler, question.clone());
+        assert_eq!(given, Ok(NotifyReply { question: reply, ..NotifyReply::default() }));
+        assert_eq!(forwarded.len(), 1);
+        assert_eq!((forwarded[0].event.as_str(), forwarded[0].wait_kind()), ("needs-input", Some(WaitKind::Question)));
+        assert_eq!((&forwarded[0].question, &forwarded[0].token), (&None, &None));
+        assert_eq!(handler.received(), forwarded);
+        assert_eq!(*handler.questions.lock().unwrap(), vec![(forwarded[0].clone(), request)]);
+        assert!(handler.permission_requests().is_empty());
+        // Senza il segreto del tab non si chiede nulla a nessuno.
+        let forged = NotifyPayload { token: Some("wrong".to_string()), ..question };
+        assert_eq!(run(&handler, forged), (Ok(NotifyReply::default()), Vec::new()));
+        assert_eq!(handler.questions.lock().unwrap().len(), 1);
     }
 }
 

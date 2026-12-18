@@ -13,7 +13,7 @@ function keeperWithLog() {
   const keeper = createChatKeeper({
     open: async (_tabId, _agentId, deliver) => {
       opens.push(deliver);
-      return { permission_reply: true, interrupt: true };
+      return { permission_reply: true, question_reply: true, interrupt: true };
     },
     close: async (tabId) => {
       log.push(`close:${tabId}`);

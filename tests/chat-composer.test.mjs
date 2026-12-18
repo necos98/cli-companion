@@ -22,6 +22,7 @@ const base = {
   ready: true,
   closed: false,
   awaitingTerminal: false,
+  awaitingReply: false,
   working: false,
   sending: false,
   canInterrupt: true,
@@ -67,6 +68,12 @@ describe("stato del composer", () => {
     const waiting = composerState({ ...base, awaitingTerminal: true, text: "x" });
     assert.deepEqual([waiting.readOnly, waiting.canSend], [false, false]);
     assert.match(waiting.blockedReason, /terminale/);
+  });
+
+  it("con una domanda aperta nella chat si scrive ma non si invia, e si dice perche'", () => {
+    const asked = composerState({ ...base, awaitingReply: true, text: "x" });
+    assert.deepEqual([asked.readOnly, asked.canSend], [false, false]);
+    assert.equal(asked.blockedReason, "Rispondi prima alla domanda qui sopra");
   });
 });
 

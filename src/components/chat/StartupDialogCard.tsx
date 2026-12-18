@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { FolderLock } from "lucide-react";
 import { answerStartup, showTerminalPeek } from "../../app/actions/terminalPeek";
 import type { StartupDialog } from "../../bindings/StartupDialog";
-import { paneHandles } from "../../lib/terminalScreen";
+import { useReturnFocus } from "../questions/useReturnFocus";
 import { Button } from "../ui/button";
 
 interface Props {
@@ -17,18 +17,10 @@ interface Props {
 export default function StartupDialogCard({ tabId, dialog }: Props) {
   const titleId = useId();
   const [answering, setAnswering] = useState(false);
-
-  // Con la risposta la scheda sparisce, e la tastiera con lei: torna alla chat, se non e' gia' altrove.
-  const answered = useRef(false);
-  useEffect(
-    () => () => {
-      if (answered.current && document.activeElement === document.body) paneHandles.of(tabId).focusComposer?.();
-    },
-    [tabId],
-  );
+  const returnFocus = useReturnFocus(tabId);
 
   const answer = async (choice: string) => {
-    answered.current = true;
+    returnFocus(true);
     setAnswering(true);
     await answerStartup(tabId, choice);
     setAnswering(false);

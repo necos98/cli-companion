@@ -19,6 +19,8 @@ export interface ComposerInput {
   closed: boolean;
   /** L'agente aspetta una risposta da dare nel terminale. */
   awaitingTerminal: boolean;
+  /** Una domanda aspetta una risposta nella chat: un messaggio adesso non le risponderebbe. */
+  awaitingReply: boolean;
   /** L'agente sta lavorando. */
   working: boolean;
   /** Un invio e' in corso. */
@@ -47,8 +49,10 @@ export function composerState(c: ComposerInput): ComposerState {
       ? "Apertura della chat…"
       : c.awaitingTerminal
         ? "L'agente aspetta una risposta nel terminale"
-        : null;
-  // Con una risposta da dare nel terminale si puo' preparare il messaggio: il campo non perde il fuoco.
+        : c.awaitingReply
+          ? "Rispondi prima alla domanda qui sopra"
+          : null;
+  // Con una risposta da dare si puo' preparare il messaggio: il campo non perde il fuoco.
   const readOnly = c.closed || !c.ready;
   const uploading = c.attachments.some((a) => a.status === "uploading");
   const ready = c.attachments.some((a) => a.status === "ready");

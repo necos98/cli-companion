@@ -4,8 +4,8 @@
 
 use super::wire::{
     build_line, hook_kind, is_known_event, is_valid_tab_id, notification_type_of, NotifyPayload, NotifyReply,
-    DEFAULT_PORT, EVENT_CHAT, EVENT_FINISHED, EVENT_PERMISSION_REQUEST, NOTIFY_REPLY_MAX_BYTES, PORT_ENV,
-    RPC_RESPONSE_MAX_BYTES, SESSION_ENV, TOKEN_ENV,
+    DEFAULT_PORT, EVENT_CHAT, EVENT_FINISHED, EVENT_PERMISSION_REQUEST, EVENT_QUESTION, NOTIFY_REPLY_MAX_BYTES,
+    PORT_ENV, RPC_RESPONSE_MAX_BYTES, SESSION_ENV, TOKEN_ENV,
 };
 use crate::agents::{ChatBridge, ChatUplink, HookEvent, HookEvents};
 use serde_json::Value;
@@ -26,6 +26,9 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(4);
 /// rispondere dalla card della chat. Sotto il timeout dell'hook, cosi' senza
 /// risposta il client esce da solo e l'agente mostra il suo dialogo.
 pub(crate) const PERMISSION_REPLY_TIMEOUT: Duration = Duration::from_secs(290);
+/// Attesa massima della risposta a una domanda, che puo' voler dire leggere un piano:
+/// lasciare la chat la rilascia prima. Anche questa sta sotto il timeout dell'hook.
+pub(crate) const QUESTION_REPLY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Attesa massima della risposta dell'app a un frame del processo ponte della chat.
 const RELAY_REPLY_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -102,36 +105,40 @@ fn reply_timeout(event: &str) -> Option<Duration> {
     match event {
         EVENT_FINISHED => Some(REPLY_TIMEOUT),
         EVENT_PERMISSION_REQUEST => Some(PERMISSION_REPLY_TIMEOUT),
+        EVENT_QUESTION => Some(QUESTION_REPLY_TIMEOUT),
         _ => None,
     }
 }
 
 /// Riga che l'hook di `event` deve scrivere su stdout per la risposta
-/// `reply`, nel formato dell'agente (`hooks`); `None` = nessuna.
-fn hook_output(event: &str, reply: NotifyReply, hooks: &dyn HookEvents) -> Option<String> {
+/// `reply`, nel formato dell'agente (`hooks`); `None` = nessuna. `raw` e' lo
+/// stdin dell'hook.
+fn hook_output(event: &str, reply: NotifyReply, hooks: &dyn HookEvents, raw: &str) -> Option<String> {
     match event {
         EVENT_FINISHED => reply.block.map(|reason| hooks.stop_block_output(&reason)),
         EVENT_PERMISSION_REQUEST => reply.permission.and_then(|verdict| hooks.permission_output(&verdict)),
+        EVENT_QUESTION => reply.question.and_then(|answer| hooks.question_output(raw, &answer)),
         _ => None,
     }
 }
 
 /// Corpo di `--notify` dopo la costruzione del payload. Per un evento con
 /// risposta (`timeout`) e con token attende la riga del listener e, se porta
-/// una decisione (blocco dello stop, esito di un permesso), la scrive su `out`
-/// nel formato dell'agente (`hooks`); altrimenti non scrive nulla.
+/// una decisione (blocco dello stop, esito di un permesso, risposta a una domanda),
+/// la scrive su `out` nel formato dell'agente (`hooks`); altrimenti non scrive nulla.
 fn notify_via(
     port: u16,
     payload: &NotifyPayload,
     hooks: Option<&dyn HookEvents>,
     timeout: Option<Duration>,
+    raw: &str,
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let Some(timeout) = timeout.filter(|_| payload.token.is_some()) else {
         return send_to(port, payload);
     };
     let reply = send_for_reply(port, payload, timeout)?;
-    if let Some(line) = reply.zip(hooks).and_then(|(reply, hooks)| hook_output(&payload.event, reply, hooks)) {
+    if let Some(line) = reply.zip(hooks).and_then(|(reply, hooks)| hook_output(&payload.event, reply, hooks, raw)) {
         let _ = writeln!(out, "{line}");
         let _ = out.flush();
     }
@@ -214,7 +221,7 @@ fn notify_target(
     };
     let mut payload = build_payload(event, agent, target.tab_id, details);
     payload.token = target.token.map(str::to_string);
-    notify_via(target.port, &payload, hooks, reply_timeout(event), out)
+    notify_via(target.port, &payload, hooks, reply_timeout(event), raw.as_deref().unwrap_or_default(), out)
 }
 
 /// Spedisce il frame della chat ricavato dallo stdin dell'hook. A best effort:
@@ -317,6 +324,7 @@ pub(super) fn build_payload(event: &str, agent: &str, tab_id: Option<&str>, deta
         tool_summary: permission_summary(event, details.tool_summary),
         tool_summary_complete: event == EVENT_PERMISSION_REQUEST && details.tool_summary_complete,
         chat: None,
+        question: details.question.filter(|_| event == EVENT_QUESTION),
     }
 }
 

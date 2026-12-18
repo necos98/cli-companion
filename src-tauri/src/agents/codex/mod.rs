@@ -83,7 +83,7 @@ impl HookEvents for Codex {
                 event.message = field("last_assistant_message");
             }
             HookEventKind::PermissionRequest => event.tool_name = field("tool_name"),
-            HookEventKind::NeedsInput => event.message = field("message"),
+            HookEventKind::NeedsInput | HookEventKind::Question => event.message = field("message"),
         }
         event
     }

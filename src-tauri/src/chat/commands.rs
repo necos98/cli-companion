@@ -7,7 +7,7 @@ use super::model::{ChatEvent, ChatFeatures, PermissionDecision};
 use super::opening;
 use super::outgoing::{OutgoingAttachment, OutgoingMessage};
 use super::permissions::{PermissionPrompt, PERMISSION_WAIT};
-use crate::agents::{registry, Effort, HookEvents, PermissionMode, PermissionVerdict};
+use crate::agents::{registry, Effort, HookEvents, PermissionMode, PermissionVerdict, WaitKind};
 use crate::attachments::listing::{describe_with_path, AttachmentPaths};
 use crate::attachments::storage::Claimed;
 use crate::ipc::NotifyPayload;
@@ -277,7 +277,7 @@ pub async fn chat_reply_permission(
 }
 
 /// Il tab mostra la chat (`visible`) o il terminale. Con il terminale le
-/// richieste di permesso in attesa nella chat tornano al dialogo dell'agente.
+/// richieste in attesa nella chat (permessi, domande) tornano al dialogo dell'agente.
 #[tauri::command]
 pub async fn chat_set_view(app: AppHandle, tab_id: String, visible: bool) -> Result<(), String> {
     validate_tab(&tab_id)?;
@@ -351,7 +351,9 @@ pub fn on_permission_request(
     // Vale anche se non si risponde da qui: fra poco l'agente apre il suo dialogo.
     app.state::<ChatHub>().settle_writes(tab_id);
     let hooks = registry::find(&payload.agent).ok().and_then(|integration| integration.capabilities().hook_events);
-    if !hook_applies_decisions(hooks) {
+    // La richiesta di uno strumento che chiede all'utente non e' un permesso: un
+    // "Consenti" non risponderebbe alla domanda, che passa da `on_question_request`.
+    if payload.wait_kind() == Some(WaitKind::Question) || !hook_applies_decisions(hooks) {
         return None;
     }
     let tool = payload.tool_name.clone()?;

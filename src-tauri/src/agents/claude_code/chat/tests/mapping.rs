@@ -6,7 +6,8 @@ use crate::agents::claude_code::chat::frame::{HookFrame, ToolCall};
 use crate::agents::claude_code::chat::mapping::ChatMirror;
 use crate::agents::claude_code::chat::todo::{TaskStatus, TodoChange, TodoItem};
 use crate::chat::{
-    ChatEvent, ChatItem, ChatOrigin, FileDiff, NoticeLevel, TodoEntry, TodoStatus, ToolStatus, TurnOutcome,
+    ChatEvent, ChatItem, ChatOrigin, FileDiff, NoticeLevel, QuestionReply, QuestionRequest, QuestionState, TodoEntry,
+    TodoStatus, ToolStatus, TurnOutcome,
 };
 
 fn call(id: &str) -> ToolCall {
@@ -369,4 +370,40 @@ fn history_tools_are_not_duplicated_nor_reopened_by_late_hooks() {
     let mut mirror = ChatMirror::default();
     mirror.seed(&[tool("live", ToolStatus::Running, None)]);
     assert_eq!(upserts(&mirror.interrupted()), [&tool("live", ToolStatus::Error, Some("Interrotto"))]);
+}
+
+fn question(call: &str) -> QuestionRequest {
+    let plain = QuestionRequest::plain("Quale?".to_string(), vec!["A".to_string()]);
+    QuestionRequest { call: Some(call.to_string()), ..plain }
+}
+
+fn question_card(call: &str, state: QuestionState) -> ChatItem {
+    ChatItem::Question { id: format!("question:{call}"), request: question(call), state }
+}
+
+#[test]
+fn a_question_shows_up_when_it_is_settled_and_expires_with_the_turn() {
+    let mut mirror = ChatMirror::default();
+    apply(&mut mirror, prompt("vai"));
+    // La card aperta e' di chi trattiene la domanda.
+    assert!(apply(&mut mirror, HookFrame::Asked { request: question("c1") }).is_empty());
+    let reply = QuestionReply::Answer { answers: Vec::new() };
+    let events = apply(&mut mirror, HookFrame::Settled { request: question("c1"), reply: Some(reply.clone()) });
+    assert_eq!(upserts(&events), vec![&question_card("c1", QuestionState::Answered { reply })]);
+    // Esc sul dialogo non avvisa nessuno: il prompt dopo chiude solo la domanda rimasta.
+    apply(&mut mirror, HookFrame::Asked { request: question("c2") });
+    let events = apply(&mut mirror, prompt("altro"));
+    assert_eq!(upserts(&events)[0], &question_card("c2", QuestionState::Expired));
+    let events = apply(&mut mirror, prompt("ancora"));
+    assert_eq!(upserts(&events).len(), 1, "gia' chiusa");
+}
+
+#[test]
+fn an_open_question_of_the_history_expires_too() {
+    let mut mirror = ChatMirror::default();
+    let answered = QuestionState::Answered { reply: QuestionReply::Cancel };
+    mirror.seed(&[question_card("c1", answered), question_card("c2", QuestionState::InTerminal)]);
+    let events = apply(&mut mirror, prompt("vai"));
+    assert_eq!(upserts(&events)[0], &question_card("c2", QuestionState::Expired));
+    assert_eq!(upserts(&events).len(), 2);
 }

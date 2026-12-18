@@ -1,9 +1,11 @@
 //! Contratto `HookEvents` di Claude Code: legge il JSON che gli hook passano
-//! su stdin e scrive la decisione di blocco dello Stop hook e quella del
-//! `PermissionRequest` hook.
+//! su stdin e scrive la decisione di blocco dello Stop hook, quella del
+//! `PermissionRequest` hook e la risposta a una domanda (`questions`).
 
+use super::questions;
 use super::ClaudeCode;
 use crate::agents::{HookEvent, HookEventKind, HookEvents, PermissionVerdict, WaitKind};
+use crate::chat::QuestionReply;
 use serde_json::Value;
 
 /// Valori di `notification_type` del Notification hook (gli stessi del matcher
@@ -26,8 +28,21 @@ const FINISHED_TASK_STATES: [&str; 8] =
     ["completed", "failed", "killed", "stopped", "cancelled", "canceled", "done", "error"];
 
 impl HookEvents for ClaudeCode {
-    fn normalize(&self, _kind: HookEventKind, raw: &str) -> HookEvent {
-        parse_hook_stdin(raw)
+    fn normalize(&self, kind: HookEventKind, raw: &str) -> HookEvent {
+        let event = parse_hook_stdin(raw);
+        match kind {
+            HookEventKind::Question => {
+                let question = questions::from_hook(raw);
+                let asked = question.as_ref().and_then(questions::headline);
+                let message = asked.and_then(|text| clip(text, MESSAGE_MAX_CHARS)).or(event.message);
+                let wait = question.is_some().then_some(WaitKind::Question).or(event.wait);
+                HookEvent { question, message, wait, ..event }
+            }
+            HookEventKind::PermissionRequest if event.tool_name.as_deref().is_some_and(questions::is_question_tool) => {
+                HookEvent { wait: Some(WaitKind::Question), ..event }
+            }
+            _ => event,
+        }
     }
 
     /// Formato dello Stop hook: `{"decision":"block","reason":..}` fa proseguire il turno.
@@ -43,6 +58,10 @@ impl HookEvents for ClaudeCode {
             "hookSpecificOutput": { "hookEventName": PERMISSION_REQUEST_HOOK, "decision": decision }
         });
         Some(output.to_string())
+    }
+
+    fn question_output(&self, raw: &str, reply: &QuestionReply) -> Option<String> {
+        questions::hook_output(raw, reply)
     }
 }
 
@@ -148,6 +167,7 @@ fn parse_hook_stdin(raw: &str) -> HookEvent {
         start_source: field("source", FIELD_MAX_CHARS),
         end_reason: field("reason", FIELD_MAX_CHARS),
         transcript_path: field("transcript_path", TRANSCRIPT_PATH_MAX_CHARS),
+        question: None,
     }
 }
 
@@ -167,6 +187,32 @@ mod tests {
         assert_eq!(e.tool_name.as_deref(), Some("Bash"));
         assert_eq!(e.tool_summary.as_deref(), Some("docker exec freud-manager composer dump-autoload"));
         assert_eq!(e.agent_session_id.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn a_question_is_read_with_a_short_headline() {
+        let stdin = |tool: &str, input: Value| {
+            serde_json::json!({ "hook_event_name": "PreToolUse", "tool_name": tool, "tool_use_id": "t", "tool_input": input })
+                .to_string()
+        };
+        let ask = |raw: &str| ClaudeCode.normalize(HookEventKind::Question, raw);
+        let options = serde_json::json!([{ "label": "A", "description": "a" }]);
+        let e = ask(&stdin(
+            "AskUserQuestion",
+            serde_json::json!({ "questions": [{ "question": "Quale?", "options": options }] }),
+        ));
+        assert_eq!((e.wait, e.message.as_deref()), (Some(WaitKind::Question), Some("Quale?")));
+        assert!(e.question.is_some());
+        let e = ask(&stdin("ExitPlanMode", serde_json::json!({ "plan": "p".repeat(1000) })));
+        assert_eq!(e.message.map(|text| text.chars().count()), Some(MESSAGE_MAX_CHARS));
+        // Illeggibile: la chiede il terminale.
+        for raw in ["", "{}", &stdin("AskUserQuestion", Value::Null)] {
+            assert_eq!(ask(raw).question, None, "{raw}");
+        }
+        // Il permesso dello stesso strumento e' ancora la domanda; quello di un altro no.
+        let permission =
+            |tool: &str| ClaudeCode.normalize(HookEventKind::PermissionRequest, &stdin(tool, Value::Null)).wait;
+        assert_eq!((permission("AskUserQuestion"), permission("Bash")), (Some(WaitKind::Question), None));
     }
 
     #[test]

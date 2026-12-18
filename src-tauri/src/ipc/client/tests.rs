@@ -1,6 +1,7 @@
 use super::*;
 use crate::agents::testing::FakeIntegration;
 use crate::agents::{ChatBridge, HookEventKind, PermissionVerdict, WaitKind};
+use crate::chat::{QuestionReply, QuestionRequest};
 use crate::ipc::wire::{parse_line, read_wire, Wire};
 use std::net::TcpListener;
 use std::sync::Mutex;
@@ -36,6 +37,7 @@ impl HookEvents for FakeHooks {
                 "tool" => e.tool_name = Some(v),
                 "sum" => e.tool_summary = Some(v),
                 "whole" => e.tool_summary_complete = value == "1",
+                "ask" => e.question = Some(QuestionRequest::plain(v, vec!["A".to_string()])),
                 _ => {}
             }
         }
@@ -51,6 +53,10 @@ impl HookEvents for FakeHooks {
             PermissionVerdict::Allow => "ALLOW".to_string(),
             PermissionVerdict::Deny { message } => format!("DENY[{message}]"),
         })
+    }
+
+    fn question_output(&self, raw: &str, reply: &QuestionReply) -> Option<String> {
+        Some(format!("ANSWER[{raw}][{reply:?}]"))
     }
 }
 
@@ -350,7 +356,7 @@ fn only_registered_agents_with_the_contract_have_hooks() {
 fn notify_prints_block_decision_in_the_agent_format() {
     let (port, h) = fake_listener(Some(r#"{"block":"x"}"#), Duration::ZERO);
     let mut out = Vec::new();
-    notify_via(port, &finished_with_token(), Some(&FakeHooks::default()), Some(Duration::from_secs(2)), &mut out)
+    notify_via(port, &finished_with_token(), Some(&FakeHooks::default()), Some(Duration::from_secs(2)), "", &mut out)
         .unwrap();
     h.join().unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "STOP[x]\n");
@@ -372,7 +378,7 @@ fn notify_target_prints_the_block_of_a_finished_event_end_to_end() {
 fn notify_prints_nothing_without_a_contract() {
     let (port, h) = fake_listener(Some(r#"{"block":"x"}"#), Duration::ZERO);
     let mut out = Vec::new();
-    notify_via(port, &finished_with_token(), None, Some(Duration::from_secs(2)), &mut out).unwrap();
+    notify_via(port, &finished_with_token(), None, Some(Duration::from_secs(2)), "", &mut out).unwrap();
     h.join().unwrap();
     assert!(out.is_empty());
 }
@@ -383,7 +389,7 @@ fn notify_prints_nothing_without_block_or_on_timeout() {
     for reply in [Some("{}"), Some("garbage"), Some(r#"{"block":null}"#)] {
         let (port, h) = fake_listener(reply, Duration::ZERO);
         let mut out = Vec::new();
-        notify_via(port, &finished_with_token(), Some(&hooks), Some(Duration::from_secs(2)), &mut out).unwrap();
+        notify_via(port, &finished_with_token(), Some(&hooks), Some(Duration::from_secs(2)), "", &mut out).unwrap();
         h.join().unwrap();
         assert!(out.is_empty(), "{reply:?}");
     }
@@ -391,12 +397,13 @@ fn notify_prints_nothing_without_block_or_on_timeout() {
     let (port, h) = fake_listener(None, Duration::from_millis(600));
     let mut out = Vec::new();
     let t0 = std::time::Instant::now();
-    notify_via(port, &finished_with_token(), Some(&hooks), Some(Duration::from_millis(200)), &mut out).unwrap();
+    notify_via(port, &finished_with_token(), Some(&hooks), Some(Duration::from_millis(200)), "", &mut out).unwrap();
     assert!(t0.elapsed() < Duration::from_millis(550));
     h.join().unwrap();
     assert!(out.is_empty());
     // Porta chiusa: errore di invio come prima.
-    let closed = notify_via(1, &finished_with_token(), Some(&hooks), Some(Duration::from_millis(100)), &mut Vec::new());
+    let closed =
+        notify_via(1, &finished_with_token(), Some(&hooks), Some(Duration::from_millis(100)), "", &mut Vec::new());
     assert!(closed.is_err());
 }
 
@@ -497,6 +504,7 @@ fn an_unknown_agent_has_no_chat_bridge() {
 fn only_finished_and_permission_requests_wait_for_a_reply() {
     assert_eq!(reply_timeout("finished"), Some(REPLY_TIMEOUT));
     assert_eq!(reply_timeout("permission-request"), Some(PERMISSION_REPLY_TIMEOUT));
+    assert_eq!(reply_timeout("question"), Some(QUESTION_REPLY_TIMEOUT));
     for event in ["test", "session-start", "session-end", "needs-input", "chat"] {
         assert_eq!(reply_timeout(event), None, "{event}");
     }
@@ -514,7 +522,7 @@ fn notify_prints_the_permission_decision_in_the_agent_format() {
         let (port, h) = fake_listener_for("permission-request", Some(reply), Duration::ZERO);
         let mut out = Vec::new();
         let hooks = FakeHooks::default();
-        notify_via(port, &permission_with_token(), Some(&hooks), Some(Duration::from_secs(2)), &mut out).unwrap();
+        notify_via(port, &permission_with_token(), Some(&hooks), Some(Duration::from_secs(2)), "", &mut out).unwrap();
         h.join().unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), printed, "{reply}");
     }
@@ -529,7 +537,7 @@ fn a_permission_request_without_a_decision_prints_nothing() {
     for reply in replies {
         let (port, h) = fake_listener_for("permission-request", reply, Duration::ZERO);
         let mut out = Vec::new();
-        notify_via(port, &permission_with_token(), Some(&hooks), Some(Duration::from_secs(2)), &mut out).unwrap();
+        notify_via(port, &permission_with_token(), Some(&hooks), Some(Duration::from_secs(2)), "", &mut out).unwrap();
         h.join().unwrap();
         assert!(out.is_empty(), "{reply:?}");
     }
@@ -537,14 +545,14 @@ fn a_permission_request_without_a_decision_prints_nothing() {
     let (port, h) =
         fake_listener_for("permission-request", Some(r#"{"permission":{"behavior":"allow"}}"#), Duration::ZERO);
     let mut out = Vec::new();
-    notify_via(port, &permission_with_token(), Some(&NoPermissionHooks), Some(Duration::from_secs(2)), &mut out)
+    notify_via(port, &permission_with_token(), Some(&NoPermissionHooks), Some(Duration::from_secs(2)), "", &mut out)
         .unwrap();
     h.join().unwrap();
     assert!(out.is_empty());
     // Un blocco non vale per un permesso, ne' una decisione per uno stop.
     let (port, h) = fake_listener(Some(r#"{"permission":{"behavior":"allow"}}"#), Duration::ZERO);
     let mut out = Vec::new();
-    notify_via(port, &finished_with_token(), Some(&hooks), Some(Duration::from_secs(2)), &mut out).unwrap();
+    notify_via(port, &finished_with_token(), Some(&hooks), Some(Duration::from_secs(2)), "", &mut out).unwrap();
     h.join().unwrap();
     assert!(out.is_empty());
 }
@@ -555,7 +563,7 @@ fn a_permission_request_that_gets_no_answer_in_time_prints_nothing() {
     let mut out = Vec::new();
     let t0 = std::time::Instant::now();
     let hooks = FakeHooks::default();
-    notify_via(port, &permission_with_token(), Some(&hooks), Some(Duration::from_millis(200)), &mut out).unwrap();
+    notify_via(port, &permission_with_token(), Some(&hooks), Some(Duration::from_millis(200)), "", &mut out).unwrap();
     assert!(t0.elapsed() < Duration::from_millis(550));
     h.join().unwrap();
     assert!(out.is_empty());
@@ -588,7 +596,7 @@ fn without_a_token_a_permission_request_does_not_wait() {
     let mut out = Vec::new();
     let mut p = sample("permission-request");
     p.token = None;
-    notify_via(port, &p, Some(&FakeHooks::default()), Some(Duration::from_secs(30)), &mut out).unwrap();
+    notify_via(port, &p, Some(&FakeHooks::default()), Some(Duration::from_secs(30)), "", &mut out).unwrap();
     listener.set_nonblocking(false).unwrap();
     let (mut s, _) = listener.accept().unwrap();
     assert!(matches!(read_wire(&mut s), Ok(Wire::Notify(_))));
@@ -606,6 +614,34 @@ fn the_tool_summary_travels_only_with_a_permission_request() {
     assert_eq!((p.tool_summary, p.tool_summary_complete), (None, false));
 }
 
+#[test]
+fn the_answer_to_a_question_is_printed_with_the_stdin_it_came_from() {
+    let (port, app) = fake_listener_for("question", Some(r#"{"question":{"kind":"cancel"}}"#), Duration::ZERO);
+    let (hooks, mut out) = (FakeHooks::default(), Vec::new());
+    notify_via(port, &with_token("question"), Some(&hooks), Some(Duration::from_secs(10)), "stdin", &mut out).unwrap();
+    app.join().unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim_end(), "ANSWER[stdin][Cancel]");
+    // Una risposta di un altro genere, o nessuna, non decide nulla.
+    for reply in ["{}", r#"{"permission":{"behavior":"allow"}}"#, r#"{"question":{"kind":"boh"}}"#] {
+        let (port, app) = fake_listener_for("question", Some(reply), Duration::ZERO);
+        let mut out = Vec::new();
+        // Una risposta incomprensibile e' un errore o silenzio: conta che non si stampi nulla.
+        let _ = notify_via(port, &with_token("question"), Some(&hooks), Some(Duration::from_secs(10)), "", &mut out);
+        app.join().unwrap();
+        assert!(out.is_empty(), "{reply}");
+    }
+}
+
+#[test]
+fn only_a_question_event_carries_the_request() {
+    let hooks = FakeHooks::default();
+    let request =
+        |event: &str, kind| build_payload(event, "fake", Some("t"), hooks.normalize(kind, "ask=Quale?")).question;
+    let expected = QuestionRequest::plain("Quale?".to_string(), vec!["A".to_string()]);
+    assert_eq!(request("question", HookEventKind::Question), Some(expected));
+    assert_eq!(request("needs-input", HookEventKind::NeedsInput), None);
+}
+
 /// Ponte finto: il suo `relay` spedisce un frame e ricorda l'esito.
 #[derive(Default)]
 struct FakeRelay {
@@ -614,7 +650,7 @@ struct FakeRelay {
 
 impl ChatBridge for FakeRelay {
     fn features(&self) -> crate::chat::ChatFeatures {
-        crate::chat::ChatFeatures { permission_reply: false, interrupt: true }
+        crate::chat::ChatFeatures { permission_reply: false, question_reply: false, interrupt: true }
     }
 
     fn hook_frame(&self, _: &str) -> Option<Value> {

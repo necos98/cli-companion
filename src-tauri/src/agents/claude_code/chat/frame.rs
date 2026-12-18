@@ -6,6 +6,8 @@ use super::bound::{bounded, bounded_flag};
 use super::diff::{file_diff, DiffFrame};
 use super::todo::{entry_text, is_todo_tool, task_id, todo_change, TaskStatus, TodoChange};
 use super::tool_text::{input_text, response_text, title, OUTPUT_MAX_BYTES};
+use crate::agents::claude_code::questions;
+use crate::chat::{QuestionReply, QuestionRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -44,6 +46,10 @@ pub(super) enum HookFrame {
     ToolDone { call: ToolCall, output: Option<String>, diffs: Vec<DiffFrame>, truncated: bool },
     /// `PostToolUseFailure`.
     ToolFailed { call: ToolCall, error: String, interrupt: bool },
+    /// `PreToolUse` di uno strumento che chiede all'utente: la card e' dell'hook della domanda.
+    Asked { request: QuestionRequest },
+    /// La domanda si e' chiusa, con la risposta se c'e' stata.
+    Settled { request: QuestionRequest, reply: Option<QuestionReply> },
     /// `TaskCreated`, `TaskCompleted` e gli strumenti della lista.
     Todo { change: TodoChange },
     /// `MessageDisplay`: un gruppo di righe della risposta in corso.
@@ -87,6 +93,10 @@ fn prompt(v: &Value) -> Option<HookFrame> {
 
 fn tool_start(v: &Value) -> Option<HookFrame> {
     let call = tool_call(v)?;
+    let input = v.get("tool_input").unwrap_or(&Value::Null);
+    if let Some(request) = questions::from_tool(&call.name, Some(&call.id), input) {
+        return Some(HookFrame::Asked { request });
+    }
     (!is_todo_tool(&call.name)).then_some(HookFrame::ToolStart { call })
 }
 
@@ -97,6 +107,10 @@ fn tool_done(v: &Value) -> Option<HookFrame> {
         return todo_change(&call.name, input).map(|change| HookFrame::Todo { change });
     }
     let response = v.get("tool_response").unwrap_or(&Value::Null);
+    if let Some(request) = questions::from_finished(&call.name, &call.id, input, response) {
+        let reply = questions::reply_of(&request, Some(response), None);
+        return Some(HookFrame::Settled { request, reply });
+    }
     let (output, truncated) = match response_text(response) {
         Some(text) => {
             let (text, truncated) = bounded_flag(&text, OUTPUT_MAX_BYTES);
@@ -114,6 +128,11 @@ fn tool_failed(v: &Value) -> Option<HookFrame> {
     }
     let error = text_field(v, "error").filter(|e| !e.trim().is_empty()).unwrap_or(ERROR_FALLBACK);
     let interrupt = v.get("is_interrupt").and_then(Value::as_bool).unwrap_or(false);
+    let input = v.get("tool_input").unwrap_or(&Value::Null);
+    if let Some(request) = questions::from_tool(&call.name, Some(&call.id), input) {
+        let reply = if interrupt { None } else { questions::reply_of(&request, None, Some(error)) };
+        return Some(HookFrame::Settled { request, reply });
+    }
     Some(HookFrame::ToolFailed { call, error: bounded(error, ERROR_MAX_BYTES), interrupt })
 }
 

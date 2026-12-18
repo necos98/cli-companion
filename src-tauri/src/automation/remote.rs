@@ -1,4 +1,5 @@
-//! Le decisioni dell'utente prese fuori dall'interfaccia (Telegram). Passano dalle
+//! Le decisioni dell'utente prese fuori dall'interfaccia (Telegram), e la risposta a un
+//! worker, che l'interfaccia condivide. Passano dalle
 //! stesse funzioni dei comandi Tauri (`commands`), con le stesse validazioni.
 //! Bloccanti: possono lanciare git.
 

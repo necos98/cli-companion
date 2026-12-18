@@ -3,9 +3,11 @@
 use super::model::*;
 
 mod afar;
+mod asking;
 mod hub;
 mod launch_book;
 mod permissions;
+mod question_rules;
 mod startup;
 mod state;
 

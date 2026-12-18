@@ -93,7 +93,7 @@ function InboxCard({ item, workspace, open, onToggle, now }: CardProps) {
 
 /**
  * "In attesa di te": domande, permessi, proposte e fallimenti di tutti i workspace in un solo posto, con i
- * filtri per workspace. Le proposte si decidono qui; alle domande dei worker si risponde nella loro sessione.
+ * filtri per workspace. Qui si decidono le proposte e si risponde alle domande dei worker.
  */
 function InboxView() {
   const items = useInbox();

@@ -4,6 +4,7 @@
 
 mod commands;
 mod controls;
+mod held;
 mod hub;
 mod launch;
 mod launch_book;
@@ -13,6 +14,9 @@ mod normalize;
 mod opening;
 pub(crate) mod outgoing;
 mod permissions;
+mod question;
+mod question_commands;
+mod question_rules;
 mod remote;
 mod sessions;
 mod startup;
@@ -37,6 +41,12 @@ pub use opening::open_unattended;
 pub use outgoing::OutgoingMessage;
 #[cfg(test)]
 pub use permissions::PermissionPrompt;
+pub use question::{
+    question_card_id, QuestionAnswer, QuestionField, QuestionInput, QuestionKind, QuestionOption, QuestionReply,
+    QuestionRequest, QuestionState, TextFormat,
+};
+pub use question_commands::*;
+pub use question_rules::{check_request, looks_secret};
 pub use remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};
 pub use sessions::*;
 #[cfg(test)]

@@ -8,9 +8,12 @@ use super::frame::NAME_MAX_BYTES;
 use super::todo::{entry_text, is_todo_tool, todo_change, TaskList, TaskStatus, TodoChange};
 use super::tool_text::{input_text, response_text, title, OUTPUT_MAX_BYTES};
 use super::transcript_lines::for_each_line;
-use crate::chat::{ChatItem, ChatOrigin, ToolStatus, TurnOutcome, MAX_ID_BYTES, MAX_ITEMS};
+use crate::agents::claude_code::questions;
+use crate::chat::{
+    question_card_id, ChatItem, ChatOrigin, QuestionState, ToolStatus, TurnOutcome, MAX_ID_BYTES, MAX_ITEMS,
+};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead};
 
 /// Righe piu' lunghe di cosi' (immagini incollate, risposte enormi) si saltano.
@@ -43,6 +46,8 @@ struct Pending {
 struct History {
     items: Vec<ChatItem>,
     pending: HashMap<String, Pending>,
+    /// Chiamate gia' mostrate come domande: alcune si ripetono nel file, senza piu' l'input.
+    questions: HashSet<String>,
     todos: TaskList,
     /// Posizione dell'elemento lista del turno, se l'ha gia' toccata.
     todo_at: Option<usize>,
@@ -121,9 +126,11 @@ impl History {
             return;
         }
         if text.starts_with(INTERRUPT_MARKER) {
+            self.expire_questions();
             self.push(ChatItem::TurnEnd { id: format!("turn:t:{id}"), outcome: TurnOutcome::Interrupted, usage: None });
             return;
         }
+        self.expire_questions();
         self.turn += 1;
         self.todo_at = None;
         self.push(ChatItem::User {
@@ -176,6 +183,16 @@ impl History {
         let Some(id) = text_of(block, "id").filter(|id| !id.is_empty() && id.len() + 5 <= MAX_ID_BYTES) else {
             return;
         };
+        if self.questions.contains(id) {
+            return;
+        }
+        if let Some(request) = questions::from_tool(name, Some(id), input) {
+            let card = ChatItem::Question { id: question_card_id(id), request, state: QuestionState::InTerminal };
+            let at = self.push(card);
+            self.questions.insert(id.to_string());
+            self.pending.insert(id.to_string(), Pending { at, input: Value::Null });
+            return;
+        }
         let at = self.push(ChatItem::Tool {
             id: format!("tool:{id}"),
             name: bounded(name, NAME_MAX_BYTES),
@@ -187,6 +204,18 @@ impl History {
             truncated: false,
         });
         self.pending.insert(id.to_string(), Pending { at, input: input.clone() });
+    }
+
+    /// L'utente e' andato avanti: le domande rimaste senza risposta non ne aspettano piu'.
+    fn expire_questions(&mut self) {
+        let items = &mut self.items;
+        self.pending.retain(|_, pending| match &mut items[pending.at] {
+            ChatItem::Question { state, .. } => {
+                *state = QuestionState::Expired;
+                false
+            }
+            _ => true,
+        });
     }
 
     /// Un elemento lista per turno: la prima modifica lo crea, le altre lo aggiornano.
@@ -205,9 +234,15 @@ impl History {
         let Some(Pending { at, input }) = text_of(block, "tool_use_id").and_then(|id| self.pending.remove(id)) else {
             return;
         };
+        let is_error = flag(block, "is_error");
+        if let ChatItem::Question { request, state, .. } = &mut self.items[at] {
+            let error = is_error.then(|| block.get("content").and_then(response_text).unwrap_or_default());
+            let reply = questions::reply_of(request, structured, error.as_deref());
+            *state = reply.map_or(QuestionState::Expired, |reply| QuestionState::Answered { reply });
+            return;
+        }
         let diff = structured.and_then(|result| file_diff(&input, result));
         let text = block.get("content").and_then(response_text).map(|t| bounded(&t, OUTPUT_MAX_BYTES));
-        let is_error = flag(block, "is_error");
         if let ChatItem::Tool { status, output, diffs, .. } = &mut self.items[at] {
             *status = if is_error { ToolStatus::Error } else { ToolStatus::Done };
             *output = if diff.is_some() { None } else { text };

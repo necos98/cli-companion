@@ -10,9 +10,9 @@ import { proposalHeading } from "./review.ts";
 import { failureReason } from "./taskPanel.ts";
 
 /**
- * Tipo della voce. `question`, `permission` e `waiting` sono di un worker (si risponde nella sua sessione),
- * `session` è un terminale dell'utente che aspetta una risposta, `failed` un task fallito; le proposte si
- * decidono dalla voce stessa.
+ * Tipo della voce. `question`, `permission` e `waiting` sono di un worker (a una domanda si risponde
+ * dalla voce stessa, alle altre attese nella sua sessione), `session` è un terminale dell'utente che aspetta
+ * una risposta, `failed` un task fallito; le proposte si decidono dalla voce stessa.
  */
 export type InboxKind =
   | "question"

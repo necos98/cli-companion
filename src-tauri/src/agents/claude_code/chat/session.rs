@@ -150,6 +150,8 @@ impl ChatSession for ClaudeChat {
             ChatCommand::ReplyPermission { .. } => {
                 Err("Questa richiesta di permesso non si puo' rispondere dalla chat".to_string())
             }
+            // Come i permessi: senza un hook in attesa la domanda e' del terminale.
+            ChatCommand::ReplyQuestion { .. } => Err("A questa domanda si risponde nel terminale".to_string()),
         }
     }
 

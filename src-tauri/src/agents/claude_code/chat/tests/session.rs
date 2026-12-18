@@ -327,7 +327,7 @@ fn with_an_unknown_transcript_format_the_live_hooks_still_build_the_chat() {
 fn claude_code_answers_permissions_and_interrupts_from_the_chat() {
     use crate::agents::ChatBridge;
     let features = crate::agents::claude_code::ClaudeCode.features();
-    assert_eq!(features, crate::chat::ChatFeatures { permission_reply: true, interrupt: true });
+    assert_eq!(features, crate::chat::ChatFeatures { permission_reply: true, question_reply: true, interrupt: true });
 }
 
 #[test]

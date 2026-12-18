@@ -1,4 +1,4 @@
-//! La risposta a una domanda mandata da fuori dal terminale (Telegram). Per il worker
+//! La risposta a una domanda mandata da fuori dal terminale (interfaccia, Telegram). Per il worker
 //! e' il messaggio successivo dell'utente: il testo si incolla nel suo terminale e,
 //! dopo una pausa, parte l'invio, che chiude la domanda come un Invio dell'utente.
 //!
@@ -38,6 +38,25 @@ pub enum AnswerError {
     NotSubmitted,
     /// Il terminale non accetta input.
     Terminal(String),
+}
+
+impl AnswerError {
+    /// Cosa legge l'utente nell'interfaccia.
+    pub fn message(&self) -> &'static str {
+        match self {
+            Self::Empty => "La risposta è vuota",
+            Self::TooLong => "La risposta è troppo lunga",
+            Self::Closed => "La domanda non è più aperta: ha già avuto una risposta o il task è finito",
+            Self::NotWaiting => {
+                "Il worker non aspetta ancora questa risposta: sta finendo il turno o chiede un permesso. Riprova fra poco"
+            }
+            Self::InProgress => "Un'altra risposta è già in consegna",
+            Self::NotSubmitted => {
+                "Risposta non inviata: intanto il worker ha chiesto altro. Il testo può essere rimasto nel suo terminale"
+            }
+            Self::Terminal(_) => "Il terminale del worker non accetta la risposta",
+        }
+    }
 }
 
 /// Consegna `text` come risposta alla domanda, se e' ancora aperta e il worker la

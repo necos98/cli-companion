@@ -9,6 +9,10 @@ export type ChatFeatures = {
  */
 permission_reply: boolean, 
 /**
+ * Si puo' rispondere alle domande dalla chat.
+ */
+question_reply: boolean, 
+/**
  * Si puo' interrompere il turno dalla chat.
  */
 interrupt: boolean, };

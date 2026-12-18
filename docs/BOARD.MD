@@ -737,7 +737,8 @@ the workspace cancels the whole workspace's.
   in the terminal while the worker is `awaiting_answer`, `pty_write` closes the question (`answered_at`
   without `answer`) and resumes the worker. A permission requested during the question takes the
   worker to `needs_input` → `attention`: there Enter approves the permission and doesn't close the
-  question. It can also be answered from Telegram (see "Answering a question").
+  question. It can also be answered from the worker's chat, from "Waiting for you", and from Telegram
+  (see "Answering a question").
 - System notifications (in Italian): a reviewer that queues fixes (`kind: "fixes"`, see "Review
   tasks"); when a task enters `attention` ("<title> needs attention"), in `failed` ("<title> failed"),
   or its worker starts waiting for an answer ("<title> has a question"). No notification for `done`.
@@ -905,10 +906,14 @@ user a blocking question.
 
 The user answers in the worker's session, like any other agent message. Enter in the terminal closes
 the question (`answered_at` without `answer`) and the worker returns to `running` (see "Question to
-the user" in the lifecycle). The UI leads to the worker's session and the answer is written there.
+the user" in the lifecycle).
 
-From Telegram the answer takes the same road (`automation/answer.rs`): it is written into the worker's
-terminal and then submitted, and the submit closes the question like the user's Enter.
+The app also takes the answer on a form with the suggested options and a free text
+(`components/questions/WorkerQuestionForm.tsx`): above the composer of the worker's chat, and on the item of
+"Waiting for you". Both call `task_answer`; Telegram has its own buttons. All of them take the same road
+(`automation/answer.rs`): the answer is written into the worker's terminal and then submitted, and the submit
+closes the question like the user's Enter. The board update then removes the question everywhere, so a second
+answer from another place is refused (`AnswerError::Closed`).
 - The text is stripped of control characters (at most 8,000 characters) and pasted as one block, so an
   answer on several lines arrives as a single message.
 - It is delivered only if that question is still open in that session and the worker is
@@ -1611,6 +1616,9 @@ camelCase arguments on the JS side.
   the same function (`proposal_decide_with`), never this command.
 - `settings_proposal_decide(workspace_id, proposal_id, accept) -> { board, workspace? }` (see "Settings
   proposals").
+- `task_answer(workspace_id, task_id, question_id, text)`: answers the pending question of a worker (see
+  "Answering a question"). Errors in Italian (`AnswerError::message`): already answered, the worker isn't
+  waiting, text not sent. The updated board arrives with `board-update`.
 - `set_delivery`, `set_use_schedule` (workspace), `schedule_get`/`schedule_set` accept `per_project` or `global`. `ScheduleState.global_max_parallel_limits` supplies the bounds.
 - `workspace_detect_repos(workspace_id)` unchanged.
 - `automation_tab_closed(tab_id)`: the frontend closed an automatic tab (user, app, or shell exited);

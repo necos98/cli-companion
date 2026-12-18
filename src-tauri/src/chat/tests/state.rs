@@ -1,6 +1,7 @@
 use super::*;
 use crate::chat::limits::*;
 use crate::chat::state::ChatState;
+use crate::chat::QuestionInput;
 
 /// Due byte per carattere.
 const E_GRAVE: char = '\u{e8}';
@@ -202,11 +203,8 @@ fn lists_are_capped() {
             .map(|n| TodoEntry { text: n.to_string(), status: TodoStatus::Pending })
             .collect(),
     };
-    let question = ChatItem::Question {
-        id: "q".to_string(),
-        prompt: "p".to_string(),
-        choices: (0..MAX_CHOICES + 1).map(|n| n.to_string()).collect(),
-    };
+    let choices = (0..MAX_CHOICES + 1).map(|n| n.to_string()).collect();
+    let question = ChatItem::terminal_question("q".to_string(), "p".to_string(), choices);
     let perm = ChatItem::Permission {
         id: "p".to_string(),
         tool: "t".to_string(),
@@ -217,7 +215,8 @@ fn lists_are_capped() {
     };
     let items = snapshot_items(&state_with(vec![todo, question, perm]));
     assert!(matches!(&items[0], ChatItem::Todo { items, .. } if items.len() == MAX_TODO_ITEMS));
-    assert!(matches!(&items[1], ChatItem::Question { choices, .. } if choices.len() == MAX_CHOICES));
+    let ChatItem::Question { request, .. } = &items[1] else { panic!("manca la domanda") };
+    assert!(matches!(&request.fields[0].input, QuestionInput::Choice { options, .. } if options.len() == MAX_CHOICES));
     assert!(matches!(&items[2], ChatItem::Permission { resources, .. } if resources.len() == MAX_RESOURCES));
 }
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createChatKeeper } from "../src/lib/chatKeeper.ts";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-const FEATURES = { permission_reply: true, interrupt: false };
+const FEATURES = { permission_reply: true, question_reply: true, interrupt: false };
 const item = (id, text = "x") => ({ kind: "user", id, text, origin: "chat", truncated: false });
 
 /** Integrazione finta: ogni apertura riuscita registra il suo `deliver`. */

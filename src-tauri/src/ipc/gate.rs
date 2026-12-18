@@ -4,6 +4,7 @@
 
 use super::wire::{
     is_valid_tab_id, NotifyPayload, EVENT_CHAT, EVENT_FINISHED, EVENT_NEEDS_INPUT, EVENT_PERMISSION_REQUEST,
+    EVENT_QUESTION,
 };
 use crate::agents::WaitKind;
 use std::collections::HashMap;
@@ -13,20 +14,27 @@ use std::time::{Duration, Instant};
 /// stesso tab (puo' arrivare dopo alcuni secondi) e' un duplicato. La finestra
 /// riparte quando l'app rilascia la richiesta (`permission_released`): la
 /// richiesta puo' restare in attesa di una card della chat per minuti e il
-/// dialogo dell'agente, col suo `needs-input`, compare solo dopo.
+/// dialogo dell'agente, col suo `needs-input`, compare solo dopo. Vale anche per
+/// `question`: il dialogo che ne segue porta un permesso o una domanda.
 const PERMISSION_DEDUPE: Duration = Duration::from_secs(60);
 /// Tab ricordati al massimo: oltre, la memoria si svuota.
 const MAX_TRACKED_TABS: usize = 256;
 
-/// Stato del cancello: i tab con un `permission-request` recente.
+/// L'ultima richiesta segnalata di un tab.
+struct Recent {
+    kind: WaitKind,
+    at: Instant,
+}
+
+/// Stato del cancello: i tab con un `permission-request` o un `question` recente.
 #[derive(Default)]
 pub(super) struct NotifyGate {
-    recent_permissions: HashMap<String, Instant>,
+    recent_requests: HashMap<String, Recent>,
 }
 
 impl NotifyGate {
     /// `None` = scartato. `Some` = ammesso, con il segreto tolto (al frontend
-    /// non deve arrivare) e `permission-request` riscritto in `needs-input`.
+    /// non deve arrivare) e `permission-request` e `question` riscritti in `needs-input`.
     /// Si ammette solo un evento con un tab valido e il segreto di QUEL tab
     /// (`authentic(tab, segreto)`): senza, non e' di un figlio del terminale
     /// del tab e non va ne' all'handler ne' al frontend.
@@ -44,39 +52,57 @@ impl NotifyGate {
             return None;
         }
         payload.token = None;
-        if payload.event == EVENT_PERMISSION_REQUEST {
-            // Per il resto dell'app e' un `needs-input` con il dettaglio.
-            payload.event = EVENT_NEEDS_INPUT.to_string();
-            payload.set_wait_kind(Some(WaitKind::Permission));
-            if let Some(tab) = payload.tab_id.as_deref() {
-                self.note(tab, now);
-            }
-        } else if payload.event == EVENT_NEEDS_INPUT
-            && payload.wait_kind() == Some(WaitKind::Permission)
-            && payload.tab_id.as_deref().is_some_and(|tab| self.seen(tab, now))
-        {
-            // Gia' segnalato con il dettaglio da `permission-request`.
+        let asks = request_kind(&payload);
+        let waits = asks.or_else(|| payload.wait_kind().filter(|_| payload.event == EVENT_NEEDS_INPUT));
+        let tab = payload.tab_id.as_deref().unwrap_or_default();
+        // Un `question` e il permesso di uno strumento sono sempre richieste nuove.
+        let may_repeat =
+            asks.is_none() || (payload.event == EVENT_PERMISSION_REQUEST && asks == Some(WaitKind::Question));
+        if may_repeat && waits.is_some_and(|kind| self.seen(tab, kind, now)) {
+            // Gia' segnalato con il dettaglio.
             return None;
+        }
+        if let Some(kind) = asks {
+            // Per il resto dell'app e' un `needs-input` con il dettaglio.
+            self.note(tab, kind, now);
+            payload.event = EVENT_NEEDS_INPUT.to_string();
+            payload.set_wait_kind(asks);
         }
         Some(payload)
     }
 
-    /// L'app ha risposto al `permission-request` del tab (con o senza una
-    /// decisione): il `needs-input` di permesso che ne segue e' lo stesso.
-    pub(super) fn permission_released(&mut self, tab: &str, now: Instant) {
-        self.note(tab, now);
+    /// L'app ha risposto alla richiesta del tab (con o senza una decisione): il
+    /// `needs-input` che ne segue e' lo stesso.
+    pub(super) fn request_released(&mut self, tab: &str, kind: WaitKind, now: Instant) {
+        self.note(tab, kind, now);
     }
 
-    fn note(&mut self, tab: &str, now: Instant) {
-        self.recent_permissions.retain(|_, at| now.saturating_duration_since(*at) < PERMISSION_DEDUPE);
-        if self.recent_permissions.len() >= MAX_TRACKED_TABS {
-            self.recent_permissions.clear();
+    fn note(&mut self, tab: &str, kind: WaitKind, now: Instant) {
+        self.recent_requests.retain(|_, recent| now.saturating_duration_since(recent.at) < PERMISSION_DEDUPE);
+        if self.recent_requests.len() >= MAX_TRACKED_TABS {
+            self.recent_requests.clear();
         }
-        self.recent_permissions.insert(tab.to_string(), now);
+        self.recent_requests.insert(tab.to_string(), Recent { kind, at: now });
     }
 
-    fn seen(&self, tab: &str, now: Instant) -> bool {
-        self.recent_permissions.get(tab).is_some_and(|at| now.saturating_duration_since(*at) < PERMISSION_DEDUPE)
+    /// Un'attesa `kind` del tab ripete la richiesta gia' segnalata? Dopo un permesso
+    /// solo un permesso; dopo una domanda anche il dialogo con cui l'agente la pone.
+    fn seen(&self, tab: &str, kind: WaitKind, now: Instant) -> bool {
+        self.recent_requests.get(tab).is_some_and(|recent| {
+            let same = kind == WaitKind::Permission || (kind == WaitKind::Question && recent.kind == kind);
+            same && now.saturating_duration_since(recent.at) < PERMISSION_DEDUPE
+        })
+    }
+}
+
+/// Cosa chiede un evento che puo' aspettare la risposta dell'app: un permesso o, se lo
+/// strumento stesso interroga l'utente, una domanda. `None` = non chiede nulla.
+pub(super) fn request_kind(payload: &NotifyPayload) -> Option<WaitKind> {
+    match payload.event.as_str() {
+        EVENT_QUESTION => Some(WaitKind::Question),
+        EVENT_PERMISSION_REQUEST if payload.wait_kind() == Some(WaitKind::Question) => Some(WaitKind::Question),
+        EVENT_PERMISSION_REQUEST => Some(WaitKind::Permission),
+        _ => None,
     }
 }
 
@@ -135,6 +161,7 @@ mod tests {
             tool_summary: None,
             tool_summary_complete: false,
             chat: None,
+            question: None,
         }
     }
 
@@ -186,7 +213,7 @@ mod tests {
         let now = Instant::now();
         assert_eq!(gate.admit(payload("finished", None, Some(TOKEN)), |_, _| true, now), None);
         assert_eq!(gate.admit(payload("permission-request", None, Some(TOKEN)), |_, _| true, now), None);
-        assert!(gate.recent_permissions.is_empty());
+        assert!(gate.recent_requests.is_empty());
     }
 
     #[test]
@@ -249,12 +276,37 @@ mod tests {
         gate.admit(from_tab("permission-request", "t1"), authentic, t0).unwrap();
         // La card della chat ha trattenuto la richiesta oltre la finestra.
         let released = t0 + PERMISSION_DEDUPE + Duration::from_secs(120);
-        gate.permission_released("t1", released);
+        gate.request_released("t1", WaitKind::Permission, released);
         // Il dialogo del terminale compare ora: il suo needs-input e' un duplicato.
         assert_eq!(gate.admit(prompt("t1"), authentic, released + Duration::from_secs(3)), None);
         // Solo per quel tab, e non oltre la nuova finestra.
         assert!(gate.admit(prompt("t2"), authentic, released).is_some());
         assert!(gate.admit(prompt("t1"), authentic, released + PERMISSION_DEDUPE).is_some());
+    }
+
+    #[test]
+    fn the_dialog_of_a_question_is_not_announced_twice() {
+        let mut gate = NotifyGate::default();
+        let t0 = Instant::now();
+        let question = gate.admit(from_tab("question", "t1"), authentic, t0).unwrap();
+        assert_eq!((question.event.as_str(), question.wait_kind()), ("needs-input", Some(WaitKind::Question)));
+        let released = t0 + PERMISSION_DEDUPE + Duration::from_secs(600);
+        gate.request_released("t1", WaitKind::Question, released);
+        // Il terminale pone la stessa domanda: con un permesso, una notifica di permesso o di modulo.
+        let mut tool = from_tab("permission-request", "t1");
+        tool.set_wait_kind(Some(WaitKind::Question));
+        let mut form = from_tab("needs-input", "t1");
+        form.set_wait_kind(Some(WaitKind::Question));
+        for repeated in [tool.clone(), prompt("t1"), form] {
+            assert_eq!(gate.admit(repeated, authentic, released + Duration::from_secs(6)), None);
+        }
+        // Un'altra domanda e il permesso di un altro strumento sono nuovi.
+        assert!(gate.admit(from_tab("question", "t1"), authentic, released).is_some());
+        let permission = gate.admit(from_tab("permission-request", "t1"), authentic, released).unwrap();
+        assert_eq!(permission.wait_kind(), Some(WaitKind::Permission));
+        // Senza un `question` prima, lo strumento che chiede si annuncia come domanda.
+        let asked = gate.admit(tool, authentic, released + PERMISSION_DEDUPE).unwrap();
+        assert_eq!((asked.event.as_str(), asked.wait_kind()), ("needs-input", Some(WaitKind::Question)));
     }
 
     #[test]
@@ -280,24 +332,25 @@ mod tests {
         let mut gate = NotifyGate::default();
         let t0 = Instant::now();
         for i in 0..MAX_TRACKED_TABS {
-            gate.note(&format!("t{i}"), t0);
+            gate.note(&format!("t{i}"), WaitKind::Permission, t0);
         }
-        assert_eq!(gate.recent_permissions.len(), MAX_TRACKED_TABS);
+        assert_eq!(gate.recent_requests.len(), MAX_TRACKED_TABS);
         // Pieno e nessuno scaduto: si svuota e riparte dal nuovo.
-        gate.note("new", t0);
-        assert_eq!(gate.recent_permissions.len(), 1);
-        assert!(gate.seen("new", t0) && !gate.seen("t0", t0));
+        gate.note("new", WaitKind::Permission, t0);
+        assert_eq!(gate.recent_requests.len(), 1);
+        assert!(gate.seen("new", WaitKind::Permission, t0) && !gate.seen("t0", WaitKind::Permission, t0));
         // Pieno ma con voci scadute: si scartano solo quelle.
         let mut gate = NotifyGate::default();
         for i in 0..MAX_TRACKED_TABS {
-            gate.note(&format!("t{i}"), t0);
+            gate.note(&format!("t{i}"), WaitKind::Permission, t0);
         }
         let later = t0 + PERMISSION_DEDUPE;
-        gate.note("new", later);
-        assert_eq!(gate.recent_permissions.len(), 1);
+        gate.note("new", WaitKind::Permission, later);
+        assert_eq!(gate.recent_requests.len(), 1);
         // La rimozione dei vecchi lascia i recenti.
-        gate.note("t9", later + Duration::from_secs(1));
-        assert!(gate.seen("new", later + Duration::from_secs(1)) && gate.seen("t9", later + Duration::from_secs(1)));
+        gate.note("t9", WaitKind::Permission, later + Duration::from_secs(1));
+        let soon = later + Duration::from_secs(1);
+        assert!(["new", "t9"].iter().all(|tab| gate.seen(tab, WaitKind::Permission, soon)));
     }
 
     #[test]

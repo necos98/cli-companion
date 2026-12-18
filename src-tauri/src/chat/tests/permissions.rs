@@ -3,9 +3,10 @@
 use super::*;
 use crate::agents::testing::FakeIntegration;
 use crate::agents::{ChatContext, PermissionVerdict, TerminalInput};
+use crate::chat::held::HeldDesk;
 use crate::chat::hub::{ChatHub, ChatOutput};
-use crate::chat::limits::MAX_PENDING_PERMISSIONS;
-use crate::chat::permissions::{PermissionDesk, PermissionPrompt, PERMISSION_WAIT};
+use crate::chat::limits::MAX_HELD_REQUESTS;
+use crate::chat::permissions::{PermissionPrompt, PERMISSION_WAIT};
 use crate::chat::remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};
 use crate::platform::Target;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -177,7 +178,8 @@ fn without_the_chat_in_view_the_hook_is_released_at_once() {
 #[test]
 fn an_agent_that_cannot_answer_from_the_chat_is_released_at_once() {
     let (hub, fake, received) = (ChatHub::default(), FakeIntegration::full(AGENT), Received::default());
-    *fake.chat.features.lock().unwrap() = ChatFeatures { permission_reply: false, interrupt: true };
+    *fake.chat.features.lock().unwrap() =
+        ChatFeatures { permission_reply: false, question_reply: false, interrupt: true };
     hub.open(&fake, AGENT, ctx(), received.output()).unwrap();
     hub.set_chat_visible(TAB, true);
     assert_eq!(hub.ask_permission(TAB, AGENT, &prompt(), LONG, &|| false), None);
@@ -255,13 +257,13 @@ fn close_all_releases_every_hook() {
 
 #[test]
 fn the_desk_holds_a_bounded_number_of_requests() {
-    let desk = PermissionDesk::default();
+    let desk = HeldDesk::default();
     desk.set_chat_visible(TAB, true);
-    let pending: Vec<_> = (0..MAX_PENDING_PERMISSIONS).map(|_| desk.enqueue(TAB).expect("c'e' posto")).collect();
+    let pending: Vec<_> = (0..MAX_HELD_REQUESTS).map(|_| desk.enqueue(TAB).expect("c'e' posto")).collect();
     assert!(desk.enqueue(TAB).is_none());
     // Gli id sono tutti diversi.
     let ids: std::collections::HashSet<_> = pending.iter().map(|p| p.id.clone()).collect();
-    assert_eq!(ids.len(), MAX_PENDING_PERMISSIONS);
+    assert_eq!(ids.len(), MAX_HELD_REQUESTS);
     // Finita un'attesa, il posto si libera.
     let first = pending.into_iter().next().unwrap();
     assert_eq!(desk.wait(first, Duration::ZERO, &|| false), None);
@@ -270,7 +272,7 @@ fn the_desk_holds_a_bounded_number_of_requests() {
 
 #[test]
 fn an_answer_reaches_only_the_request_of_its_tab() {
-    let desk = PermissionDesk::default();
+    let desk = HeldDesk::default();
     desk.set_chat_visible(TAB, true);
     assert!(desk.enqueue("altro").is_none(), "tab non in vista");
     let pending = desk.enqueue(TAB).unwrap();

@@ -17,6 +17,7 @@ import { botLaunchesFor, configStore, defaultLaunchFor, sharedLaunchesFor } from
 import { layoutStore } from "../../stores/layout";
 import { paneDragStore } from "../../stores/paneDrag";
 import { paneViewStore } from "../../stores/paneView";
+import { questionDraftsStore } from "../../stores/questionDrafts";
 import { runtimeStore } from "../../stores/tabRuntime";
 import { tabsStore } from "../../stores/tabs";
 import { terminalPeekStore } from "../../stores/terminalPeek";
@@ -250,6 +251,7 @@ export function closeTab(key: string): void {
   runtimeStore.remove(key);
   paneViewStore.forget(key);
   terminalPeekStore.forget(key);
+  questionDraftsStore.forgetScope(key);
   startupMonitor.forget(key);
   dictationTabClosed(key);
   chatKeeper.close(key);

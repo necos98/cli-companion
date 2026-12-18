@@ -32,7 +32,7 @@
 //! - `observer`: chi osserva le code da fuori (gli avvisi su Telegram).
 //! - `agent_probe`: prontezza degli agenti nel target del workspace, in cache.
 //! - `questions`: domande dei worker all'utente (`ask_user`), chiuse quando l'utente risponde nel terminale.
-//! - `answer`: la risposta a una domanda mandata da fuori dal terminale.
+//! - `answer`: la risposta a una domanda mandata da fuori dal terminale (interfaccia, Telegram).
 //! - `remote`: le decisioni prese fuori dall'interfaccia, con le funzioni dei comandi.
 //! - `boards`, `worktrees`, `review`, `planner`, `settings`, `skills`, `e2e`, `auto`:
 //!   operazioni sulle board e funzioni dei singoli ambiti.

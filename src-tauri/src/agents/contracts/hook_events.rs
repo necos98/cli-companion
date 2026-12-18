@@ -1,6 +1,7 @@
 //! Contratto degli eventi hook: come l'agente avvisa l'app (sessione avviata,
 //! finita, in attesa di una risposta) e che dettagli porta con se'.
 
+use crate::chat::{QuestionReply, QuestionRequest};
 use serde::{Deserialize, Serialize};
 
 /// Evento che l'hook dell'agente segnala con `cli-companion --notify <evento> <agente>`.
@@ -12,17 +13,20 @@ pub enum HookEventKind {
     SessionEnd,
     NeedsInput,
     PermissionRequest,
+    /// Lo strumento che sta per partire, o chi lo serve, chiede qualcosa all'utente.
+    Question,
 }
 
 impl HookEventKind {
     /// Tutti i tipi, per le suite di conformita' e di protocollo.
     #[cfg(test)]
-    pub const ALL: [HookEventKind; 5] = [
+    pub const ALL: [HookEventKind; 6] = [
         HookEventKind::SessionStart,
         HookEventKind::Finished,
         HookEventKind::SessionEnd,
         HookEventKind::NeedsInput,
         HookEventKind::PermissionRequest,
+        HookEventKind::Question,
     ];
 }
 
@@ -52,7 +56,8 @@ impl WaitKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HookEvent {
     pub agent_session_id: Option<String>,
-    /// Solo `needs-input`: cosa aspetta l'agente.
+    /// Solo `needs-input`: cosa aspetta l'agente. Anche un `permission-request` puo'
+    /// dire `Question`: lo strumento chiede qualcosa all'utente, non un permesso.
     pub wait: Option<WaitKind>,
     pub message: Option<String>,
     /// La sessione sta gia' proseguendo dopo uno stop bloccato.
@@ -68,6 +73,9 @@ pub struct HookEvent {
     /// Il riassunto dice tutto cio' che il tool fara', senza tagli ne' parti omesse:
     /// chi lo legge lontano dal PC puo' decidere. Nel dubbio `false`.
     pub tool_summary_complete: bool,
+    /// Solo `question`: cosa chiede, se si puo' mostrare e rispondere dalla chat
+    /// (`chat::check_request`). Assente = lo chiede il terminale dell'agente.
+    pub question: Option<QuestionRequest>,
 }
 
 /// Decisione dell'utente su una richiesta di permesso, in forma neutra: viaggia
@@ -98,6 +106,15 @@ pub trait HookEvents: Sync {
     /// l'agente applichi la decisione presa nell'app. `None` (il default) =
     /// l'hook dell'agente non sa ricevere una decisione: chiede nel terminale.
     fn permission_output(&self, _verdict: &PermissionVerdict) -> Option<String> {
+        None
+    }
+
+    /// Riga da scrivere su stdout dell'hook di una domanda perche' l'agente riceva la
+    /// risposta data nell'app. `raw` e' lo stdin dello stesso hook: la risposta si lega
+    /// alla richiesta originale dell'agente, senza fidarsi di cio' che torna dal canale.
+    /// Risponde solo alla domanda: non deve concedere altro ne' scavalcare le regole di
+    /// permesso dell'utente. `None` (il default) = l'agente chiede nel terminale.
+    fn question_output(&self, _raw: &str, _reply: &QuestionReply) -> Option<String> {
         None
     }
 }

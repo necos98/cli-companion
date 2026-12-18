@@ -119,7 +119,7 @@ agent:
 
 - **Hook channel** (`src-tauri/src/ipc/`). The agent runs `<exe> --notify <event> <agent_id>` every
   time something happens. Allowed events: `session-start`, `finished`, `session-end`, `needs-input`,
-  `permission-request` (`HookEventKind`); separate is `chat`, which carries the chat frames (chapter
+  `permission-request`, `question` (`HookEventKind`); separate is `chat`, which carries the chat frames (chapter
   16) and doesn't go through `HookEvents`. The exe reads the variables `CLI_COMPANION_SESSION`
   (owning tab; without it, the event is ignored with exit 0), `CLI_COMPANION_TOKEN` (that session's
   secret, not a global app token), and `CLI_COMPANION_PORT`, which the app sets in the terminal (on
@@ -219,6 +219,12 @@ fn stop_block_output(&self, reason: &str) -> String;
   receive a decision and the agent asks in its terminal. Claude Code writes
   `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}` (never
   `updatedPermissions`: no "always allow").
+- `question` (a field of the normalised event, `question` event only) is the neutral `QuestionRequest` the chat
+  shows (`chat/question.rs`). Leave it `None` for a request you can't represent in full: it stays in the
+  terminal.
+- `question_output(raw, reply)` (optional, default `None`) is the line written to stdout by that hook when the
+  user answers in the chat. `raw` is the stdin of the same hook: bind the output to that request, never approve
+  another tool, and never override the user's permission rules. `None` = the agent asks in its terminal.
 
 **Core with the contract.** `--notify` reads stdin (1 MB cap) and passes it to `normalize`; the app
 uses the details for the agent session id (resume), the transcript (usage), the text of the requested
@@ -838,8 +844,9 @@ pub trait ChatSession: Send + Sync {
 - `ChatEvent`, the same type from the adapter to the hub and from the hub to the frontend: `Snapshot`
   (replaces the list), `Upsert`, `AppendText` (streaming text of `Assistant`/`Reasoning`), `Remove`,
   `Closed` (the source ended, the list stays readable).
-- `ChatCommand` (Rust only, from the core to the session): `Send`, `Interrupt`, `ReplyPermission`.
-- `ChatFeatures { permission_reply, interrupt }`: what can be done from the chat; the core refuses the
+- `ChatCommand` (Rust only, from the core to the session): `Send`, `Interrupt`, `ReplyPermission`,
+  `ReplyQuestion`.
+- `ChatFeatures { permission_reply, question_reply, interrupt }`: what can be done from the chat; the core refuses the
   commands the agent doesn't declare, the UI disables them.
 
 **Core.** `chat/hub.rs` (`ChatHub`, a Tauri-managed state) keeps one chat per tab:
@@ -864,7 +871,7 @@ pub trait ChatSession: Send + Sync {
 
 **Limits applied by the hub** (`chat/limits.rs`): at most 1000 elements per tab (the oldest leave with
 a `Remove`), 64 KiB per text field, 128 KiB per a file's diff, 50 diffs per tool, 100 to-do entries,
-100 resources per permission, 50 choices per question, ids of at most 128 bytes, 16 KiB per a user
+100 resources per permission, 20 fields per question, 50 choices per field, ids of at most 128 bytes, 16 KiB per a user
 message. Text is cut on a character boundary and the element carries `truncated`; an `AppendText` that
 would exceed the limit becomes an `Upsert` of the whole element with `truncated`, then the subsequent
 deltas are ignored. The adapter shouldn't worry: it emits the full text and that's it.
@@ -874,7 +881,22 @@ deltas are ignored. The adapter shouldn't worry: it emits the full text and that
 that). The `FakeIntegration` implements the contract with `FakeChat` (`agents/testing_chat.rs`): the
 hub tests drive the sink and read the received commands.
 
-**Permissions from hooks** (`chat/permissions.rs`). An admitted `permission-request` first reaches the
+**Questions** (`chat/question.rs`, `chat/hub/asking.rs`). A `Question` item carries a `QuestionRequest` and its
+state: `Open`, `Answered { reply }`, `InTerminal`, `Expired`. There are three cases:
+
+- The agent can't receive an answer from the chat: `question_reply: false`, and the adapter emits
+  `ChatItem::terminal_question(..)`, which says what is asked and leads to the terminal.
+- The answer returns from a hook: send the `question` event (see `HookEvents`). The hub publishes the card and
+  holds the hook, with the rules of the permissions below (chat in view, same agent, `question_reply`), for at
+  most `QUESTION_WAIT`. If the chat's source also sees the call, use `question_card_id(<call id>)` for its item:
+  both update the same card, and an answered card is never reopened.
+- The answer goes through the agent's server: emit the item as `Open` and handle `ChatCommand::ReplyQuestion`
+  in `ChatSession::send`.
+
+The core validates request and reply (`chat/question_rules.rs`); the adapter only translates. Mark as `secret`
+a field that looks like a password or a token: its value reaches the agent but is removed from the card.
+
+**Permissions from hooks** (`chat/permissions.rs`, waits in `chat/held.rs`). An admitted `permission-request` first reaches the
 frontend and automation as `needs-input` (orange dot, "Needs you"), then `IpcHandler::permission_request`,
 which calls `ChatHub::ask_permission` from the connection's thread. If the tab's chat is open with the
 same agent, declares `permission_reply`, and is in view, the hub publishes a `Permission` card (id
@@ -963,6 +985,14 @@ from hooks).
   Deny card (`permission_reply: true`). In Terminal view the TUI's dialog appears immediately, as
   before. Interactive tabs start with `--dangerously-skip-permissions`: the cards serve especially the
   workers with `--permission-mode`.
+- *Questions.* `AskUserQuestion` and `ExitPlanMode` have a second `PreToolUse` hook, `--notify question
+  claude-code` with `timeout: 1810`; its matcher keeps every other tool out of the long wait. `Elicitation` has
+  the same hook. `PreToolUse` and not `PermissionRequest`, because only the first delivers the answer without
+  the dialog appearing, also in `--dangerously-skip-permissions`. Verified on 2.1.352: a plan sent back with
+  `deny` stays in plan mode and the agent reads the note; Esc during the wait closes the hook and the card
+  expires. The answers of `AskUserQuestion` are `{"<question>": "<label or text>"}`, several joined with a
+  comma (a label that contains one is quoted). When the history is reread, questions and plans come back with
+  their answer from the transcript. The forms of the MCP servers don't: the transcript has no trace of them.
 - *WSL.* The hooks run via interop like the others and the transcript is read from `\wsl.localhost`. If
   the transcript isn't readable (invalid path, missing file) the chat shows a warning and works from the
   hooks alone.
@@ -1112,7 +1142,7 @@ Two real cases, both emerged with OpenCode and solved this way (not with an `if`
 - [ ] `detect` works on Windows and WSL, with a timeout, and doesn't mistake a Windows program for a
       Linux one.
 - [ ] Package: `files` and `version` pure and stable; install/uninstall idempotent and without residue;
-      hooks on `session-start`, `finished`, `needs-input` (and `permission-request`/`session-end` if the
+      hooks on `session-start`, `finished`, `needs-input` (and `permission-request`/`question`/`session-end` if the
       agent has them); MCP server `cli-companion` with `--mcp`.
 - [ ] If you declare `plugin_skills`: the skill of *all* the `PRESETS` entries is in the package, text
       identical to the catalogue, invocable as the first prompt.
