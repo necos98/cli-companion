@@ -7,9 +7,11 @@ import { tabsStore } from "../stores/tabs";
 import { visibleWorkspaces, workspacesStore } from "../stores/workspaces";
 import { useStores } from "./useStore";
 
-const SESSION_STORES = [layoutStore, tabsStore, runtimeStore, workspacesStore, configStore] as const;
+/** Gli archivi da cui dipende `computeSessions`. */
+export const SESSION_STORES = [layoutStore, tabsStore, runtimeStore, workspacesStore, configStore] as const;
 
-const computeSessions = () =>
+/** Sessioni aperte di tutti i workspace visibili, lette ora dagli archivi. */
+export const computeSessions = () =>
   allSessions(
     layoutStore.getState().layout,
     tabsStore.getState(),

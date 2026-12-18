@@ -3,9 +3,12 @@ import { ChevronRight, FolderSearch, Plus } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { Workspace } from "../../lib/tauri";
 import { OPEN_IN_FILE_MANAGER, workspaceFolderPath } from "../../lib/platform";
+import { workspaceActivity } from "../../lib/workspaceActivity";
 import { openWorkspace, toggleExpanded } from "../../app/actions/view";
 import { spawnTab } from "../../app/actions/tabs";
 import { useWorkspaceInboxCount } from "../../hooks/useInbox";
+import { useActivitySignal } from "../../hooks/useWorkspaceActivity";
+import ActivityDot from "../ActivityDot";
 import WorkspaceFavicon from "../WorkspaceFavicon";
 import { ArchiveConfirm, RemoveConfirm } from "./ConfirmBars";
 import RenameForm from "./RenameForm";
@@ -22,9 +25,9 @@ const HOVER_ACTION = "opacity-0 group-hover/line:opacity-100 focus-visible:opaci
 
 /**
  * Un workspace nell'albero della sidebar: freccia per aprirlo o chiuderlo (anche più d'uno insieme), favicon
- * del progetto (o l'icona della cartella) e nome (apre il workspace), contatore ambra di ciò che aspetta
- * l'utente, "apri la cartella" e menu ⋯ al passaggio del mouse; aperto, le sue sessioni (prima le tue, poi i
- * worker). Legge dagli archivi solo ciò che gli serve.
+ * del progetto (o l'icona della cartella) e nome (apre il workspace), pallino di attività, contatore ambra di
+ * ciò che aspetta l'utente, "apri la cartella" e menu ⋯ al passaggio del mouse; aperto, le sue sessioni (prima
+ * le tue, poi i worker). Legge dagli archivi solo ciò che gli serve.
  */
 function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
   const view = useRowView(ws.id);
@@ -32,6 +35,7 @@ function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
   const sessions = useRowSessions(ws.id);
   const place = useRowPlace(ws.id);
   const waiting = useWorkspaceInboxCount(ws.id);
+  const activity = workspaceActivity(useActivitySignal(ws.id), now);
   const reorder = useWorkspaceReorder(ws.id);
 
   if (view.editing) return <RenameForm id={ws.id} busy={view.busy} />;
@@ -79,6 +83,7 @@ function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
         >
           <WorkspaceFavicon workspaceId={ws.id} fallback="folder" />
           <span className="min-w-0 flex-1 truncate">{ws.name}</span>
+          {activity && <ActivityDot state={activity.state} label={activity.label} />}
           {waiting > 0 ? (
             <WaitCount count={waiting} />
           ) : (

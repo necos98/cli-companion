@@ -1,9 +1,18 @@
 import { useMemo, useState } from "react";
-import { filterWorkspaces } from "../lib/workspaceSearch";
+import type { ActivitySignals } from "../lib/workspaceActivity";
+import { NO_FILTERS, shownWorkspaces } from "../lib/workspaceFilters";
 
-/** Testo cercato e workspace che vi corrispondono (barra di ricerca della sidebar e della Home). */
-export function useWorkspaceSearch<T extends { name: string; path: string }>(workspaces: readonly T[]) {
+/** Testo cercato, filtri e workspace che vi corrispondono. Sidebar e Home hanno ciascuna i propri, non salvati. */
+export function useWorkspaceSearch<T extends { id: string; name: string; path: string }>(
+  workspaces: readonly T[],
+  signals: ActivitySignals,
+  now: number,
+) {
   const [query, setQuery] = useState("");
-  const shown = useMemo(() => filterWorkspaces(workspaces, query), [workspaces, query]);
-  return { query, setQuery, shown };
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const shown = useMemo(
+    () => shownWorkspaces(workspaces, query, filters, signals, now),
+    [workspaces, query, filters, signals, now],
+  );
+  return { query, setQuery, filters, setFilters, shown };
 }
