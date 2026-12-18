@@ -11,6 +11,13 @@ use crate::workspaces::SettingsPatch;
 
 const MINUTE: Duration = Duration::from_secs(60);
 
+/// Cio' che l'utente fa sul telefono.
+pub(super) enum Input<'a> {
+    Write(&'a str),
+    /// Tocca il pulsante con questo riferimento.
+    Tap(&'a str),
+}
+
 /// Un bot in ascolto, con l'utente che tocca e scrive.
 pub(super) struct Phone<'a> {
     pub(super) bench: &'a Bench,
@@ -29,10 +36,22 @@ impl<'a> Phone<'a> {
         self.updates
     }
 
-    pub(super) fn write(&mut self, text: &str) -> Vec<Outgoing> {
+    /// Cio' che arriva al bot in un giro solo, in quest'ordine.
+    pub(super) fn together(&mut self, inputs: &[Input]) -> Vec<Outgoing> {
         let now = (self.bench.clock.reader())() / 1000;
-        let update = message_at(self.next_update(), USER_ID, text, now);
-        self.listening.outgoing(&mut self.receiver, json!([update]))
+        let mut updates = Vec::new();
+        for input in inputs {
+            let id = self.next_update();
+            updates.push(match input {
+                Input::Write(text) => message_at(id, USER_ID, text, now),
+                Input::Tap(data) => tap_update(id, USER_ID, data),
+            });
+        }
+        self.listening.outgoing(&mut self.receiver, json!(updates))
+    }
+
+    pub(super) fn write(&mut self, text: &str) -> Vec<Outgoing> {
+        self.together(&[Input::Write(text)])
     }
 
     fn tap_as(&mut self, user_id: i64, data: &str) -> Vec<Outgoing> {
@@ -99,7 +118,7 @@ pub(super) fn question_id() -> String {
     asking().tasks[0].questions()[0].id.clone()
 }
 
-fn with_proposal(title: &str) -> BoardView {
+pub(super) fn with_proposal(title: &str) -> BoardView {
     let mut board = Board::new("ws-1");
     let spec =
         TaskSpec { id: "x".into(), title: title.into(), task: "Fai così\ne cosà".into(), ..TaskSpec::default() };
@@ -134,7 +153,7 @@ pub(super) fn with_phone(name: &str, test: impl FnOnce(&mut Phone)) {
 }
 
 /// Apre il dettaglio dell'unica proposta in attesa.
-fn open_details(phone: &mut Phone) -> Outgoing {
+pub(super) fn open_details(phone: &mut Phone) -> Outgoing {
     let notice = only(phone.write("/attesa"));
     only(phone.tap(&button(&notice, "dettaglio")))
 }

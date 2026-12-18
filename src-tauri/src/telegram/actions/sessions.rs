@@ -90,6 +90,9 @@ pub enum SessionStep {
         tab_id: String,
         label: SessionLabel,
     },
+    /// Quella scelta adesso non c'e' piu'. Non resta la precedente: l'utente voleva
+    /// cambiarla, e puo' aver gia' scritto per l'altra.
+    ChoiceFailed,
     /// Un messaggio e' partito: si aspetta la risposta.
     Sent(Sent),
     /// La sessione non c'e' piu'.
@@ -247,6 +250,10 @@ impl ActionDesk {
                 chat.chosen = Some(Chosen { tab_id, label, expires_at });
                 // Ha scelto dopo aver visto la domanda: non c'e' piu' dubbio.
                 chat.question_shown = None;
+                None
+            }
+            SessionStep::ChoiceFailed => {
+                chat.chosen = None;
                 None
             }
             SessionStep::Gone { tab_id } => {

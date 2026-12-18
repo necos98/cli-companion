@@ -100,12 +100,13 @@ pub fn find_question(app: &dyn AppPort, question: &QuestionRef) -> Option<(Works
 }
 
 fn write_answer(app: &dyn AppPort, question: QuestionRef) -> Performed {
-    match find_question(app, &question) {
-        Some((_, task)) => {
-            Performed { answer_next: Some(question), ..Performed::reply(texts::write_the_answer(&task.task.title)) }
-        }
-        None => Performed::reply(texts::question_closed()),
-    }
+    let reply = match find_question(app, &question) {
+        Some((_, task)) => texts::write_the_answer(&task.task.title),
+        None => texts::question_closed(),
+    };
+    // Anche se la domanda e' chiusa: chi ha gia' scritto la risposta non lo sapeva, e quel
+    // testo non e' per la sessione.
+    Performed { answer_next: Some(question), ..Performed::reply(reply) }
 }
 
 fn answer(app: &dyn AppPort, question: &QuestionRef, text: &str) -> Performed {

@@ -38,13 +38,20 @@ pub struct ButtonTap {
     pub data: String,
 }
 
+/// Un aggiornamento che interessa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    Message(PrivateMessage),
+    Tap(ButtonTap),
+}
+
 /// Gli aggiornamenti di una risposta.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Batch {
     /// L'offset da chiedere dopo questi aggiornamenti; `None` se non ce n'erano.
     pub next_offset: Option<i64>,
-    pub messages: Vec<PrivateMessage>,
-    pub taps: Vec<ButtonTap>,
+    /// Nell'ordine di Telegram: un pulsante cambia a chi vanno i testi che lo seguono.
+    pub updates: Vec<Update>,
 }
 
 /// Legge il `result` di `getUpdates`. `None` se non e' un elenco, o se nessuna delle
@@ -55,9 +62,12 @@ pub fn parse(result: &Value) -> Option<Batch> {
     if next_offset.is_none() && !updates.is_empty() {
         return None;
     }
-    let messages = updates.iter().filter_map(|u| private_message(&u["message"])).collect();
-    let taps = updates.iter().filter_map(|u| button_tap(&u["callback_query"])).collect();
-    Some(Batch { next_offset, messages, taps })
+    Some(Batch { next_offset, updates: updates.iter().filter_map(read_update).collect() })
+}
+
+fn read_update(update: &Value) -> Option<Update> {
+    let message = private_message(&update["message"]).map(Update::Message);
+    message.or_else(|| button_tap(&update["callback_query"]).map(Update::Tap))
 }
 
 fn is_private(chat: &Value, from: &Value) -> bool {
@@ -120,13 +130,20 @@ mod tests {
     use crate::telegram::testing::{private_message as text_update, tap_update, NOW_MS, USER_ID};
     use serde_json::json;
 
+    fn only_message(update: Value) -> PrivateMessage {
+        match parse(&json!([update])).unwrap().updates.as_slice() {
+            [Update::Message(message)] => message.clone(),
+            other => panic!("non e' un messaggio solo: {other:?}"),
+        }
+    }
+
     #[test]
     fn a_private_text_is_read_with_its_sender() {
         let batch = parse(&json!([text_update(10, USER_ID, " /stato ")])).unwrap();
         assert_eq!(batch.next_offset, Some(11));
         let sender = TelegramAccount { user_id: USER_ID, name: "Ada Prova".into(), username: Some("ada_prova".into()) };
         let expected = PrivateMessage { chat_id: USER_ID, sender, text: "/stato".into(), sent_at: NOW_MS };
-        assert_eq!(batch.messages, [expected]);
+        assert_eq!(batch.updates, [Update::Message(expected)]);
     }
 
     #[test]
@@ -148,8 +165,7 @@ mod tests {
         photo["message"].as_object_mut().unwrap().remove("text");
         photo["message"]["photo"] = json!([{ "file_id": "x" }]);
         photo["message"]["caption"] = json!("guarda qui");
-        let messages = parse(&json!([photo])).unwrap().messages;
-        assert_eq!((messages.len(), messages[0].text.as_str()), (1, ""));
+        assert_eq!(only_message(photo).text, "");
     }
 
     #[test]
@@ -163,14 +179,24 @@ mod tests {
             message_id: 1,
             data: "riferimento".into(),
         };
-        assert_eq!((batch.next_offset, batch.taps), (Some(31), vec![tap]));
+        assert_eq!((batch.next_offset, batch.updates), (Some(31), vec![Update::Tap(tap)]));
         let mut group = update.clone();
         group["callback_query"]["message"]["chat"]["type"] = json!("group");
         let mut bot = update.clone();
         bot["callback_query"]["from"]["is_bot"] = json!(true);
         let mut orphan = update;
         orphan["callback_query"].as_object_mut().unwrap().remove("message");
-        assert!(parse(&json!([group, bot, orphan])).unwrap().taps.is_empty());
+        assert!(parse(&json!([group, bot, orphan])).unwrap().updates.is_empty());
+    }
+
+    #[test]
+    fn texts_and_taps_keep_the_order_of_telegram() {
+        let updates = json!([text_update(1, USER_ID, "a"), tap_update(2, USER_ID, "b"), text_update(3, USER_ID, "c")]);
+        let read = parse(&updates).unwrap().updates.into_iter().map(|update| match update {
+            Update::Message(message) => message.text,
+            Update::Tap(tap) => tap.data,
+        });
+        assert_eq!(read.collect::<Vec<_>>(), ["a", "b", "c"]);
     }
 
     #[test]
@@ -185,7 +211,7 @@ mod tests {
         let mut update = text_update(1, USER_ID, "x");
         update["message"]["from"]["first_name"] = json!(format!("A\n\t{}", "b".repeat(200)));
         update["message"]["from"]["username"] = json!("a/../b");
-        let sender = parse(&json!([update])).unwrap().messages.remove(0).sender;
+        let sender = only_message(update).sender;
         assert!(sender.name.starts_with("A bbb") && sender.name.chars().count() == NAME_MAX + 1);
         assert_eq!(sender.username, None);
     }

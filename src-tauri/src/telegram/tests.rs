@@ -17,6 +17,7 @@ use std::time::Duration;
 
 mod actions;
 mod listening;
+mod ordering;
 mod permissions;
 mod service;
 mod sessions;

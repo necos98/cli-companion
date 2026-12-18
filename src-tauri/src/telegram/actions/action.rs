@@ -68,6 +68,19 @@ impl Action {
     pub fn is_session_chat(&self) -> bool {
         matches!(self, Self::ChooseSession(_) | Self::WriteToSession { .. } | Self::InterruptSession(_))
     }
+
+    /// Cambia a chi va il prossimo testo dell'utente. Legge soltanto lo stato dell'app.
+    pub fn redirects_texts(&self) -> bool {
+        matches!(self, Self::ChooseSession(_) | Self::WriteAnswer(_))
+    }
+
+    /// Il tab della sessione a cui consegna qualcosa.
+    pub fn delivers_to(&self) -> Option<&str> {
+        match self {
+            Self::WriteToSession { tab_id, .. } | Self::InterruptSession(tab_id) => Some(tab_id),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

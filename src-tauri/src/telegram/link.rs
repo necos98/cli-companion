@@ -147,27 +147,25 @@ impl Link {
         Ok(Some(chat_id))
     }
 
-    /// Risponde ai messaggi di un giro. Chi non e' collegato non riceve nulla, salvo
-    /// chi scrive il codice giusto durante l'abbinamento.
-    pub fn receive(&self, messages: &[PrivateMessage]) {
-        let mut stale_told = false;
-        for message in messages {
-            let now = (self.clock)();
-            let answers: Vec<Draft> = match self.settings.get().owner {
-                None => self.claim(message, now).map(Draft::from).into_iter().collect(),
-                Some(owner) => match admit(&owner, message, now) {
-                    Admission::Stranger => Vec::new(),
-                    // Un avviso solo, anche per tanti messaggi arrivati insieme.
-                    Admission::Stale if stale_told => Vec::new(),
-                    Admission::Stale => {
-                        stale_told = true;
-                        vec![texts::stale_command().into()]
-                    }
-                    Admission::Command(command) => self.answer(command, message),
-                },
-            };
-            answers.into_iter().for_each(|draft| self.actions.send(message.chat_id, draft));
-        }
+    /// Risponde a un messaggio. Chi non e' collegato non riceve nulla, salvo chi scrive il
+    /// codice giusto durante l'abbinamento. `stale_told`: in questo giro si e' gia' detto
+    /// che un messaggio e' arrivato troppo tardi.
+    pub fn receive(&self, message: &PrivateMessage, stale_told: &mut bool) {
+        let now = (self.clock)();
+        let answers: Vec<Draft> = match self.settings.get().owner {
+            None => self.claim(message, now).map(Draft::from).into_iter().collect(),
+            Some(owner) => match admit(&owner, message, now) {
+                Admission::Stranger => Vec::new(),
+                // Un avviso solo, anche per tanti messaggi arrivati insieme.
+                Admission::Stale if *stale_told => Vec::new(),
+                Admission::Stale => {
+                    *stale_told = true;
+                    vec![texts::stale_command().into()]
+                }
+                Admission::Command(command) => self.answer(command, message),
+            },
+        };
+        answers.into_iter().for_each(|draft| self.actions.send(message.chat_id, draft));
     }
 
     /// Un pulsante toccato. `None`: non viene dall'account collegato, si ignora.

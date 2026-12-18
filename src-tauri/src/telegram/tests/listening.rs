@@ -100,8 +100,9 @@ fn late_commands_are_not_executed_and_the_user_is_told_once() {
     let old = NOW_MS / 1000 - 121;
     let updates = json!([
         message_at(1, USER_ID, "/stato", old),
-        message_at(2, USER_ID, "/coda", old),
-        message_at(3, STRANGER_ID, "/coda", old),
+        tap_update(2, USER_ID, "scaduto"),
+        message_at(3, USER_ID, "/coda", old),
+        message_at(4, STRANGER_ID, "/coda", old),
     ]);
     let answers = listening.round(&mut receiver, updates);
     assert_eq!(answers.len(), 1);

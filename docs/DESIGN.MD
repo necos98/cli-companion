@@ -1570,6 +1570,13 @@ channels and bots are ignored without an answer.
 offset is saved before the commands run, so after a crash a command can be lost but never repeated;
 if it can't be saved, they don't run. A command older than 2 minutes isn't run and the user is told once.
 
+*Order.* Texts and taps of a round are handled one at a time, in the order Telegram delivers them, so a text
+goes to whoever was chosen when it was written. A tap that changes where the next text goes (choosing a
+session, "write the answer") only reads the app's state and takes effect on the listening thread, before the
+next update. Everything else runs on another thread (`AppPort::run`) and the listener never waits for it.
+What is delivered to a session (texts, `/ferma`) goes through one lane per session (`actions/lanes.rs`):
+each delivery starts when the previous one has finished, and different sessions don't wait for each other.
+
 **Alerts** (`alerts.rs`). Each alert is the difference between two views of the same board: task done (only
 with a worker's report), task failed (not when the user stopped it or the app restarted), worker question,
 worker waiting (permission, or stopped without a report), new proposal. The first view of every board, at
@@ -1589,7 +1596,8 @@ choices and reports outcomes.
   task at another attempt, a queue already paused or a proposal already decided gets a reply and no
   action. A proposal that was rewritten (its fingerprint changed) is shown again instead of being decided.
 - **Questions.** A suggested option, or "write the answer": then the next text within 10 minutes is the
-  answer. A text that starts with `/` is always a command. Delivery is in BOARD.MD, "Answering a question".
+  answer, even if the question had already closed at the tap: then it isn't sent and the user is told. A text
+  that starts with `/` is always a command. Delivery is in BOARD.MD, "Answering a question".
 - **Proposals.** The detail shows up to 10 tasks; accept, accept on standby or discard apply to the whole
   proposal. Settings proposals with sensitive fields (permissions, rules, commands, and `worker_rules`),
   or with changes too long to be read in full, can only be discarded. Project proposals are decided in
@@ -1625,7 +1633,8 @@ an agent on the PC and its replies go through Telegram's servers, and the page s
 sessions, send attachments, or change model or permissions.
 - *Choosing.* `/sessioni` lists the open sessions (workspace, title, state) with a button each. The choice
   is explicit, lives in memory and expires after 30 minutes without use; a message, `/ferma` and a reply
-  count as use. `/esci` leaves it. Without a choice a text goes to nobody, and the user is told.
+  count as use. `/esci` leaves it, and so does choosing a session that has closed meanwhile: the previous one
+  isn't kept. Without a choice a text goes to nobody, and the user is told.
 - *Sending.* The session is read again first. If it is closed, working, waiting for an answer in the
   terminal or on a card, or if its worker has an open question, nothing is sent: the reply says why and
   quotes the beginning of the text. Otherwise the message goes through the hub (see "Driving a chat from
