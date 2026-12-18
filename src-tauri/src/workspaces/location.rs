@@ -74,6 +74,15 @@ impl Location {
     }
 }
 
+/// Una cartella non ancora collegata, vista come workspace: serve solo a leggerla nel suo ambiente, non si
+/// salva. Verifica la posizione come l'aggiunta di un workspace.
+pub(crate) fn unsaved_workspace(kind: TargetKind, path: String, distro: Option<String>) -> Result<Workspace, String> {
+    let location = Location::resolve(kind, path, distro)?;
+    let mut ws = Workspace::new(String::new(), String::new(), location.kind, location.path);
+    ws.distro = location.distro;
+    Ok(ws)
+}
+
 /// Rifiuta una posizione gia' collegata a un workspace diverso da `except`.
 pub(super) fn ensure_free(list: &[Workspace], location: &Location, except: Option<&str>) -> Result<(), String> {
     let taken = list.iter().any(|w| Some(w.id.as_str()) != except && location.is_of(w));

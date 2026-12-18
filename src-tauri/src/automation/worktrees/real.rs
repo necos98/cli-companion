@@ -4,7 +4,7 @@
 //! terminazione dell'intero albero di processi (in WSL anche i processi Linux).
 
 use super::{GitOut, FETCH_TIMEOUT, GIT_TIMEOUT};
-use crate::automation::process::{run_command_capped, run_wsl, run_wsl_capped, KillTree, OutputCap};
+use crate::automation::process::{run_command_capped, run_wsl, run_wsl_limited, KillTree, OutputCap, RunLimits};
 use crate::automation::{clip_chars, Workspace};
 use crate::platform::Target;
 use crate::validate::normalize_repo;
@@ -36,7 +36,7 @@ pub(crate) fn run_program_with(
     limit: Duration,
     cap: OutputCap,
 ) -> Result<GitOut, String> {
-    run_program_env(ws, dir, program, args, &[], limit, cap)
+    run_program_env(ws, dir, program, args, &[], RunLimits::new(limit, cap))
 }
 
 /// Come `run_program_with`, con le variabili `env` (nome, valore) in piu'
@@ -47,19 +47,18 @@ pub(crate) fn run_program_env(
     program: &str,
     args: &[&str],
     env: &[(&str, &str)],
-    limit: Duration,
-    cap: OutputCap,
+    limits: RunLimits,
 ) -> Result<GitOut, String> {
     let out = match ws.target()? {
         Target::Wsl { distro } => {
             let argv = wsl_argv(program, args, env);
             let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-            run_wsl_capped(&distro, dir, &argv, limit, cap)
+            run_wsl_limited(&distro, dir, &argv, limits)
         }
         target @ Target::Windows => {
             let mut cmd = target.program_command(dir, program, args);
             cmd.envs(env.iter().copied());
-            run_command_capped(cmd, limit, None, &KillTree::Native, cap)
+            run_command_capped(cmd, limits.timeout, limits.cancel, &KillTree::Native, limits.cap)
         }
     };
     out.map_err(|e| format!("{program} {}: {e}", args.join(" ")))

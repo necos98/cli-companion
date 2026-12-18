@@ -7,24 +7,19 @@
 //! `Writer` e' il confine con il processo (sostituibile nei test); le regole (messaggio,
 //! percorsi, riconoscimento di una pull request gia' aperta) sono funzioni pure.
 
+use super::gh_errors::{is_missing, is_unauthenticated, not_started, GH_MISSING, GH_NOT_AUTHENTICATED};
+use super::gh_login::{linked_account, run_gh_as, GH_PROGRAM};
 use super::input::repo_path;
-use super::runner::{failure, RepoRunner};
+use super::runner::{failure, RepoRunner, GIT_PROGRAM, WRITE_LIMITS};
 use crate::automation::GitOut;
 use crate::files::{root_runner, FilesRoot};
 use tauri::AppHandle;
 
-const GIT: &str = "git";
-const GH: &str = "gh";
+const GIT: &str = GIT_PROGRAM;
+const GH: &str = GH_PROGRAM;
 const MAX_MESSAGE_CHARS: usize = 5_000;
 const MAX_TITLE_CHARS: usize = 256;
 const MAX_PATHS: usize = 500;
-/// Errore di avvio per "programma non trovato" (ENOENT / ERROR_FILE_NOT_FOUND).
-const SPAWN_NOT_FOUND: &str = "(os error 2)";
-/// `gh` assente nella distro (vedi `gh.rs`).
-const MISSING_IN_DISTRO: [&str; 3] = ["'gh': no such file or directory", "gh: command not found", "gh: not found"];
-const NOT_AUTHENTICATED: [&str; 4] = ["gh auth login", "gh_token", "http 401", "not logged in"];
-const GH_MISSING: &str = "GitHub CLI (gh) non è installato";
-const GH_NOT_AUTHENTICATED: &str = "GitHub CLI non è autenticato: esegui gh auth login";
 
 /// Esegue un programma (`git` o `gh`) nella radice.
 pub(super) trait Writer {
@@ -34,7 +29,13 @@ pub(super) trait Writer {
 
 impl Writer for RepoRunner {
     fn write(&self, program: &str, args: &[&str]) -> Result<GitOut, String> {
-        self.run_write(program, args)
+        // `gh` usa l'account con cui il repository e' stato collegato, se c'e'; per `git` ci pensa la
+        // configurazione del repository (vedi `link::credentials`).
+        let account = if program == GH { linked_account(self)? } else { None };
+        match account {
+            Some(account) => run_gh_as(self, &account, args, WRITE_LIMITS),
+            None => self.run_write(program, args),
+        }
     }
 }
 
@@ -133,7 +134,7 @@ pub(super) fn pr_create(w: &dyn Writer, title: &str, body: &str) -> Result<Strin
     let body_arg = format!("--body={body}");
     let out = match w.write(GH, &["pr", "create", &title_arg, &body_arg]) {
         Ok(out) => out,
-        Err(e) if e.contains(SPAWN_NOT_FOUND) => return Err(GH_MISSING.to_string()),
+        Err(e) if not_started(&e) => return Err(GH_MISSING.to_string()),
         Err(e) => return Err(e),
     };
     if out.ok {
@@ -142,11 +143,10 @@ pub(super) fn pr_create(w: &dyn Writer, title: &str, body: &str) -> Result<Strin
     if let Some(url) = existing_pr_url(&out.stderr) {
         return Ok(url);
     }
-    let text = out.stderr.to_lowercase();
-    if MISSING_IN_DISTRO.iter().any(|m| text.contains(m)) {
+    if is_missing(&out.stderr) {
         return Err(GH_MISSING.to_string());
     }
-    if NOT_AUTHENTICATED.iter().any(|m| text.contains(m)) {
+    if is_unauthenticated(&out.stderr) {
         return Err(GH_NOT_AUTHENTICATED.to_string());
     }
     Err(failure("gh pr create", &out))

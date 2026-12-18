@@ -39,6 +39,8 @@ pub struct GitIdentity {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum GitIdentitySource {
+    /// L'account di GitHub CLI scelto collegando il repository dall'app.
+    LinkedAccount,
     /// `github.user` nella configurazione git.
     GithubUser,
     /// `user.email` e' un indirizzo noreply di GitHub, che contiene il login.

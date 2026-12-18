@@ -4,27 +4,20 @@
 //! autenticato, nessun remote GitHub) dagli errori veri.
 
 use super::dto::{GitPullRequestFilter, GitPullRequestsResult};
+use super::gh_errors::{is_missing, is_unauthenticated, not_started};
+use super::gh_login::GH_PROGRAM;
 use super::pull_requests::{parse_pull_requests, GH_JSON_FIELDS};
 use super::runner::{failure, GitRunner, RepoRunner};
 use crate::automation::{GitOut, OutputCap};
 
-const GH_PROGRAM: &str = "gh";
 /// Pull request richieste a ogni elenco.
 const PR_LIMIT: &str = "50";
 /// Con 50 pull request e i loro controlli il JSON puo' pesare qualche MB.
-const PR_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const GH_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
-/// Errore di avvio per "programma non trovato" (ENOENT / ERROR_FILE_NOT_FOUND).
-const SPAWN_NOT_FOUND: &str = "(os error 2)";
-/// `gh` assente nella distro. In WSL ogni programma parte da `env` (gia' con i
-/// messaggi in inglese): GNU `env: 'gh': No such file or directory`, BusyBox
-/// `env: can't execute 'gh': No such file or directory`; poi le shell.
-const MISSING_IN_DISTRO: [&str; 3] = ["'gh': no such file or directory", "gh: command not found", "gh: not found"];
 /// Nessun remote che punti a un host GitHub (da controllare prima dell'autenticazione:
 /// il messaggio suggerisce anch'esso `gh auth login`).
 const NO_REMOTE: [&str; 3] = ["none of the git remotes", "no git remotes found", "not a git repository"];
-const NOT_AUTHENTICATED: [&str; 5] =
-    ["gh auth login", "gh_token", "http 401", "not logged in", "authentication required"];
 
 /// Esecuzione di `gh` nella cartella di un repository.
 pub trait GhRunner {
@@ -37,7 +30,7 @@ pub trait GhRunner {
 
 impl GhRunner for RepoRunner {
     fn run(&self, args: &[&str]) -> Result<GitOut, String> {
-        self.run_program(GH_PROGRAM, args, OutputCap::head(PR_OUTPUT_BYTES))
+        self.run_program(GH_PROGRAM, args, OutputCap::head(GH_OUTPUT_BYTES))
     }
 
     fn dir_exists(&self) -> bool {
@@ -56,7 +49,7 @@ pub(super) fn pull_requests(
     let args = ["pr", "list", "--state", state_arg(state), "--limit", PR_LIMIT, "--json", GH_JSON_FIELDS];
     let out = match runner.run(&args) {
         Ok(out) => out,
-        Err(e) if e.contains(SPAWN_NOT_FOUND) => return Ok(GitPullRequestsResult::GhMissing),
+        Err(e) if not_started(&e) => return Ok(GitPullRequestsResult::GhMissing),
         Err(e) => return Err(e),
     };
     if out.ok {
@@ -77,12 +70,11 @@ fn state_arg(state: GitPullRequestFilter) -> &'static str {
 /// L'esito tipizzato di un `gh` fallito per una condizione dell'ambiente.
 fn unavailable(stderr: &str) -> Option<GitPullRequestsResult> {
     let text = stderr.to_lowercase();
-    let has = |markers: &[&str]| markers.iter().any(|m| text.contains(m));
-    if has(&MISSING_IN_DISTRO) {
+    if is_missing(stderr) {
         Some(GitPullRequestsResult::GhMissing)
-    } else if has(&NO_REMOTE) {
+    } else if NO_REMOTE.iter().any(|m| text.contains(m)) {
         Some(GitPullRequestsResult::NoGithubRemote)
-    } else if has(&NOT_AUTHENTICATED) {
+    } else if is_unauthenticated(stderr) {
         Some(GitPullRequestsResult::GhNotAuthenticated)
     } else {
         None

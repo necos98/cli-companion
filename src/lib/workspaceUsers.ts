@@ -18,6 +18,7 @@ export type UsersByWorkspace = Readonly<Record<string, readonly GitUser[]>>;
 const ROOT_REPO = ".";
 
 const SOURCE_TEXT: Record<GitIdentitySource, string> = {
+  linked_account: "account scelto collegando il repository",
   github_user: "da github.user nella configurazione git",
   noreply_email: "dall'email noreply di GitHub configurata in git",
   gh_account: "user.name della configurazione git, uguale a un account di GitHub CLI",

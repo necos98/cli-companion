@@ -95,7 +95,7 @@ pub(crate) use hooks::path_exists_real;
 pub use host::{Host, TauriHost};
 pub use observer::{set_observer, ActivityObserver, ObserverSlot};
 pub use planner::{create_plan_task, PlanRequest};
-pub(crate) use process::OutputCap;
+pub(crate) use process::{CancelFlag, OutputCap, RunLimits};
 pub use questions::ASK_USER_SENT;
 #[cfg(test)]
 use registry::MAX_TRACKED_WORKERS;

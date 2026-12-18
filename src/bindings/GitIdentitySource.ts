@@ -3,4 +3,4 @@
 /**
  * Da dove viene il nome di un'identita', nell'ordine di precedenza.
  */
-export type GitIdentitySource = "github_user" | "noreply_email" | "gh_account" | "user_name";
+export type GitIdentitySource = "linked_account" | "github_user" | "noreply_email" | "gh_account" | "user_name";
