@@ -11,6 +11,7 @@ import {
   shownWorkspaces,
   toggleUser,
 } from "../src/lib/workspaceFilters.ts";
+import { groupsIn, ungroupedIn, workspaceBlocks } from "../src/lib/workspaceGroups.ts";
 import { groupRowId, planMove } from "../src/lib/workspaceOrder.ts";
 
 const NOW = 1_800_000_000_000;
@@ -109,6 +110,43 @@ describe("filtri dei workspace", () => {
     for (const filters of [ACTIVE, of(HOME), { ...NO_FILTERS, noUser: true }]) {
       assert.equal(isNarrowed("", filters), true);
     }
+  });
+});
+
+describe("ricerca e filtri nei gruppi", () => {
+  const GROUPS = { appena: "Clienti Nord", fermo: "clienti  nord", recente: "Clienti Nord", lavora: "Interni" };
+  const grouped = WORKSPACES.map((w) => (GROUPS[w.id] ? { ...w, group: GROUPS[w.id] } : w));
+  const ids = (list) => list.map((w) => w.id);
+  /** Ciò che si elenca: i workspace di ogni gruppo rimasto e quelli senza gruppo. */
+  const listed = (query, filters = NO_FILTERS) => {
+    const blocks = workspaceBlocks(grouped, shownWorkspaces(grouped, query, filters, data()));
+    const groups = Object.fromEntries(groupsIn(blocks).map((g) => [g.key, ids(g.shown)]));
+    return { groups, others: ids(ungroupedIn(blocks)) };
+  };
+
+  it("il nome del gruppo elenca tutti i suoi workspace, comunque sia scritto", () => {
+    const all = { groups: { "clienti nord": ["appena", "fermo", "recente"] }, others: [] };
+    assert.deepEqual(listed("clienti nord"), all);
+    assert.deepEqual(listed("CLIENTI"), all);
+  });
+
+  it("il nome di un workspace elenca solo quello, dentro il suo gruppo", () => {
+    assert.deepEqual(listed("gestionale"), { groups: { "clienti nord": ["recente"] }, others: [] });
+    assert.deepEqual(listed("quattro"), { groups: {}, others: ["vecchio"] });
+  });
+
+  it("un filtro elenca in ogni gruppo solo i workspace che corrispondono", () => {
+    assert.deepEqual(listed("", ACTIVE), {
+      groups: { "clienti nord": ["appena", "recente"], interni: ["lavora"] },
+      others: [],
+    });
+    assert.deepEqual(listed("", of(WORK)), { groups: { "clienti nord": ["fermo"], interni: ["lavora"] }, others: [] });
+  });
+
+  it("filtro e testo si combinano, anche quando il testo è il nome del gruppo", () => {
+    assert.deepEqual(listed("clienti", ACTIVE), { groups: { "clienti nord": ["appena", "recente"] }, others: [] });
+    assert.deepEqual(listed("clienti uno", ACTIVE), { groups: { "clienti nord": ["appena"] }, others: [] });
+    assert.deepEqual(listed("interni", of(NAMED)), { groups: {}, others: [] });
   });
 });
 

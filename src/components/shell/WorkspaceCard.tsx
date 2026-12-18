@@ -43,7 +43,7 @@ export default function WorkspaceCard({
       className="flex flex-col gap-2.5 rounded-[10px] border bg-base p-3.5 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       <span className="flex items-center gap-2 font-semibold">
-        <WorkspaceFavicon workspaceId={ws.id} fallback="initials" name={ws.name} />
+        <WorkspaceFavicon workspaceId={ws.id} name={ws.name} />
         <span className="min-w-0 truncate">{ws.name}</span>
         {activity && <ActivityDot state={activity.state} label={activity.label} />}
         {waiting > 0 ? (

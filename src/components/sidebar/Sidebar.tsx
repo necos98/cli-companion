@@ -1,4 +1,4 @@
-import { memo, useEffect } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { Plus } from "lucide-react";
 import { openAddWorkspace } from "../../app/actions/settings";
 import { openWorkspace } from "../../app/actions/view";
@@ -13,6 +13,7 @@ import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
 import { usePanelNow } from "../tasks/usePanelNow";
 import WorkspaceSearchBar from "../WorkspaceSearchBar";
 import GroupSection from "./GroupSection";
+import GroupsToggle from "./GroupsToggle";
 import ListEnd from "./ListEnd";
 import WorkspaceRow from "./WorkspaceRow";
 import { sidebarStore } from "./sidebarState";
@@ -32,6 +33,7 @@ function Sidebar() {
     signals,
     now,
   );
+  const allGroups = useMemo(() => groupKeys(workspaces), [workspaces]);
   const shownId = useViewWorkspaceId();
   // Errore dell'ultima operazione, oppure avviso dell'app (es. avvio rifiutato).
   const error = useStore(sidebarStore, (s) => s.error);
@@ -45,8 +47,8 @@ function Sidebar() {
   // Via dall'albero (e dal filtro di "In attesa di te") i workspace rimossi o archiviati e i gruppi rimasti senza.
   useEffect(() => {
     navStore.retainWorkspaces(new Set(workspaces.map((w) => w.id)));
-    navStore.retainGroups(groupKeys(workspaces));
-  }, [workspaces]);
+    navStore.retainGroups(allGroups);
+  }, [workspaces, allGroups]);
 
   const [first] = listedIn(blocks);
 
@@ -54,15 +56,18 @@ function Sidebar() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex items-center justify-between pb-1.5 pl-[17px] pr-3 pt-4 text-[11px] font-medium uppercase tracking-[0.07em] text-faint">
         <span>Workspace</span>
-        <button
-          type="button"
-          onClick={openAddWorkspace}
-          title="Aggiungi workspace"
-          aria-label="Aggiungi workspace"
-          className={ICON_BTN}
-        >
-          <Plus />
-        </button>
+        <span className="flex items-center gap-0.5">
+          <GroupsToggle keys={allGroups} forceOpen={narrowed} />
+          <button
+            type="button"
+            onClick={openAddWorkspace}
+            title="Aggiungi workspace"
+            aria-label="Aggiungi workspace"
+            className={ICON_BTN}
+          >
+            <Plus />
+          </button>
+        </span>
       </div>
 
       {workspaces.length > 0 && (

@@ -8,12 +8,14 @@ import { groupActivity } from "../../lib/groupActivity";
 import type { Workspace } from "../../lib/tauri";
 import { cn } from "../../lib/utils";
 import type { ActivitySignals } from "../../lib/workspaceActivity";
+import { GROUPS_HELD_OPEN_HINT } from "../../lib/workspaceFilters";
 import { MAX_GROUP_NAME_LENGTH } from "../../lib/workspaceGroups";
 import type { WorkspaceGroup } from "../../lib/workspaceGroups";
 import { groupRowId } from "../../lib/workspaceOrder";
 import type { DropPosition } from "../../lib/workspaceOrder";
 import { navStore } from "../../stores/nav";
 import ActivityDot from "../ActivityDot";
+import GroupFavicon from "../GroupFavicon";
 import { DissolveConfirm } from "./ConfirmBars";
 import DropLine from "./DropLine";
 import GroupMenu from "./GroupMenu";
@@ -42,7 +44,7 @@ interface GroupHeaderProps extends GroupSectionProps {
   reorder: ReturnType<typeof useGroupReorder>["header"];
 }
 
-/** Intestazione di un gruppo: apre e chiude, pallino e menu; da chiuso anche quanti workspace e quante attese. */
+/** Intestazione di un gruppo: apre e chiude, icona, pallino e menu; da chiuso anche quanti workspace e quante attese. */
 function GroupHeader({ group, signals, now, forceOpen, rowId, open, drop, reorder }: GroupHeaderProps) {
   const { byWorkspace } = useInboxCounts();
   const inWorkspace = useStore(navStore, (s) => s.view === "workspace");
@@ -67,7 +69,7 @@ function GroupHeader({ group, signals, now, forceOpen, rowId, open, drop, reorde
         onClick={() => !forceOpen && toggleGroup(group.key)}
         aria-expanded={open}
         aria-disabled={forceOpen}
-        title={forceOpen ? "Con ricerca o filtri attivi i gruppi restano aperti" : group.name}
+        title={forceOpen ? GROUPS_HELD_OPEN_HINT : group.name}
         className={cn(
           "flex min-h-8 min-w-0 flex-1 items-center gap-1 rounded-md pr-1 text-left text-[13px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
           !here && "font-medium text-text-secondary hover:text-foreground",
@@ -79,7 +81,10 @@ function GroupHeader({ group, signals, now, forceOpen, rowId, open, drop, reorde
             className={cn("h-3.5 w-3.5 transition-transform motion-reduce:transition-none", open && "rotate-90")}
           />
         </span>
-        <span className="min-w-0 flex-1 truncate">{group.name}</span>
+        <span className="-ml-0.5 flex min-w-0 flex-1 items-center gap-2">
+          <GroupFavicon group={group} />
+          <span className="min-w-0 truncate">{group.name}</span>
+        </span>
         {activity && <ActivityDot state={activity.state} label={activity.label} className="mx-1" />}
         {!open && (
           <>

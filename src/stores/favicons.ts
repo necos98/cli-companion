@@ -1,5 +1,5 @@
 // Favicon dei progetti visibili, pronte per un `<img>`: lette dalla riga del workspace
-// nella sidebar, dalla sua intestazione e dalla sua scheda nella Home. Le aggiorna `app/favicons.ts`.
+// nella sidebar, dalla sua intestazione, dalla sua scheda nella Home e dal suo gruppo. Le aggiorna `app/favicons.ts`.
 
 import { createStore } from "../lib/store.ts";
 import { faviconSrc } from "../lib/favicons.ts";
@@ -45,6 +45,12 @@ export function retain(s: FaviconsState, keep: ReadonlySet<string>): FaviconsSta
 // Selettori: il valore restituito è stabile finché il dato non cambia.
 
 export const faviconSrcOf = (s: FaviconsState, id: string): string | undefined => s.icons[id]?.src;
+
+/** Favicon del primo di questi workspace che ne ha una, nell'ordine dato (icona di un gruppo). */
+export function firstFaviconSrcOf(s: FaviconsState, workspaces: readonly { id: string }[]): string | undefined {
+  const owner = workspaces.find((ws) => hasFavicon(s, ws.id));
+  return owner && faviconSrcOf(s, owner.id);
+}
 
 export const hasFavicon = (s: FaviconsState, id: string): boolean => s.icons[id] !== undefined;
 

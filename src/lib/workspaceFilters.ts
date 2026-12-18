@@ -85,6 +85,9 @@ export function shownWorkspaces<T extends { id: string; name: string; path: stri
 export const isNarrowed = (query: string, filters: WorkspaceFilters): boolean =>
   query.trim() !== "" || activeFilters(filters).length > 0;
 
+/** Perché un gruppo della sidebar non si chiude mentre l'elenco è ristretto (`isNarrowed`). */
+export const GROUPS_HELD_OPEN_HINT = "Con ricerca o filtri attivi i gruppi restano aperti";
+
 /** Gli utenti scelti nel filtro che nessun workspace ha più (identità cambiata, workspace rimosso). */
 export const missingUsers = (filters: WorkspaceFilters, known: readonly GitUser[]): GitUser[] =>
   filters.users.filter((user) => !includesUser(known, user));

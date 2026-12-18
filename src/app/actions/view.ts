@@ -103,6 +103,11 @@ export function toggleGroup(key: string): void {
   navStore.toggleGroup(key);
 }
 
+/** Apre tutti i gruppi della sidebar o, se sono già aperti, li chiude; i workspace al loro interno restano com'erano. */
+export function toggleAllGroups(keys: ReadonlySet<string>): void {
+  navStore.toggleAllGroups(keys);
+}
+
 /**
  * Apre la sezione Task di un workspace (lo seleziona se non è quello mostrato), con un'eventuale
  * richiesta (dettaglio di un task, "Nuovo task"). Solo stato: i terminali restano montati.

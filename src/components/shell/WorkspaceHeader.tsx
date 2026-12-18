@@ -54,7 +54,7 @@ const Count = ({ children, wait = false }: { children: ReactNode; wait?: boolean
 );
 
 /**
- * Intestazione del workspace: favicon del progetto (se c'è) e nome, branch del checkout principale (con i
+ * Intestazione del workspace: favicon del progetto (o le sue iniziali) e nome, branch del checkout principale (con i
  * commit da spingere), utente git e WSL se serve; le sezioni Sessioni · Task · Codice con i loro
  * contatori; a destra "Nuova sessione", "Apri in" e le impostazioni del workspace.
  */
@@ -72,7 +72,7 @@ function WorkspaceHeader({ ws }: { ws: Workspace }) {
   return (
     <header className="flex min-h-[52px] flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-4">
       <div className="flex min-w-0 items-center gap-2.5">
-        <WorkspaceFavicon workspaceId={ws.id} />
+        <WorkspaceFavicon workspaceId={ws.id} name={ws.name} />
         <h1 className="m-0 truncate text-[15px] font-semibold tracking-tight">{ws.name}</h1>
         {branch && (
           <span className={CHIP} title={branch.title}>

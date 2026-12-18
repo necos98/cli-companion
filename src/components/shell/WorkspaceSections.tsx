@@ -6,6 +6,7 @@ import { NO_ACTIVITY } from "../../lib/workspaceActivity";
 import type { ActivitySignals } from "../../lib/workspaceActivity";
 import type { WorkspaceGroup } from "../../lib/workspaceGroups";
 import ActivityDot from "../ActivityDot";
+import GroupFavicon from "../GroupFavicon";
 import WorkspaceCard from "./WorkspaceCard";
 
 interface WorkspaceSectionsProps {
@@ -18,10 +19,18 @@ interface WorkspaceSectionsProps {
   now: number;
 }
 
-function Section({ title, dot, children }: { title: string; dot?: ReactNode; children: ReactNode }) {
+interface SectionProps {
+  title: string;
+  icon?: ReactNode;
+  dot?: ReactNode;
+  children: ReactNode;
+}
+
+function Section({ title, icon, dot, children }: SectionProps) {
   return (
     <section aria-label={title}>
       <h3 className="m-0 mb-2 flex items-center gap-2 text-[13px] font-semibold text-text-secondary">
+        {icon}
         <span className="min-w-0 truncate">{title}</span>
         {dot}
       </h3>
@@ -63,6 +72,7 @@ export default function WorkspaceSections({
           <Section
             key={group.key}
             title={group.name}
+            icon={<GroupFavicon group={group} />}
             dot={activity && <ActivityDot state={activity.state} label={activity.label} />}
           >
             {grid(group.shown)}
