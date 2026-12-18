@@ -6,6 +6,7 @@ import {
   expand,
   goHome,
   goInbox,
+  hasClosedGroup,
   openGroup,
   parseNav,
   renameGroup,
@@ -17,6 +18,7 @@ import {
   setInboxFilter,
   showWorkspace,
   toSessionNav,
+  toggleAllGroups,
   toggleExpanded,
   toggleGroup,
 } from "../src/stores/nav.ts";
@@ -107,6 +109,30 @@ describe("nav: gruppi della sidebar", () => {
     assert.equal(renameGroup(s, "alfa", "alfa"), s);
   });
 
+  it("con almeno un gruppo chiuso li apre tutti, altrimenti li chiude tutti", () => {
+    const all = new Set(["alfa", "beta"]);
+    const opened = toggleAllGroups(closed("beta"), all);
+    assert.deepEqual(opened.closedGroups, []);
+    assert.equal(hasClosedGroup(opened, all), false);
+    const shut = toggleAllGroups(opened, all);
+    assert.deepEqual(shut.closedGroups, ["alfa", "beta"]);
+    assert.equal(hasClosedGroup(shut, all), true);
+    assert.deepEqual(toggleAllGroups(shut, all).closedGroups, []);
+  });
+
+  it("aprire e chiudere tutti i gruppi non tocca i workspace aperti", () => {
+    const s = expand(closed("alfa"), "w1");
+    const opened = toggleAllGroups(s, new Set(["alfa"]));
+    assert.deepEqual(opened, { ...s, closedGroups: [] });
+    assert.deepEqual(toggleAllGroups(opened, new Set(["alfa"])), s);
+  });
+
+  it("senza gruppi non c'è nulla da aprire o chiudere: stesso stato", () => {
+    const s = closed("sparito");
+    assert.equal(toggleAllGroups(s, new Set()), s);
+    assert.equal(hasClosedGroup(s, new Set(["alfa"])), false, "conta solo i gruppi che ci sono");
+  });
+
   it("i gruppi che non ci sono più si dimenticano", () => {
     const s = closed("alfa", "beta");
     assert.deepEqual(retainGroups(s, new Set(["beta"])).closedGroups, ["beta"]);
@@ -157,6 +183,12 @@ describe("nav: salvataggio con la sessione", () => {
     const broken = { ...saved, closedGroups: ["beta", 3, null, "beta"] };
     assert.deepEqual(parseNav(broken, ["w1"], new Set(["beta"])).nav.closedGroups, ["beta"]);
     assert.deepEqual(parseNav({ ...saved, closedGroups: "alfa" }, [], new Set(["alfa"])).nav.closedGroups, []);
+  });
+
+  it("tutti i gruppi chiusi insieme restano chiusi dopo il riavvio", () => {
+    const all = new Set(["alfa", "beta"]);
+    const saved = toSessionNav(toggleAllGroups(INITIAL_NAV, all), null);
+    assert.deepEqual(parseNav(JSON.parse(JSON.stringify(saved)), [], all).nav.closedGroups, ["alfa", "beta"]);
   });
 
   it("una sessione salvata prima dei gruppi li trova tutti aperti", () => {

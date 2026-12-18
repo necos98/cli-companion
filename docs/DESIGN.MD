@@ -429,8 +429,12 @@ The backend validates PNG, ICO, JPEG, GIF, WebP or SVG signatures and limits ima
 `favicons/<workspace_id>.json` stores the origin, type, SHA-256 fingerprint and base64 data.
 Removing or relocating the workspace invalidates this cache. `stores/favicons.ts` provides a
 data URL to `WorkspaceFavicon.tsx`, which renders a 16 px image in the sidebar, the workspace
-header and the Home cards. SVG markup never enters the DOM. Missing icons fall back to the folder
-icon in the sidebar and to the project's initials (`lib/initials.ts`) in the Home cards.
+header and the Home cards. SVG markup never enters the DOM. A project without an icon shows the
+initials of its name (`lib/initials.ts`), or the folder icon if the name has no letters or digits.
+A workspace group (`GroupFavicon.tsx`, sidebar and Home) takes the icon of its first member that has
+one, in the user's order (`firstFaviconSrcOf`), otherwise the initials of the group's name. Members
+hidden by search and filters count too, so the icon doesn't change while searching; nothing is saved.
+Both components draw the same box, `NameIcon.tsx`.
 
 ### `workspaces/` — the workspaces
 
@@ -1828,15 +1832,18 @@ src/
   moves, the hidden ones keep their order.
 - **Workspace groups** (`lib/workspaceGroups.ts`, `tests/workspace-groups.test.mjs`): `workspaceBlocks` turns the
   list into blocks, each group standing where its first non-archived member is. A block keeps all its members (for
-  the dot and the counters) apart from those to list, which pass search and filters; a group without results
-  disappears. Archived workspaces keep their group but don't keep it visible.
+  the icon, the dot and the counters) apart from those to list, which pass search and filters; a group without
+  results disappears. Archived workspaces keep their group but don't keep it visible.
   - Sidebar (`sidebar/GroupSection.tsx`): the header opens and closes the group and has the "⋯" menu (Rename, with
     a confirmation to merge when the name belongs to another group, and Dissolve); closed, it also shows how many
     workspaces it has and how many things await the user, and is highlighted if it contains the workspace on
     screen. The closed groups are in `stores/nav.ts` (`closedGroups`, saved with the session; a new group starts
     open). While a search or a filter is on, every group is shown open and the header can't close it: the saved
-    state doesn't change. Opening a workspace from anywhere (`revealWorkspace` in `app/actions/view.ts`) opens its
-    group.
+    state doesn't change. The button next to "+" in the "Workspace" header (`sidebar/GroupsToggle.tsx`,
+    `toggleAllGroups` in `stores/nav.ts`) opens all the groups if at least one is closed, otherwise closes them all;
+    the workspaces inside stay open or closed as they were. It is hidden without groups, and disabled, with the
+    reason in its tooltip, while a search or a filter is on. Opening a workspace from anywhere (`revealWorkspace`
+    in `app/actions/view.ts`) opens its group.
   - A workspace changes group from "Gruppo" in its "⋯" menu (`sidebar/GroupSubmenu.tsx`). "Nuovo gruppo…" opens
     `components/NewGroupDialog.tsx`, which preselects the workspaces whose name starts with the text typed; a manual
     choice always wins.
@@ -1845,7 +1852,8 @@ src/
     goes before the group (upper third) or into it; below the last row it goes last, outside any group. A group is
     dragged by its header, whole, and never enters another one.
   - Home (`shell/WorkspaceSections.tsx`): one section per group, then "Altri workspace"; without groups, just the
-    grid.
+    grid. The Home has no maximum width: wider windows get more columns of cards, and in "Sessioni attive" the
+    session name takes the space the other columns leave.
 - **Workspace activity dot** (`lib/workspaceActivity.ts`, `tests/workspace-activity.test.mjs`): the same
   rule in the sidebar rows, the Home cards, and the filter. The first true condition wins:
   `just-finished` (something ended less than 5 minutes ago, even if other work is going on: green, ringed,

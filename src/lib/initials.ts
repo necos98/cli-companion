@@ -1,4 +1,5 @@
-// Iniziali di un nome (la Home le mostra per un progetto senza favicon né icona). Pura, testata con `node --test`.
+// Iniziali di un nome, al posto dell'icona di un progetto o di un gruppo che non ne ha una. Pura, testata con
+// `node --test`.
 
 /** Quante iniziali al massimo: ci stanno nel riquadro di 16px della favicon. */
 export const MAX_INITIALS = 2;

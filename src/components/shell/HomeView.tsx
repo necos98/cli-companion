@@ -36,7 +36,8 @@ function SessionsTable({ sessions, names }: { sessions: SidebarTerminal[]; names
                 onClick={() => focusTerminal(s.key)}
                 className="cursor-pointer text-[12.5px] text-text-secondary hover:bg-surface"
               >
-                <td className="max-w-[360px] truncate border-t py-2 pl-2.5 pr-2.5 text-foreground">
+                {/* Prende lo spazio lasciato dalle altre colonne e si tronca solo quando finisce. */}
+                <td className="w-full min-w-[160px] max-w-0 truncate border-t py-2 pl-2.5 pr-2.5 text-foreground">
                   {/* Il titolo è anche il controllo da tastiera della riga. */}
                   <button
                     type="button"
@@ -66,8 +67,9 @@ function SessionsTable({ sessions, names }: { sessions: SidebarTerminal[]; names
 /**
  * Home, la vista con cui si apre l'app: in testa una frase ("3 cose aspettano te. 2 agenti al lavoro in 2
  * workspace."), poi i workspace con i task in corso e il prossimo in coda, e le sessioni aperte di tutti i
- * workspace (un clic porta alla sessione). I workspace stanno in una sezione per gruppo, poi quelli senza; si
- * cercano per nome, cartella, utente git o gruppo e si filtrano per attività e per utente.
+ * workspace (un clic porta alla sessione). Occupa tutta la larghezza disponibile. I workspace stanno in una
+ * sezione per gruppo, poi quelli senza; si cercano per nome, cartella, utente git o gruppo e si filtrano per
+ * attività e per utente.
  * Con la coda globale (App › Orari) anche la coda unica di tutti i workspace, da riordinare qui. Sostituisce
  * la vista Globale.
  */
@@ -94,7 +96,7 @@ function HomeView() {
   const lead = homeLead(overviewStats(sessions, counts.total));
 
   return (
-    <div className="mx-auto flex max-w-[960px] flex-col gap-7 px-6 pb-10 pt-7">
+    <div className="flex flex-col gap-7 px-6 pb-10 pt-7">
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <h1 className="m-0 text-[22px] font-semibold tracking-tight [text-wrap:balance]">

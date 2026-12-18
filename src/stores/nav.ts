@@ -89,6 +89,17 @@ export function toggleGroup(s: NavState, key: string): NavState {
   return s.closedGroups.includes(key) ? openGroup(s, key) : { ...s, closedGroups: [...s.closedGroups, key] };
 }
 
+/** Almeno uno di questi gruppi è chiuso. */
+export const hasClosedGroup = (s: NavState, keys: ReadonlySet<string>): boolean =>
+  s.closedGroups.some((key) => keys.has(key));
+
+/** Se almeno uno di questi gruppi è chiuso li apre tutti, altrimenti li chiude tutti. Nessun gruppo: stesso stato. */
+export function toggleAllGroups(s: NavState, keys: ReadonlySet<string>): NavState {
+  if (keys.size === 0) return s;
+  const others = s.closedGroups.filter((key) => !keys.has(key));
+  return { ...s, closedGroups: hasClosedGroup(s, keys) ? others : [...others, ...keys] };
+}
+
 /** Un gruppo rinominato resta aperto o chiuso com'era. */
 export function renameGroup(s: NavState, from: string, to: string): NavState {
   if (from === to || !s.closedGroups.includes(from)) return s;
@@ -186,6 +197,7 @@ export function createNavStore() {
     toggleExpanded: (id: string) => store.update((s) => toggleExpanded(s, id)),
     reveal: (id: string, group: string | null) => store.update((s) => reveal(s, id, group)),
     toggleGroup: (key: string) => store.update((s) => toggleGroup(s, key)),
+    toggleAllGroups: (keys: ReadonlySet<string>) => store.update((s) => toggleAllGroups(s, keys)),
     renameGroup: (from: string, to: string) => store.update((s) => renameGroup(s, from, to)),
     retainGroups: (keys: ReadonlySet<string>) => store.update((s) => retainGroups(s, keys)),
     setInboxFilter: (id: string | null) => store.update((s) => setInboxFilter(s, id)),

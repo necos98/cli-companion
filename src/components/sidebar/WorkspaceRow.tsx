@@ -24,7 +24,7 @@ import { useWorkspaceReorder } from "./useWorkspaceReorder";
 
 /**
  * Un workspace nell'albero della sidebar: freccia per aprirlo o chiuderlo (anche più d'uno insieme), favicon
- * del progetto (o l'icona della cartella) e nome con sotto l'utente git (apre il workspace), pallino di
+ * del progetto (o le sue iniziali) e nome con sotto l'utente git (apre il workspace), pallino di
  * attività, contatore ambra di ciò che aspetta l'utente, "apri la cartella" e menu ⋯ al passaggio del mouse;
  * aperto, le sue sessioni (prima le tue, poi i worker). Legge dagli archivi solo ciò che gli serve. `grouped`: sta
  * dentro un gruppo.
@@ -75,7 +75,7 @@ function WorkspaceRow({ ws, now, grouped = false }: { ws: Workspace; now: number
             place === null && "text-text-secondary group-hover/line:text-foreground",
           )}
         >
-          <WorkspaceFavicon workspaceId={ws.id} fallback="folder" />
+          <WorkspaceFavicon workspaceId={ws.id} name={ws.name} />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate leading-[17px]">{ws.name}</span>
             <WorkspaceUserLabel workspaceId={ws.id} className="text-[10.5px] font-normal leading-[13px] text-faint" />

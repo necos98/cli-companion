@@ -4,10 +4,12 @@ import {
   INITIAL_FAVICONS,
   createFaviconsStore,
   faviconSrcOf,
+  firstFaviconSrcOf,
   hasFavicon,
   retain,
   setFavicon,
 } from "../src/stores/favicons.ts";
+import { groupsIn, workspaceBlocks } from "../src/lib/workspaceGroups.ts";
 
 const favicon = (extra = {}) => ({
   revision: "r1",
@@ -54,6 +56,46 @@ describe("stores/favicons: transizioni", () => {
     assert.equal(retain(s, new Set(["a", "b", "c"])), s);
     const kept = retain(s, new Set(["b"]));
     assert.deepEqual(Object.keys(kept.icons), ["b"]);
+  });
+});
+
+describe("stores/favicons: icona di un gruppo", () => {
+  const A = { id: "a" };
+  const B = { id: "b" };
+  const C = { id: "c" };
+  const SRC_A = "data:image/png;base64,AAAA";
+  const SRC_B = "data:image/png;base64,BBBB";
+  const onlyB = setFavicon(INITIAL_FAVICONS, "b", favicon({ data: "BBBB" }));
+  const both = setFavicon(onlyB, "a", favicon({ data: "AAAA" }));
+
+  it("è la favicon del primo membro che ne ha una", () => {
+    assert.equal(firstFaviconSrcOf(both, [A, B, C]), SRC_A);
+    assert.equal(firstFaviconSrcOf(onlyB, [A, B, C]), SRC_B, "il primo non ce l'ha: vale il secondo");
+  });
+
+  it("nessun membro con favicon, o nessun membro: nessuna icona", () => {
+    assert.equal(firstFaviconSrcOf(both, [C]), undefined);
+    assert.equal(firstFaviconSrcOf(both, []), undefined);
+  });
+
+  it("segue l'ordine dei membri e l'arrivo o la scomparsa delle favicon", () => {
+    assert.equal(firstFaviconSrcOf(both, [B, A]), SRC_B);
+    assert.equal(firstFaviconSrcOf(setFavicon(both, "a", null), [A, B]), SRC_B);
+  });
+
+  it("resta la stessa se cambia la favicon di un altro workspace", () => {
+    const other = setFavicon(both, "z", favicon({ data: "CCCC" }));
+    assert.equal(firstFaviconSrcOf(other, [A, B]), firstFaviconSrcOf(both, [A, B]));
+  });
+
+  it("non cambia con la ricerca: conta anche i membri nascosti", () => {
+    const members = [
+      { ...A, group: "Alfa" },
+      { ...B, group: "Alfa" },
+    ];
+    const [group] = groupsIn(workspaceBlocks(members, [members[1]]));
+    assert.deepEqual(group.shown, [members[1]]);
+    assert.equal(firstFaviconSrcOf(both, group.members), SRC_A);
   });
 });
 
