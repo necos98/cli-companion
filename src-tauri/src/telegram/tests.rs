@@ -2,7 +2,7 @@
 
 use super::api::BotApi;
 use super::link::Link;
-use super::outbox::Outbox;
+use super::outbox::{Outbox, Outgoing};
 use super::receiver::{Next, Receiver, CONFLICT_WAIT, ROUND_PAUSE};
 use super::settings::{Settings, TelegramAlerts};
 use super::status::{TelegramHealth, TelegramPairing};
@@ -15,7 +15,9 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod actions;
 mod listening;
+mod permissions;
 mod service;
 
 /// Il portachiavi finto, visibile anche al test, con un guasto a richiesta.

@@ -13,6 +13,7 @@ const status = (patch = {}) => ({
   pairing: null,
   pairing_ended: null,
   alerts: ALERTS,
+  remote_permissions: false,
   blocked: false,
   ...patch,
 });

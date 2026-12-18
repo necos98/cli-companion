@@ -21,7 +21,7 @@ on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
   `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
   one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
 - Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
-  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `telegram-actions.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
   `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
   `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
   concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
@@ -111,7 +111,7 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `platform` | `automation`, `board`, `workspaces` |
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
-| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost`, in `app.rs` only), `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `agents`, `chat`, `pty`, `ipc`, `mcp`; only `lib.rs` depends on `telegram` |
+| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` depends on `telegram` |
 | `mcp` | `automation` (`Role`, `Gates`, `lock`, method names), `agents`, `workspaces`, `project` (operation names and limits, in the `propose_project_changes` schema), `ipc` (RPC client) | `tauri` |
 | `project` | `store`, `validate` (typed errors, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX`, and `id_from_title`: the task id rule; the `TaskStatus` of linked tasks), `workspaces` (`Workspace` for the switch, `WorkspaceStore` in the commands to know whether the workspace exists, `now_millis`, `de_double_option`); the tasks linked to the goals come from a `TaskSource` registered by `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; only `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` on workspace removal), `automation` (MCP tools and tasks' goal, `automation/project.rs`), and `mcp` (tool schema) depend on `project` |
 
@@ -173,7 +173,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `attachments/` | the files attached to a session: save, list, and cleanup, in an app data folder and never in the user's repository. Extracted in 0.32 from the Agents HUB attachments, which no longer exist |
 | `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. It holds the Telegram bot's token (`telegram/`) and deletes at startup the Agents HUB key and the old connectors' secrets (`legacy_cleanup`) |
 | `dictation/` | local voice dictation for the chat composer (Windows): consented download of whisper.cpp and its models, verification, transcription in a separate process, settings in `dictation.json` |
-| `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, read-only commands, settings in `telegram.json`, token in the keychain |
+| `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, commands, decisions taken from the phone (`actions/`), settings in `telegram.json`, log of the decisions in `telegram-actions.json`, token in the keychain |
 | `wav.rs` | the PCM WAV parser shared by `notify_sounds/` and `dictation/`; each module applies its own limits |
 | `user_skills.rs`, `user_skills/` | the user's global skills: store and synchronisation into the agents' folders |
 | `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | clickable toast (Windows), CLI update check, HTTP client via `curl` (`net/private_call.rs` for calls whose URL is secret), expiring cache, file logging |
@@ -650,11 +650,13 @@ are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, 
   `WaitKind`. The self-test runs the exe with null stdin.
 - Payload (one JSON line on TCP `127.0.0.1:<port>`, then the same in the Tauri `agent-event`):
   `{event, agent, tab_id?, agent_session_id?, notification_type?, message?, token?,
-  stop_hook_active?, background_work?, source?, reason?, transcript_path?, tool_name?, tool_summary?}`
+  stop_hook_active?, background_work?, source?, reason?, transcript_path?, tool_name?, tool_summary?,
+  tool_summary_complete?}`
   (optional fields: old clients stay valid; the names are the protocol's and aren't renamed). `token`
   comes from `CLI_COMPANION_TOKEN` and is the secret of the tab `tab_id`. For `permission-request`
   the message is "Permission requested: <tool> - <summary>", built by the client, and `tool_summary`
-  carries only the summary (for the chat card). `notification_type` carries the `WaitKind` with a
+  carries only the summary (for the chat card); `tool_summary_complete` is true only when that summary
+  is the whole request, and absent means incomplete. `notification_type` carries the `WaitKind` with a
   protocol-chosen name (`permission`, `idle`, `question`, `other`; `NotifyPayload::wait_kind` rereads
   it, an unknown name is no kind): the core never sees an agent's raw values.
 - Port: the listener (opened synchronously in `setup`, before any pty) tries `DEFAULT_PORT` (17421);
@@ -685,9 +687,10 @@ are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, 
     - `--notify permission-request` (timeout 290 s, `PERMISSION_REPLY_TIMEOUT`): if it contains
       `permission` it prints `HookEvents::permission_output(decision)` (for Claude Code
       `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}`, never
-      `updatedPermissions`). The core decides only from the chat card (see the Chat): in Terminal
-      view, with the chat closed, at expiry (280 s) or if the client closes the connection it answers
-      without a decision and the agent shows its dialog.
+      `updatedPermissions`). The core decides only from the chat card (see the Chat) or, when the user
+      turned it on and the window isn't in the foreground, from Telegram (see `telegram/`). In every
+      other case, at expiry (280 s) or if the client closes the connection it answers without a
+      decision and the agent shows its dialog.
     Nothing else is ever written on stdout by `--notify`;
   - **RPC**: `{"rpc":1,"token","session","method","params"}`, limit 1 MB, a one-line answer
     `{"ok":true,"result":..}` or `{"ok":false,"error":".."}`. Wrong secret, unknown or invalid
@@ -1510,15 +1513,18 @@ chooses model and language and frees the disk space.
 
 ### `telegram/` — personal Telegram link
 
-A bot the user owns sends alerts about the queues and answers four read-only commands (`/stato`,
-`/workspace`, `/coda`, `/aiuto`), for a single account. Off until a token is entered in Settings → App →
-Telegram. It only works while the app is open and the PC is on, and messages go through Telegram's
-servers: they carry workspace names, task titles and a summary of at most 300 characters.
+A bot the user owns sends alerts about the queues, answers a few commands (`/stato`, `/workspace`,
+`/coda`, `/attesa`, `/aiuto`) and takes the user's decisions, for a single account. Off until a token is
+entered in Settings → App → Telegram. It only works while the app is open and the PC is on, and messages
+go through Telegram's servers: they carry workspace names, task titles, summaries, the workers' questions,
+the text of a proposal when its detail is opened and, with the permissions switch on, the command an
+agent wants to run.
 
 **Boundaries.** The module sits above `automation`, which doesn't know it: `TauriHost` reports board
 changes and Project proposals to the `ActivityObserver` registered by `telegram::init`
 (`automation/observer.rs`). The observer runs under automation locks, so it only compares views and
-queues messages. `service.rs` and everything below it know neither Tauri nor `curl`: they receive an
+queues messages. For the same reason `actions/` never calls the app while holding its own lock.
+`service.rs` and everything below it know neither Tauri nor `curl`: they receive an
 `AppPort`, a `SecretStore`, a clock and a `Transport`, all faked in the tests. No test uses the network or
 the real keychain.
 
@@ -1529,8 +1535,8 @@ and reports only the exit code. `cancel` kills the running curl; the processes a
 **Token.** Only in the OS keychain, account `telegram-bot-token` (`token.rs`), which `legacy_cleanup`
 never touches. `BotToken` has a redacted `Debug`; API errors (`api.rs`) are fixed classes without
 Telegram's text. The token never goes back to the frontend. `telegram.json` holds the bot's id and
-username, the linked account, the chosen alerts and the update offset. Disconnecting deletes the token
-first: if the keychain refuses, nothing changes.
+username, the linked account, the chosen alerts, the permissions switch and the update offset.
+Disconnecting deletes the token first: if the keychain refuses, nothing changes.
 
 **Pairing** (`pairing.rs`). The app shows an 8-character one-time code (5 minutes, 5 wrong attempts). The
 user sends it to the bot in a private chat, the app shows who wrote it, and only the confirmation in the
@@ -1547,10 +1553,54 @@ worker waiting (permission, or stopped without a report), new proposal. The firs
 startup, is the baseline, so a restart repeats nothing. They come from the backend and don't depend on the
 window. They cover the queue's workers, not the sessions opened by hand.
 
+**Decisions** (`actions/`). Everything goes through the functions the interface uses
+(`automation/remote.rs`, `ChatHub::decide_remotely`), with the same validation; the module only offers
+choices and reports outcomes.
+- **Buttons** (`refs.rs`, `keyboard.rs`). `callback_data` is a random 128-bit reference, valid once, that
+  says nothing about its target. References live in memory (at most 400), so a restart voids them all.
+  They last 24 hours for questions, proposals and failed tasks, 1 hour under `/coda`, 2 minutes for a
+  stop confirmation, and as long as the request for a permission. Using one of several alternatives
+  consumes them all. A tap counts only from the linked user id in its private chat; any other is ignored
+  without an answer.
+- **Check before acting** (`perform.rs`). The current state is read again: a question already answered, a
+  task at another attempt, a queue already paused or a proposal already decided gets a reply and no
+  action. A proposal that was rewritten (its fingerprint changed) is shown again instead of being decided.
+- **Questions.** A suggested option, or "write the answer": then the next text within 10 minutes is the
+  answer. A text that starts with `/` is always a command. Delivery is in BOARD.MD, "Answering a question".
+- **Proposals.** The detail shows up to 10 tasks; accept, accept on standby or discard apply to the whole
+  proposal. Settings proposals with sensitive fields (permissions, rules, commands, and `worker_rules`),
+  or with changes too long to be read in full, can only be discarded. Project proposals are decided in
+  the app.
+- **Tasks and queues.** Retry, stop (after a confirmation), pause and resume. Nothing can be deleted.
+- **Log** (`log.rs`). `telegram-actions.json` keeps the last 500 actions: when, which kind, and whether it
+  was done, outdated or refused. No ids, titles, texts or commands. The app's reason for a refusal goes
+  to the app log, not to Telegram, because it can name local files.
+
+**Permissions** (`actions/permissions.rs`, `chat/remote.rs`). A switch of its own
+(`remote_permissions`), off by default and off again when the account or the bot changes: whoever controls
+that Telegram account can authorize commands on the PC, and the page says so. `telegram::init` registers a
+`RemoteApprover` with the `ChatHub`, which doesn't know Telegram.
+- *When a request is held.* With the approver available (switch on, account linked, bot not blocked and
+  online) and the window not in the foreground (`WindowEvent::Focused`), a request is held even if the
+  terminal is in view or the chat isn't open. Only for agents whose hook can receive the decision.
+- *What can be decided.* Only "allow once" and "deny", never "always". The message shows agent,
+  workspace, tool and command. If the summary is incomplete, empty or contains hidden or
+  text-reordering characters, the message says so and only "deny" is offered.
+- *How it ends.* The first answer wins, from the card or from Telegram, and the same message is edited with
+  the outcome. When the window returns to the foreground, requests without a visible card go to the
+  terminal at once; the same happens if the switch goes off, the account is unlinked or the bot is
+  blocked or refused, or Telegram refuses the message. At expiry the message sends the user to the PC.
+  Nothing is ever allowed without a tap.
+- After a decision or an answer the backend emits `user-replied` and the tab goes back to "working".
+
+With the switch on, the "permission waiting" alert of a worker says that the request may follow with its
+buttons: the alert comes from the board, which doesn't know whether the agent's hook can be answered.
+
 **Sending** (`sender.rs`, `outbox.rs`). One message every 1.1 s from a queue of at most 100, which drops the
 oldest. All dynamic text is escaped (`message.rs`) and long lists are split between lines, up to 8 parts;
-if Telegram rejects the HTML the same part goes out as plain text. If the network drops between delivery
-and reply, that message can arrive twice.
+if Telegram rejects the HTML the same part goes out as plain text. Buttons go under the last part, and an
+outcome replaces the message that carried them (a new message if it can no longer be edited). If the
+network drops between delivery and reply, that message can arrive twice.
 
 **Errors.** No network: retries with a wait that doubles from 3 s to 5 minutes. 429: waits `retry_after`
 (at most an hour). 409 (the bot is read elsewhere): at least 30 s. 401/404: the link stops and the page asks
@@ -1949,7 +1999,8 @@ src/
 - Downgrade unsupported: a file with an envelope read by an earlier version is set aside as corrupt
   (see "`store/`").
 - The Telegram link lives inside the app: with the app closed or the PC off there are no alerts, and
-  the commands sent meanwhile are skipped. One bot and one account.
+  the commands sent meanwhile are skipped. One bot and one account. After a restart the buttons already
+  sent no longer work: `/attesa` and `/coda` send new ones.
 - Voice dictation is Windows-only: the app pins only the official Windows x64 build of whisper.cpp.
 - JS bundle ~1.2 MB (React, xterm.js, React Flow): acceptable for a desktop app, code-splitting worth
   evaluating if it grows.

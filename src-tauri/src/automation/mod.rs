@@ -32,6 +32,8 @@
 //! - `observer`: chi osserva le code da fuori (gli avvisi su Telegram).
 //! - `agent_probe`: prontezza degli agenti nel target del workspace, in cache.
 //! - `questions`: domande dei worker all'utente (`ask_user`), chiuse quando l'utente risponde nel terminale.
+//! - `answer`: la risposta a una domanda mandata da fuori dal terminale.
+//! - `remote`: le decisioni prese fuori dall'interfaccia, con le funzioni dei comandi.
 //! - `boards`, `worktrees`, `review`, `planner`, `settings`, `skills`, `e2e`, `auto`:
 //!   operazioni sulle board e funzioni dei singoli ambiti.
 
@@ -52,6 +54,7 @@ use tauri::{AppHandle, Manager};
 
 mod agent_probe;
 mod agent_session;
+mod answer;
 mod auth;
 pub mod auto;
 mod board_files;
@@ -68,6 +71,7 @@ mod process;
 mod project;
 mod questions;
 mod registry;
+mod remote;
 mod review;
 mod roles;
 mod rpc;
@@ -81,6 +85,7 @@ mod worktrees;
 pub use crate::board::WorkerStatus;
 pub use crate::user_skills::targets::SkillTarget;
 pub use agent_probe::integrations_changed;
+pub use answer::{AnswerError, QuestionRef};
 use auth::authenticate;
 pub use auth::SessionCredential;
 use auth::SessionKeys;
@@ -96,6 +101,9 @@ pub use questions::ASK_USER_SENT;
 use registry::MAX_TRACKED_WORKERS;
 pub(crate) use registry::TASK_UNASSIGNED;
 pub use registry::{Completion, Effect, Notice, Registry};
+pub use remote::{
+    act_on_task, announce_reply, answer_worker, decide_proposal, decide_settings_proposal, set_queue_paused,
+};
 pub use roles::{Gate, Gates, Method, Role};
 pub use state::AutomationState;
 use worker::Worker;

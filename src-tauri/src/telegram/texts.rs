@@ -11,12 +11,14 @@ use Span::{Bold, Text};
 const NAME_MAX: usize = 60;
 const TITLE_MAX: usize = 120;
 const SUMMARY_MAX: usize = 300;
+/// Una domanda si legge per intero (`board::QUESTION_MAX`): da qui si risponde.
+pub const QUESTION_SHOWN_MAX: usize = 2_000;
 /// Titoli elencati in una proposta.
 const PROPOSED_TITLES_MAX: usize = 5;
 
 const NO_WORKSPACES: &str = "Nessun workspace: aggiungine uno nell'app.";
 
-fn title(text: &str) -> String {
+pub fn title(text: &str) -> String {
     clip_with_ellipsis(text.trim(), TITLE_MAX)
 }
 
@@ -27,11 +29,23 @@ fn counted(count: usize, one: &str, many: &str) -> String {
 
 // --- avvisi ---
 
+/// Un permesso in attesa quando i permessi si possono decidere da qui: la richiesta, se
+/// l'agente accetta la risposta, arriva subito dopo con i suoi pulsanti.
+pub fn permission_waiting(workspace: &str, task: &str) -> Message {
+    heading("🔐 Permesso in attesa", workspace)
+        .text(&title(task))
+        .blank()
+        .text("Se si può decidere da qui arriva un messaggio con i pulsanti; altrimenti rispondi dal PC.")
+}
+
 pub fn alert(workspace: &str, alert: &Alert) -> Message {
     let (headline, subject, detail) = match alert {
         Alert::TaskDone { title, summary } => ("✅ Task finito", *title, *summary),
         Alert::TaskFailed { title, reason } => ("❌ Task fallito", *title, *reason),
-        Alert::Question { title, text } => ("❓ Un worker ha una domanda", *title, *text),
+        Alert::Question { title: task, text } => {
+            let message = heading("❓ Un worker ha una domanda", workspace).text(&title(task));
+            return message.blank().paragraphs(text, QUESTION_SHOWN_MAX);
+        }
         Alert::Permission { title } => ("🔐 Permesso in attesa", *title, "Rispondi dall'app."),
         Alert::Stopped { title } => ("✋ Un worker si è fermato e ti aspetta", *title, "Rispondi dall'app."),
         Alert::Proposal { titles } => return proposal(workspace, titles),
@@ -46,7 +60,7 @@ pub fn alert(workspace: &str, alert: &Alert) -> Message {
     }
 }
 
-fn heading(headline: &str, workspace: &str) -> Message {
+pub fn heading(headline: &str, workspace: &str) -> Message {
     Message::new().line(&[Bold(headline), Text(" · "), Text(&clip_with_ellipsis(workspace, NAME_MAX))])
 }
 
@@ -71,14 +85,15 @@ fn with_help(message: Message) -> Message {
         .line(&[Bold("Cosa puoi chiedere")])
         .text("/stato: cosa succede adesso in tutti i workspace")
         .text("/workspace: l'elenco dei workspace")
-        .text("/coda: i task in corso e in attesa")
+        .text("/coda: i task in corso e in attesa, con i pulsanti per fermarli, riprovarli o mettere in pausa")
+        .text("/attesa: le domande e le proposte che aspettano te")
         .text("/aiuto: questo messaggio")
         .blank()
         .text("Rispondo solo mentre cli-companion è aperto e il PC è acceso.")
 }
 
 pub fn unknown_command() -> Message {
-    Message::new().text("Non conosco questo comando. Prova /stato, /workspace, /coda o /aiuto.")
+    Message::new().text("Non conosco questo comando. Prova /stato, /workspace, /coda, /attesa o /aiuto.")
 }
 
 pub fn stale_command() -> Message {

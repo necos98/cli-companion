@@ -2,16 +2,17 @@
 //! della sessione: impostazioni, abbinamento, salute. Decide anche cosa rispondere a
 //! un messaggio. Nessun lock resta preso durante una chiamata di rete.
 
-use super::bot_commands::{admit, Admission, BotCommand};
+use super::actions::{ActionDesk, Draft, SharedClock};
+use super::bot_commands::{admit, may_tap, Admission, BotCommand};
 use super::message::Message;
 use super::pairing::{Claim, Pairing, CODE_LEN};
 use super::port::AppPort;
-use super::settings::Settings;
+use super::settings::{Owner, Settings};
 use super::status::{TelegramHealth, TelegramStatus};
 use super::texts;
-use super::updates::PrivateMessage;
+use super::updates::{ButtonTap, PrivateMessage};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// L'ora corrente (ms).
 pub type Clock = Box<dyn Fn() -> i64 + Send + Sync>;
@@ -24,20 +25,21 @@ struct Condition {
 
 pub struct Link {
     pub settings: Settings,
+    pub actions: Arc<ActionDesk>,
     pairing: Mutex<Pairing>,
     condition: Mutex<Condition>,
     revision: AtomicU32,
-    clock: Clock,
-    app: Box<dyn AppPort>,
+    clock: SharedClock,
+    app: Arc<dyn AppPort>,
 }
-
-/// Una risposta da inviare: chat e testo.
-pub type Answer = (i64, Message);
 
 impl Link {
     pub fn new(settings: Settings, clock: Clock, app: Box<dyn AppPort>) -> Self {
+        let (clock, app): (SharedClock, Arc<dyn AppPort>) = (Arc::from(clock), Arc::from(app));
+        let actions = ActionDesk::new(app.clone(), clock.clone(), settings.dir().to_path_buf());
         Self {
             settings,
+            actions: Arc::new(actions),
             pairing: Mutex::default(),
             condition: Mutex::default(),
             revision: AtomicU32::new(0),
@@ -54,7 +56,7 @@ impl Link {
         // Prima di leggere: una revisione piu' alta contiene almeno gli stessi cambiamenti.
         let revision = self.revision.fetch_add(1, Ordering::SeqCst);
         let config = self.settings.get();
-        let condition = *self.condition.lock().unwrap_or_else(PoisonError::into_inner);
+        let condition = self.condition();
         let (pairing, pairing_ended) = self.pairing().view((self.clock)());
         TelegramStatus {
             revision,
@@ -64,6 +66,7 @@ impl Link {
             pairing,
             pairing_ended,
             alerts: config.alerts,
+            remote_permissions: config.remote_permissions,
             blocked: condition.blocked,
         }
     }
@@ -82,6 +85,39 @@ impl Link {
         };
         if changed {
             self.publish();
+            self.release_permissions_if_off();
+        }
+    }
+
+    fn condition(&self) -> Condition {
+        *self.condition.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// L'account collegato, se puo' decidere i permessi. Una rete che va e viene non
+    /// basta a togliergli quelli che gia' aspettano.
+    pub fn permission_owner(&self) -> Option<Owner> {
+        let condition = self.condition();
+        let reachable = matches!(
+            condition.health,
+            TelegramHealth::Online
+                | TelegramHealth::Connecting
+                | TelegramHealth::Offline
+                | TelegramHealth::BusyElsewhere
+        );
+        let config = self.settings.get();
+        config.owner.filter(|_| config.remote_permissions && reachable && !condition.blocked)
+    }
+
+    /// Una richiesta di permesso mandata adesso arriverebbe a chi puo' decidere.
+    pub fn permissions_available(&self) -> bool {
+        self.condition().health == TelegramHealth::Online && self.permission_owner().is_some()
+    }
+
+    /// Se da Telegram non si possono piu' decidere permessi, nessuno resta ad aspettare li'.
+    pub fn release_permissions_if_off(&self) {
+        if self.permission_owner().is_none() {
+            self.actions.forget_permission_buttons();
+            self.app.release_permissions();
         }
     }
 
@@ -110,29 +146,34 @@ impl Link {
         Ok(Some(chat_id))
     }
 
-    /// Le risposte ai messaggi di un giro. Chi non e' collegato non ne riceve, salvo
+    /// Risponde ai messaggi di un giro. Chi non e' collegato non riceve nulla, salvo
     /// chi scrive il codice giusto durante l'abbinamento.
-    pub fn receive(&self, messages: &[PrivateMessage]) -> Vec<Answer> {
-        let mut answers: Vec<Answer> = Vec::new();
+    pub fn receive(&self, messages: &[PrivateMessage]) {
         let mut stale_told = false;
         for message in messages {
             let now = (self.clock)();
-            let answer = match self.settings.get().owner {
-                None => self.claim(message, now),
+            let answers: Vec<Draft> = match self.settings.get().owner {
+                None => self.claim(message, now).map(Draft::from).into_iter().collect(),
                 Some(owner) => match admit(&owner, message, now) {
-                    Admission::Stranger => None,
+                    Admission::Stranger => Vec::new(),
                     // Un avviso solo, anche per tanti messaggi arrivati insieme.
-                    Admission::Stale if stale_told => None,
+                    Admission::Stale if stale_told => Vec::new(),
                     Admission::Stale => {
                         stale_told = true;
-                        Some(texts::stale_command())
+                        vec![texts::stale_command().into()]
                     }
-                    Admission::Command(command) => Some(self.answer(command)),
+                    Admission::Command(command) => self.answer(command, message),
                 },
             };
-            answers.extend(answer.map(|text| (message.chat_id, text)));
+            answers.into_iter().for_each(|draft| self.actions.send(message.chat_id, draft));
         }
-        answers
+    }
+
+    /// Un pulsante toccato. `None`: non viene dall'account collegato, si ignora.
+    /// Altrimenti cosa dire subito a chi l'ha toccato, se serve.
+    pub fn tapped(&self, tap: &ButtonTap) -> Option<Option<&'static str>> {
+        let owner = self.settings.get().owner?;
+        may_tap(&owner, tap).then(|| self.actions.tapped(tap))
     }
 
     fn claim(&self, message: &PrivateMessage, now: i64) -> Option<Message> {
@@ -143,13 +184,22 @@ impl Link {
         (claim == Claim::Accepted).then(texts::code_received)
     }
 
-    fn answer(&self, command: BotCommand) -> Message {
-        match command {
+    fn answer(&self, command: BotCommand, message: &PrivateMessage) -> Vec<Draft> {
+        let answer = match command {
             BotCommand::Status => texts::status(&self.app.overview()),
             BotCommand::Workspaces => texts::workspaces(&self.app.overview()),
-            BotCommand::Queue => texts::queue(&self.app.overview()),
+            BotCommand::Queue => return vec![self.actions.queue(texts::queue(&self.app.overview()))],
+            BotCommand::Waiting => return self.actions.waiting(),
             BotCommand::Help => texts::help(),
+            // Un comando sbagliato non diventa mai la risposta a un worker.
+            BotCommand::Unknown if !message.text.starts_with('/') && self.reply(message) => return Vec::new(),
             BotCommand::Unknown => texts::unknown_command(),
-        }
+        };
+        vec![answer.into()]
+    }
+
+    /// Il testo risponde a una domanda scelta poco fa?
+    fn reply(&self, message: &PrivateMessage) -> bool {
+        self.actions.text(message.chat_id, &message.text)
     }
 }

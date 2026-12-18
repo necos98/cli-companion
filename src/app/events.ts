@@ -1,5 +1,5 @@
 // Gestori degli eventi del backend (`agent-event`, `notification-activated`,
-// `automation-*`). Registrati una volta sola da `hooks/useAppEvents.ts`: lo
+// `automation-*`, `user-replied`). Registrati una volta sola da `hooks/useAppEvents.ts`: lo
 // stato lo leggono dagli archivi con `getState()`, non da copie.
 
 import { api } from "../lib/tauri";
@@ -93,6 +93,11 @@ export function onAutomationSpawn(ev: AutomationSpawn): void {
 
 export function onAutomationClose(ev: AutomationClose): void {
   closeTab(ev.tab_id);
+}
+
+/** Una risposta da Telegram vale come un invio nel terminale: l'agente riprende a lavorare. */
+export function onUserReplied(ev: { tab_id: string }): void {
+  if (tabsStore.get(ev.tab_id)) runtimeStore.userInput(ev.tab_id, true);
 }
 
 export function onAutomationUpdate(ev: AutomationTabInfo): void {

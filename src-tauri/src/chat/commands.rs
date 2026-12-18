@@ -353,8 +353,14 @@ pub(super) fn hook_applies_decisions(hooks: Option<&dyn HookEvents>) -> bool {
     hooks.is_some_and(|hooks| hooks.permission_output(&PermissionVerdict::Allow).is_some())
 }
 
+/// La finestra principale e' passata in primo piano, o non lo e' piu'.
+pub fn window_focused(app: &AppHandle, focused: bool) {
+    app.state::<ChatHub>().set_foreground(focused);
+}
+
 /// Una richiesta di permesso ammessa di un tab: la chat in vista la mostra come
-/// card e aspetta la risposta dell'utente (vedi `ChatHub::ask_permission`).
+/// card, o la riceve chi decide da lontano, e si aspetta la risposta dell'utente
+/// (vedi `ChatHub::ask_permission`).
 /// Senza il nome del tool non si chiede nulla: l'utente non saprebbe cosa
 /// consente. Blocca: la chiama il thread della connessione dell'hook.
 pub fn on_permission_request(
@@ -368,7 +374,11 @@ pub fn on_permission_request(
         return None;
     }
     let tool = payload.tool_name.clone()?;
-    let prompt = PermissionPrompt { tool, summary: payload.tool_summary.clone().unwrap_or_default() };
+    let prompt = PermissionPrompt {
+        tool,
+        summary: payload.tool_summary.clone().unwrap_or_default(),
+        complete: payload.tool_summary_complete,
+    };
     app.state::<ChatHub>().ask_permission(tab_id, &payload.agent, &prompt, PERMISSION_WAIT, abandoned)
 }
 

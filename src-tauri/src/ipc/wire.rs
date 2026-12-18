@@ -100,6 +100,10 @@ pub struct NotifyPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(skip)]
     pub tool_summary: Option<String>,
+    /// Solo `permission-request`: `tool_summary` dice tutto (`HookEvent::tool_summary_complete`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(skip)]
+    pub tool_summary_complete: bool,
     /// Solo `chat`: frame opaco prodotto da `ChatBridge::hook_frame`, per la
     /// sessione chat del tab. Non va mai al frontend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -313,6 +317,7 @@ mod tests {
             transcript_path: None,
             tool_name: None,
             tool_summary: None,
+            tool_summary_complete: false,
             chat: None,
         }
     }
@@ -328,6 +333,7 @@ mod tests {
         full.transcript_path = Some(r"C:\x\s.jsonl".into());
         full.tool_name = Some("tool".into());
         full.tool_summary = Some("ls -la".into());
+        full.tool_summary_complete = true;
         full.agent_session_id = Some("s".into());
         assert_eq!(parse_line(&build_line(&full).unwrap()).unwrap(), full);
         let v: Value = serde_json::from_str(&build_line(&full).unwrap()).unwrap();
@@ -346,6 +352,7 @@ mod tests {
             "transcript_path",
             "tool_name",
             "tool_summary",
+            "tool_summary_complete",
         ] {
             assert!(v.get(key).is_some(), "{key}");
         }
@@ -371,6 +378,7 @@ mod tests {
         let old = parse_line(r#"{"event":"finished","agent":"x"}"#).unwrap();
         assert_eq!(old.tab_id, None);
         assert_eq!((old.token, old.stop_hook_active, old.background_work), (None, None, None));
+        assert!(!old.tool_summary_complete, "nel dubbio il riassunto e' incompleto");
         assert_eq!((old.source, old.reason, old.transcript_path, old.tool_name), (None, None, None, None));
         let with = parse_line(r#"{"event":"finished","agent":"x","token":"abc"}"#).unwrap();
         assert_eq!(with.token.as_deref(), Some("abc"));

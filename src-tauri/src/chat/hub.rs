@@ -1,21 +1,24 @@
 //! L'hub delle chat: una per tab, ognuna con la sua sessione dell'agente, il
 //! suo stato normalizzato e il canale verso il frontend. Trattiene anche le
-//! richieste di permesso degli hook come card, finche' la chat e' in vista
-//! (`permissions`). Non conosce Tauri ne' quale agente c'e' dietro: i comandi
-//! gli passano il contratto e la chiusura che inoltra gli eventi, cosi' si
-//! prova con un agente finto.
+//! richieste di permesso degli hook come card, finche' la chat e' in vista, o per
+//! chi decide lontano dal PC (`permissions`, `remote`). Non conosce Tauri ne'
+//! quale agente c'e' dietro: i comandi gli passano il contratto e la chiusura che
+//! inoltra gli eventi, cosi' si prova con un agente finto.
 
 use super::launch_book::LaunchBook;
 use super::limits::{MAX_SEND_BYTES, MAX_TRANSCRIPT_HINTS, MAX_TRANSCRIPT_PATH_BYTES};
 use super::model::{ChatCommand, ChatEvent, ChatFeatures, PermissionDecision, PermissionState};
 use super::outgoing::OutgoingMessage;
-use super::permissions::{final_state, is_hook_card, permission_card, verdict_of, PermissionDesk, PermissionPrompt};
+use super::permissions::{
+    final_state, is_hook_card, permission_card, remote_verdict, verdict_of, PermissionDesk, PermissionPrompt,
+};
+use super::remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision, RemoteSlot};
 use super::state::ChatState;
 use crate::agents::{ChatBridge, ChatContext, ChatSession, ChatSink, Effort, PermissionMode, PermissionVerdict};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Dove l'hub consegna gli eventi di un tab (nell'app, un `Channel`). Non deve bloccare.
 pub type ChatOutput = Arc<dyn Fn(ChatEvent) + Send + Sync>;
@@ -97,6 +100,7 @@ pub struct ChatHub {
     tabs: Mutex<HashMap<String, Arc<ChatTab>>>,
     hints: Mutex<HashMap<String, TranscriptHint>>,
     permissions: PermissionDesk,
+    remote: RemoteSlot,
     pub(super) launches: LaunchBook,
 }
 
@@ -137,8 +141,6 @@ impl ChatHub {
 
     /// Wait for the new session before claiming attachments or sending input.
     pub fn wait_to_send(&self, tab_id: &str) -> Result<(), String> {
-        use std::time::{Duration, Instant};
-
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             if self.live_tab(tab_id)?.session.ready_to_send() {
@@ -225,12 +227,36 @@ impl ChatHub {
         self.permissions.set_chat_visible(tab_id, visible);
     }
 
+    /// Registra chi puo' decidere i permessi lontano dal PC.
+    pub fn set_remote_approver(&self, approver: Arc<dyn RemoteApprover>) {
+        self.remote.set(approver);
+    }
+
+    /// Chi decideva da lontano non puo' piu' farlo: le richieste che solo lui vedeva
+    /// passano al terminale.
+    pub fn remote_approver_left(&self) {
+        self.permissions.release_without_card();
+    }
+
+    /// La finestra dell'app e' passata in primo piano, o non lo e' piu'.
+    pub fn set_foreground(&self, foreground: bool) {
+        self.permissions.set_foreground(foreground);
+    }
+
+    /// La risposta di chi decide da lontano alla richiesta trattenuta `id` del tab.
+    /// `false` = gia' decisa altrove, rilasciata o scaduta: non e' stato fatto nulla.
+    pub fn decide_remotely(&self, tab_id: &str, id: &str, decision: RemoteDecision) -> bool {
+        self.permissions.answer(tab_id, id, remote_verdict(decision))
+    }
+
     /// Una richiesta di permesso di un hook del tab. Se la chat del tab e'
     /// aperta per lo stesso agente, risponde ai permessi ed e' in vista, la
-    /// mostra come card e aspetta il clic (al massimo `timeout`); altrimenti
-    /// risponde subito. `None` = nessuna decisione: l'agente chiede nel suo
-    /// terminale. `abandoned()` = l'hook non aspetta piu'. Blocca: da chiamare
-    /// fuori dal main thread, senza lock dell'hub in mano.
+    /// mostra come card e aspetta il clic (al massimo `timeout`). Se qualcuno puo'
+    /// decidere da lontano la riceve anche lui, e con la finestra non in primo piano
+    /// la si trattiene pure senza card: vince la prima risposta. Altrimenti risponde
+    /// subito. `None` = nessuna decisione: l'agente chiede nel suo terminale.
+    /// `abandoned()` = l'hook non aspetta piu'. Blocca: da chiamare fuori dal main
+    /// thread, senza lock dell'hub in mano.
     pub fn ask_permission(
         &self,
         tab_id: &str,
@@ -239,14 +265,39 @@ impl ChatHub {
         timeout: Duration,
         abandoned: &dyn Fn() -> bool,
     ) -> Option<PermissionVerdict> {
-        let tab = self.live_tab(tab_id).ok().filter(|tab| tab.agent_id == agent_id && tab.features.permission_reply)?;
-        let pending = self.permissions.enqueue(tab_id)?;
+        let chat = self.live_tab(tab_id).ok().filter(|tab| tab.agent_id == agent_id && tab.features.permission_reply);
+        let remote = self.remote.available();
+        let as_card = chat.as_ref().and_then(|_| self.permissions.enqueue(tab_id));
+        let pending = as_card.or_else(|| remote.as_ref().and_then(|_| self.permissions.enqueue_unseen(tab_id)))?;
         let id = pending.id.clone();
-        tab.live.dispatch(ChatEvent::Upsert { item: permission_card(&id, prompt, PermissionState::Open) });
-        let chat_gone = || !self.is_current(tab_id, &tab);
+        let card = chat.filter(|_| pending.card);
+        let show = |state| {
+            if let Some(tab) = &card {
+                tab.live.dispatch(ChatEvent::Upsert { item: permission_card(&id, prompt, state) });
+            }
+        };
+        let started = Instant::now();
+        show(PermissionState::Open);
+        if let Some(remote) = &remote {
+            remote.held(&HeldPermission {
+                id: id.clone(),
+                tab_id: tab_id.to_string(),
+                agent_id: agent_id.to_string(),
+                prompt: prompt.clone(),
+                expires_in: timeout,
+            });
+            // Chi decideva da lontano puo' essersene andato prima che la richiesta fosse in attesa.
+            if !remote.available() {
+                self.permissions.release_without_card();
+            }
+        }
+        let chat_gone = || card.as_ref().is_some_and(|tab| !self.is_current(tab_id, tab));
         let verdict = self.permissions.wait(pending, timeout, &|| abandoned() || chat_gone());
-        let state = final_state(verdict.as_ref(), abandoned());
-        tab.live.dispatch(ChatEvent::Upsert { item: permission_card(&id, prompt, state) });
+        let hook_gone = abandoned();
+        show(final_state(verdict.as_ref(), hook_gone));
+        if let Some(remote) = &remote {
+            remote.settled(&id, HeldOutcome::of(verdict.as_ref(), hook_gone, started.elapsed() >= timeout));
+        }
         verdict
     }
 
@@ -257,7 +308,7 @@ impl ChatHub {
         if let Some(tab) = tab {
             tab.shut_down();
         }
-        self.permissions.release_tab(tab_id);
+        self.permissions.release_cards(tab_id);
     }
 
     /// Il terminale del tab e' finito: chiude la chat e dimentica transcript e vista.

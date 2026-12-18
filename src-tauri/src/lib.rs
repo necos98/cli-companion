@@ -41,6 +41,9 @@ use automation::AutomationState;
 use pty::PtyState;
 use workspaces::WorkspaceStore;
 
+/// Etichetta della finestra principale (`tauri.conf.json` non ne dichiara altre).
+const MAIN_WINDOW: &str = "main";
+
 /// Esegue lavoro bloccante (processi esterni, rete, filesystem) fuori dal
 /// main thread. I comandi Tauri sincroni girano sul main thread: un comando
 /// lento li' congela l'intera finestra (era il blocco all'avvio causato dal
@@ -253,6 +256,7 @@ pub fn run() {
             telegram::telegram_pairing_cancel,
             telegram::telegram_pairing_confirm,
             telegram::telegram_alerts_set,
+            telegram::telegram_remote_permissions_set,
             telegram::telegram_send_test,
             toast::show_agent_notification,
             toast::show_completion_notification,
@@ -283,9 +287,15 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            // Chi torna alla finestra trova nel terminale i permessi tenuti per chi e' lontano.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(focused), .. } = &event {
+                if label == MAIN_WINDOW {
+                    chat::window_focused(app, *focused);
+                }
+            }
             // La dashboard di Headroom non tiene viva l'app senza la finestra principale.
             if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } = &event {
-                if label == "main" {
+                if label == MAIN_WINDOW {
                     headroom::commands::close_dashboard(app);
                 }
             }

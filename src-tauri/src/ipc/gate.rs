@@ -133,6 +133,7 @@ mod tests {
             transcript_path: None,
             tool_name: None,
             tool_summary: None,
+            tool_summary_complete: false,
             chat: None,
         }
     }

@@ -5,30 +5,37 @@ use crate::telegram::pairing::{CODE_LEN, PAIRING_TTL_MS};
 use crate::telegram::status::TelegramPairingEnd;
 
 /// Un ricevitore gia' oltre il primo contatto.
-struct Listening {
-    link: Link,
+pub struct Listening {
+    pub link: Link,
     api: BotApi,
-    outbox: Outbox,
-    transport: Arc<FakeTransport>,
+    pub outbox: Arc<Outbox>,
+    pub transport: Arc<FakeTransport>,
 }
 
 impl Listening {
-    fn new(bench: &Bench) -> Self {
+    pub fn new(bench: &Bench) -> Self {
         let transport = FakeTransport::new();
         let api = BotApi::new(fake_token(), transport.clone());
-        Self { link: bench.link(), api, outbox: Outbox::default(), transport }
+        let (link, outbox) = (bench.link(), Arc::<Outbox>::default());
+        link.actions.attach(outbox.clone());
+        Self { link, api, outbox, transport }
     }
 
     /// Un giro con questi aggiornamenti, e i testi delle risposte.
     fn round(&self, receiver: &mut Receiver, updates: Value) -> Vec<(i64, String)> {
-        self.transport.reply_ok("getUpdates", updates);
-        assert_eq!(receiver.round(), Next::After(ROUND_PAUSE));
-        let sent = self.outbox.drain();
+        let sent = self.outgoing(receiver, updates);
         sent.into_iter().map(|o| (o.chat_id, o.message.parts().remove(0).plain)).collect()
     }
 
-    fn receiver(&self) -> Receiver<'_> {
-        let mut receiver = Receiver::new(&self.api, &self.link, &self.outbox);
+    /// Un giro con questi aggiornamenti, e cio' che e' pronto da inviare.
+    pub fn outgoing(&self, receiver: &mut Receiver, updates: Value) -> Vec<Outgoing> {
+        self.transport.reply_ok("getUpdates", updates);
+        assert_eq!(receiver.round(), Next::After(ROUND_PAUSE));
+        self.outbox.drain()
+    }
+
+    pub fn receiver(&self) -> Receiver<'_> {
+        let mut receiver = Receiver::new(&self.api, &self.link);
         assert!(self.round(&mut receiver, json!([])).is_empty());
         receiver
     }
@@ -76,7 +83,7 @@ fn what_was_written_while_the_app_was_closed_is_skipped() {
     let bench = Bench::new("backlog");
     bench.link_owner();
     let listening = Listening::new(&bench);
-    let mut receiver = Receiver::new(&listening.api, &listening.link, &listening.outbox);
+    let mut receiver = Receiver::new(&listening.api, &listening.link);
     assert!(listening.round(&mut receiver, json!([private_message(7, USER_ID, "/stato")])).is_empty());
     assert_eq!(listening.round(&mut receiver, json!([private_message(8, USER_ID, "/stato")])).len(), 1);
     let calls = listening.transport.calls("getUpdates");

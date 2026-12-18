@@ -20,6 +20,10 @@ bot: string | null,
  */
 account: TelegramAccount | null, pairing: TelegramPairing | null, pairing_ended: TelegramPairingEnd | null, alerts: TelegramAlerts, 
 /**
+ * I permessi degli agenti si decidono anche da Telegram.
+ */
+remote_permissions: boolean, 
+/**
  * L'ultimo messaggio e' stato rifiutato: l'utente ha bloccato il bot.
  */
 blocked: boolean, };

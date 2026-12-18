@@ -1,0 +1,259 @@
+//! Cio' che si decide da Telegram: domande, permessi, proposte, task e code. Il banco
+//! (`ActionDesk`) consegna i messaggi con i pulsanti, riconosce il pulsante toccato ed
+//! esegue l'azione fuori dal thread che ascolta.
+//!
+//! - `action`: cosa puo' fare un pulsante; `refs`: i riferimenti opachi e monouso;
+//! - `offers`: quali scelte si offrono; `texts`: i testi; `permissions`: i permessi;
+//! - `perform`: l'esecuzione, dopo aver riletto lo stato; `log`: il registro locale.
+
+mod action;
+pub(super) mod log;
+mod offers;
+mod perform;
+mod permissions;
+mod refs;
+mod texts;
+
+use self::log::{ActionLog, LogEntry};
+use super::alerts::About;
+use super::message::Message;
+use super::outbox::{Outbox, Outgoing};
+use super::port::AppPort;
+use super::updates::ButtonTap;
+use crate::automation::QuestionRef;
+use crate::chat::{HeldOutcome, HeldPermission};
+use action::Action;
+pub use offers::Draft;
+use perform::{perform, Performed};
+use permissions::Announced;
+use refs::RefBook;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// L'ora corrente (ms), condivisa con chi esegue le azioni.
+pub type SharedClock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+/// Quanto vale la scelta di scrivere una risposta.
+const ANSWER_WINDOW_MS: i64 = 10 * 60 * 1000;
+
+/// Cosa si legge toccando un pulsante che non porta piu' a nulla.
+pub const BUTTON_GONE: &str = "Questo pulsante non vale più: è già stato usato o è scaduto. Usa /attesa o /coda.";
+
+/// La domanda a cui risponde il prossimo testo dell'utente.
+struct AnswerWindow {
+    question: QuestionRef,
+    expires_at: i64,
+}
+
+#[derive(Default)]
+struct State {
+    refs: RefBook,
+    answering: Option<AnswerWindow>,
+    /// I permessi annunciati, per id della richiesta.
+    permissions: HashMap<String, Announced>,
+    /// La coda d'invio della sessione in corso.
+    outbox: Option<Arc<Outbox>>,
+}
+
+impl State {
+    fn post(&self, outgoing: Outgoing) {
+        if let Some(outbox) = &self.outbox {
+            outbox.post(outgoing);
+        }
+    }
+}
+
+pub struct ActionDesk {
+    app: Arc<dyn AppPort>,
+    clock: SharedClock,
+    log: ActionLog,
+    /// Mai preso mentre si chiama l'app: gli avvisi arrivano qui sotto i suoi lock.
+    state: Mutex<State>,
+}
+
+impl ActionDesk {
+    pub fn new(app: Arc<dyn AppPort>, clock: SharedClock, dir: PathBuf) -> Self {
+        Self { app, clock, log: ActionLog::load(dir), state: Mutex::default() }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Da qui in poi i messaggi escono da `outbox`.
+    pub fn attach(&self, outbox: Arc<Outbox>) {
+        self.state().outbox = Some(outbox);
+    }
+
+    /// L'account o il bot sono cambiati: nessun pulsante gia' mandato vale piu'.
+    pub fn reset(&self) {
+        let mut state = self.state();
+        *state = State { outbox: state.outbox.take(), ..State::default() };
+    }
+
+    // --- invio ---
+
+    /// Manda `draft` nella chat, con i suoi pulsanti.
+    pub fn send(&self, chat_id: i64, draft: Draft) {
+        self.deliver(Outgoing::new(chat_id, draft.message.clone()), draft);
+    }
+
+    fn deliver(&self, outgoing: Outgoing, draft: Draft) {
+        let mut state = self.state();
+        let outgoing = self.with_buttons(&mut state, outgoing, draft);
+        state.post(outgoing);
+    }
+
+    /// Senza numeri casuali il messaggio parte lo stesso, senza pulsanti.
+    fn with_buttons(&self, state: &mut State, outgoing: Outgoing, draft: Draft) -> Outgoing {
+        if draft.rows.is_empty() {
+            return outgoing;
+        }
+        let expires_at = (self.clock)().saturating_add(draft.ttl_ms);
+        match state.refs.issue(draft.rows, draft.exclusive, expires_at) {
+            Ok(keyboard) => outgoing.with_keyboard(keyboard),
+            Err(error) => {
+                ::log::error!("telegram: messaggio senza pulsanti: {error}");
+                outgoing
+            }
+        }
+    }
+
+    /// L'avviso di una novita' con le scelte che la riguardano.
+    pub fn send_alert(&self, chat_id: i64, message: Message, workspace_id: &str, about: &About) {
+        let draft = match about {
+            About::Question(task) => offers::question(message, workspace_id, task),
+            About::Failure(task) => offers::failed_task(message, workspace_id, task),
+            About::Proposal(proposal) => offers::proposal_notice(message, workspace_id, proposal),
+            About::Settings(proposal) => offers::settings_notice(message, workspace_id, proposal),
+            About::Nothing => message.into(),
+        };
+        self.send(chat_id, draft);
+    }
+
+    /// La coda (`message`) con i pulsanti per gestirla.
+    pub fn queue(&self, message: Message) -> Draft {
+        offers::queue(message, &self.app.boards())
+    }
+
+    /// Le domande e le proposte che aspettano una decisione, una per messaggio.
+    pub fn waiting(&self) -> Vec<Draft> {
+        let waiting = offers::waiting(&self.app.boards());
+        if waiting.is_empty() {
+            vec![texts::nothing_waiting().into()]
+        } else {
+            waiting
+        }
+    }
+
+    // --- pulsanti e risposte ---
+
+    /// L'utente collegato ha toccato un pulsante. Restituisce cosa dirgli subito, se il
+    /// pulsante non porta a nulla; l'azione gira per conto suo e risponde nella chat.
+    pub fn tapped(self: &Arc<Self>, tap: &ButtonTap) -> Option<&'static str> {
+        let taken = self.state().refs.take(&tap.data, (self.clock)());
+        let Some(taken) = taken else { return Some(BUTTON_GONE) };
+        let replaces = taken.exclusive.then_some(tap.message_id);
+        self.execute(tap.chat_id, replaces, taken.action);
+        None
+    }
+
+    /// Un testo dell'utente collegato. `false`: non stava rispondendo a nessuna domanda.
+    pub fn text(self: &Arc<Self>, chat_id: i64, text: &str) -> bool {
+        let Some(window) = self.state().answering.take() else { return false };
+        if (self.clock)() < window.expires_at {
+            self.execute(chat_id, None, Action::Answer { question: window.question, text: text.to_string() });
+        } else {
+            self.send(chat_id, texts::answer_window_closed().into());
+        }
+        true
+    }
+
+    /// Esegue `action` altrove: puo' durare quanto git. L'esito prende il posto del
+    /// messaggio `replaces`, o ne diventa uno nuovo.
+    fn execute(self: &Arc<Self>, chat_id: i64, replaces: Option<i64>, action: Action) {
+        let desk = self.clone();
+        self.app.run(Box::new(move || {
+            let performed = perform(&*desk.app, action);
+            desk.conclude(chat_id, replaces, performed);
+        }));
+    }
+
+    fn conclude(&self, chat_id: i64, replaces: Option<i64>, performed: Performed) {
+        let now = (self.clock)();
+        if let Some((action, outcome)) = performed.record {
+            self.log.add(LogEntry { at: now, action, outcome });
+        }
+        if let Some(question) = performed.answer_next {
+            let expires_at = now.saturating_add(ANSWER_WINDOW_MS);
+            self.state().answering = Some(AnswerWindow { question, expires_at });
+        }
+        if let Some(draft) = performed.reply {
+            let mut outgoing = Outgoing::new(chat_id, draft.message.clone());
+            outgoing.replaces = replaces;
+            self.deliver(outgoing, draft);
+        }
+    }
+
+    // --- permessi ---
+
+    /// Una richiesta di permesso aspetta: la manda con le scelte possibili.
+    pub fn permission_held(&self, chat_id: i64, held: &HeldPermission) {
+        let origin = self.app.origin(&held.tab_id, &held.agent_id);
+        let (draft, announced) = permissions::announce(chat_id, &origin, held);
+        let mut state = self.state();
+        let outgoing = Outgoing::new(chat_id, draft.message.clone()).with_receipt(held.id.clone());
+        let outgoing = self.with_buttons(&mut state, outgoing, draft);
+        state.permissions.insert(held.id.clone(), announced);
+        state.post(outgoing);
+    }
+
+    /// La richiesta si e' chiusa, da qualunque parte: il suo messaggio lo dice.
+    pub fn permission_settled(&self, id: &str, outcome: HeldOutcome) {
+        let mut state = self.state();
+        state.refs.forget(|action| matches!(action, Action::Permission { id: of, .. } if of == id));
+        let withdrawn = state.outbox.as_ref().is_some_and(|outbox| outbox.withdraw(id));
+        if withdrawn {
+            // Mai partito: non c'e' nulla da correggere.
+            state.permissions.remove(id);
+            return;
+        }
+        if let Some(announced) = state.permissions.get_mut(id) {
+            announced.outcome = Some(outcome);
+        }
+        close_if_settled(&mut state, id);
+    }
+
+    /// Il messaggio con la ricevuta `id` e' arrivato come `message_id`, o e' stato rifiutato.
+    pub fn delivered(&self, id: &str, message_id: Option<i64>) {
+        if message_id.is_none() {
+            self.state().permissions.remove(id);
+            // Nessuno l'ha visto: meglio il terminale che aspettare a vuoto.
+            self.app.release_permissions();
+            return;
+        }
+        let mut state = self.state();
+        if let Some(announced) = state.permissions.get_mut(id) {
+            announced.message_id = message_id;
+        }
+        close_if_settled(&mut state, id);
+    }
+
+    /// Da Telegram non si decidono piu' permessi: i pulsanti gia' mandati non valgono.
+    /// I messaggi diranno lo stesso com'e' finita.
+    pub fn forget_permission_buttons(&self) {
+        self.state().refs.forget(|action| matches!(action, Action::Permission { .. }));
+    }
+}
+
+/// Scrive l'esito sul messaggio del permesso, quando si sanno entrambi.
+fn close_if_settled(state: &mut State, id: &str) {
+    let ready = state.permissions.get(id).and_then(|a| Some((a.message_id?, a.outcome?)));
+    let Some((message_id, outcome)) = ready else { return };
+    if let Some(announced) = state.permissions.remove(id) {
+        let mut outgoing = Outgoing::new(announced.chat_id, announced.closed(outcome));
+        outgoing.replaces = Some(message_id);
+        state.post(outgoing);
+    }
+}

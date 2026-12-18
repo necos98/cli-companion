@@ -12,6 +12,7 @@ mod model;
 mod normalize;
 pub(crate) mod outgoing;
 mod permissions;
+mod remote;
 mod state;
 mod terminal;
 #[cfg(test)]
@@ -27,3 +28,6 @@ pub use model::{
 };
 pub use normalize::cut;
 pub use outgoing::OutgoingMessage;
+#[cfg(test)]
+pub use permissions::PermissionPrompt;
+pub use remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};

@@ -1,11 +1,12 @@
-//! Collegamento con un bot Telegram personale: avvisi sulle code e risposte a pochi
-//! comandi di sola lettura, per un solo account. Spento finche' l'utente non inserisce
-//! un token. Solo richieste in uscita (long polling): nessuna porta aperta, nessun
+//! Collegamento con un bot Telegram personale: avvisi sulle code, pochi comandi e le
+//! decisioni che l'utente prende dal telefono, per un solo account. Spento finche'
+//! l'utente non inserisce un token. Solo richieste in uscita (long polling): nessuna porta aperta, nessun
 //! webhook. Sta sopra `automation`, che non lo conosce.
 //!
 //! Logica pura:
 //! - `token`: forma del token e conto nel portachiavi; `pairing`: codice monouso;
 //! - `updates`: lettura di `getUpdates`; `bot_commands`: chi e' ammesso e cosa chiede;
+//! - `keyboard`: i pulsanti sotto un messaggio;
 //! - `alerts`: novita' fra due viste di una board; `overview`: la coda in breve;
 //! - `message`, `texts`: HTML con escape, divisione in parti, testi in italiano;
 //! - `backoff`: attese dopo gli errori; `status`: cio' che l'interfaccia vede.
@@ -15,14 +16,17 @@
 //! - `api`: metodi della Bot API e classi d'errore; `settings`: `telegram.json`;
 //! - `link`: stato condiviso; `receiver`, `sender`: un giro di ricezione, un invio;
 //! - `outbox`, `stop`, `session`: coda d'invio, arresto e i due thread;
+//! - `actions`: cosa si decide da Telegram e come si esegue;
 //! - `service`: le operazioni; `port`, `app`, `commands`: il confine con Tauri.
 
+mod actions;
 mod alerts;
 mod api;
 mod app;
 mod backoff;
 mod bot_commands;
 mod commands;
+mod keyboard;
 mod link;
 mod message;
 mod outbox;

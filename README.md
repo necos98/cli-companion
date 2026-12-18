@@ -51,7 +51,10 @@ long-running team around your repositories:
   Settings → App → General → Sounds. Configure completion alerts for accepted task groups, goals and milestones separately. These alerts leave roadmap states unchanged.
 - **Telegram** (optional) — link your own bot to get an alert when a task finishes or fails, when a worker
   asks a question or waits for a permission, and when there is a new proposal. Ask for the state of your
-  workspaces and queues with `/stato`, `/workspace` and `/coda`. The guided setup is under
+  workspaces and queues with `/stato`, `/workspace` and `/coda`, and act from the phone: answer a worker,
+  decide proposals (`/attesa`), retry or stop a task, pause a queue. Allowing or denying an agent's
+  permissions from Telegram is a separate switch, off by default: whoever controls that Telegram account
+  could authorize commands on your PC. The guided setup is under
   Settings → App → Telegram: the bot answers only your account and its token stays in the system keychain.
   It works while the app is open and the PC is on; messages go through Telegram's servers.
 - **Tasks Manager** — choose per-project queues or a single global queue, with a deterministic scheduler and

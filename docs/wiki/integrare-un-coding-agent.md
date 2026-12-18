@@ -192,7 +192,9 @@ fn stop_block_output(&self, reason: &str) -> String;
 ```
 
 - `HookEvent` has only optional fields: `agent_session_id`, `wait`, `message`, `already_continuing`,
-  `background_work`, `start_source`, `end_reason`, `transcript_path`, `tool_name`, `tool_summary`. You
+  `background_work`, `start_source`, `end_reason`, `transcript_path`, `tool_name`, `tool_summary`,
+  `tool_summary_complete` (true only if the summary is the whole request: nothing cut, no other
+  parameter left out; when in doubt, false: from Telegram such a request can only be denied). You
   fill what the agent provides. The agent's field names (`session_id`, ...) stay in the integration's
   file.
 - `wait` says what the agent waits for in a `needs-input`, with a neutral `WaitKind` type:
@@ -211,7 +213,7 @@ fn stop_block_output(&self, reason: &str) -> String;
   integration: for Claude Code the agent itself reads it, for OpenCode one of our plugins (see the
   last section).
 - `permission_output` (optional, default `None`) is the line written to stdout by the permission
-  request hook when the user decides from the chat card: it receives a neutral `PermissionVerdict`
+  request hook when the user decides from the chat card or from Telegram: it receives a neutral `PermissionVerdict`
   (`Allow` or `Deny { message }`) and translates it into the agent's format. `None` = the hook can't
   receive a decision and the agent asks in its terminal. Claude Code writes
   `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":..}}}` (never
@@ -879,7 +881,10 @@ same agent, declares `permission_reply`, and is in view, the hub publishes a `Pe
 answers immediately without a decision. The request is held only if the agent's hook can receive the
 decision (`HookEvents::permission_output` gives a line): for an agent whose hook doesn't receive it
 (OpenCode: the plugin ignores the outcome) the card comes from the chat's source, and a second card for
-the same request would be confusing. The wait ends without a decision on switching to the terminal, on
+the same request would be confusing. With permissions from Telegram turned on and the window not in the
+foreground, the request is also announced to the `RemoteApprover` (`chat/remote.rs`) and held even
+without a chat in view; when the window returns to the foreground, requests without a visible card are
+released to the terminal. The first answer wins. The wait ends without a decision on switching to the terminal, on
 closing the chat or the tab, at the end of the source, after 280 s (`PERMISSION_WAIT`), or when the hook
 closes the connection; the card becomes `in-terminal` (the agent shows its dialog) or `expired` (the
 hook no longer waits). `Deny` reaches the agent with a `message`. Given a decision, automation treats

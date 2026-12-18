@@ -55,20 +55,42 @@ fn clip(s: &str, max_chars: usize) -> Option<String> {
     }
 }
 
-/// Riassunto di `tool_input` di un tool: il comando di Bash/PowerShell, il
+/// Campo di `tool_input` che riassume un tool: il comando di Bash/PowerShell, il
 /// path dei tool di file, l'URL di WebFetch; altrimenti `None`.
+fn summary_key(tool: &str) -> Option<&'static str> {
+    match tool {
+        "Bash" | "PowerShell" => Some("command"),
+        "Edit" | "Write" | "MultiEdit" | "Read" => Some("file_path"),
+        "NotebookEdit" => Some("notebook_path"),
+        "WebFetch" => Some("url"),
+        _ => None,
+    }
+}
+
+/// Campi di `tool_input` che il riassunto puo' tacere perche' non cambiano cosa si
+/// consente. Le modifiche ai file non ne hanno: il contenuto scritto conta e non si vede.
+fn harmless_keys(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "Bash" | "PowerShell" => &["description", "timeout", "run_in_background"],
+        "Read" => &["offset", "limit", "pages"],
+        "WebFetch" => &["prompt"],
+        _ => &[],
+    }
+}
+
 fn tool_summary(tool: &str, input: &Value) -> Option<String> {
-    let key = match tool {
-        "Bash" | "PowerShell" => "command",
-        "Edit" | "Write" | "MultiEdit" | "Read" => "file_path",
-        "NotebookEdit" => "notebook_path",
-        "WebFetch" => "url",
-        _ => return None,
-    };
-    let raw = input.get(key)?.as_str()?;
+    let raw = input.get(summary_key(tool)?)?.as_str()?;
     // Una riga sola: il comando puo' avere a capo.
     let one_line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     clip(&one_line, TOOL_SUMMARY_MAX_CHARS)
+}
+
+/// `summary` e' l'input intero del tool? No se e' stato tagliato o messo su una riga
+/// (in una shell un a capo separa due comandi), o se l'input ha altro che conta.
+fn summary_is_complete(tool: &str, input: &Value, summary: &str) -> bool {
+    let (Some(key), Some(fields)) = (summary_key(tool), input.as_object()) else { return false };
+    let shown = fields.get(key).and_then(Value::as_str).is_some_and(|raw| raw.trim() == summary);
+    shown && fields.keys().all(|k| k == key || harmless_keys(tool).contains(&k.as_str()))
 }
 
 /// Lavoro in background ancora attivo nel JSON di uno Stop hook: task con
@@ -110,10 +132,14 @@ fn parse_hook_stdin(raw: &str) -> HookEvent {
     };
     let field = |k: &str, max: usize| v.get(k).and_then(|x| x.as_str()).and_then(|s| clip(s, max));
     let tool_name = field("tool_name", FIELD_MAX_CHARS);
-    let tool_summary = tool_name.as_deref().and_then(|t| tool_summary(t, v.get("tool_input").unwrap_or(&Value::Null)));
+    let input = v.get("tool_input").unwrap_or(&Value::Null);
+    let tool_summary = tool_name.as_deref().and_then(|t| tool_summary(t, input));
+    let tool_summary_complete =
+        tool_name.as_deref().zip(tool_summary.as_deref()).is_some_and(|(t, s)| summary_is_complete(t, input, s));
     HookEvent {
         tool_name,
         tool_summary,
+        tool_summary_complete,
         agent_session_id: field("session_id", FIELD_MAX_CHARS),
         wait: field("notification_type", FIELD_MAX_CHARS).map(|t| wait_kind(&t)),
         message: field("message", MESSAGE_MAX_CHARS),
@@ -157,6 +183,34 @@ mod tests {
         let e = parse(r#"{"tool_name":"Task","tool_input":{}}"#);
         assert_eq!((e.tool_name.as_deref(), e.tool_summary), (Some("Task"), None));
         assert_eq!(parse("{}").tool_name, None);
+    }
+
+    #[test]
+    fn only_a_summary_that_hides_nothing_is_complete() {
+        let complete = |tool: &str, input: Value| {
+            let raw = serde_json::json!({ "tool_name": tool, "tool_input": input }).to_string();
+            ClaudeCode.normalize(HookEventKind::PermissionRequest, &raw).tool_summary_complete
+        };
+        assert!(complete("Bash", serde_json::json!({ "command": " git status ", "description": "x" })));
+        assert!(complete("Bash", serde_json::json!({ "command": "x".repeat(TOOL_SUMMARY_MAX_CHARS) })));
+        assert!(complete("Read", serde_json::json!({ "file_path": "/a/b.rs", "limit": 10 })));
+        assert!(complete("WebFetch", serde_json::json!({ "url": "https://example.com", "prompt": "x" })));
+        for (tool, input) in [
+            // Tagliato.
+            ("Bash", serde_json::json!({ "command": "x".repeat(TOOL_SUMMARY_MAX_CHARS + 1) })),
+            // Un a capo separa due comandi: su una riga sembrerebbero uno.
+            ("Bash", serde_json::json!({ "command": "echo ciao\nrm -rf build" })),
+            // Un'opzione che il riassunto non mostra.
+            ("Bash", serde_json::json!({ "command": "ls", "dangerouslyDisableSandbox": true })),
+            // Il contenuto scritto nel file non si vede.
+            ("Write", serde_json::json!({ "file_path": "/a", "content": "x" })),
+            ("Edit", serde_json::json!({ "file_path": "/a", "old_string": "x", "new_string": "y" })),
+            // Nessun riassunto.
+            ("Task", serde_json::json!({ "prompt": "x" })),
+            ("Bash", serde_json::json!({})),
+        ] {
+            assert!(!complete(tool, input.clone()), "{tool} {input}");
+        }
     }
 
     #[test]

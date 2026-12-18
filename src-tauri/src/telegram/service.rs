@@ -1,7 +1,7 @@
 //! Il collegamento con Telegram: accensione, spegnimento, abbinamento e avvisi. Non sa
 //! nulla di Tauri (`app`) ne' di `curl` (`transport`): li riceve da fuori.
 
-use super::alerts::{Alert, AlertTracker};
+use super::alerts::{About, Alert, AlertTracker, News};
 use super::api::{ApiError, BotApi, TextFormat};
 use super::link::{Clock, Link};
 use super::pairing::CODE_LEN;
@@ -13,6 +13,7 @@ use super::texts;
 use super::token::{BotToken, TOKEN_ACCOUNT};
 use super::transport::Transport;
 use crate::board::BoardView;
+use crate::chat::{HeldOutcome, HeldPermission};
 use crate::secrets::SecretStore;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -174,6 +175,9 @@ impl TelegramService {
             return Err(error);
         }
         self.link.cancel_pairing();
+        if self.link.settings.get().owner.is_none() {
+            self.link.actions.reset();
+        }
         self.link.set_blocked(false);
         self.start(token)?;
         Ok(self.published())
@@ -197,6 +201,7 @@ impl TelegramService {
         self.stop();
         self.link.cancel_pairing();
         self.link.settings.forget_link()?;
+        self.link.actions.reset();
         self.link.set_blocked(false);
         self.link.set_health(TelegramHealth::Off);
         Ok(self.published())
@@ -240,6 +245,32 @@ impl TelegramService {
         Ok(self.published())
     }
 
+    /// Accende o spegne le decisioni sui permessi da Telegram. Serve un account collegato.
+    pub fn set_remote_permissions(&self, enabled: bool) -> Result<TelegramStatus, String> {
+        let _change = self.begin_change()?;
+        if enabled && self.link.settings.get().owner.is_none() {
+            return Err(NOT_LINKED.to_string());
+        }
+        self.link.settings.set_remote_permissions(enabled)?;
+        self.link.release_permissions_if_off();
+        Ok(self.published())
+    }
+
+    /// Una richiesta di permesso annunciata adesso arriverebbe a chi puo' decidere.
+    pub fn permissions_available(&self) -> bool {
+        self.link.permissions_available()
+    }
+
+    pub fn permission_held(&self, held: &HeldPermission) {
+        if let Some(owner) = self.link.permission_owner() {
+            self.link.actions.permission_held(owner.chat_id, held);
+        }
+    }
+
+    pub fn permission_settled(&self, id: &str, outcome: HeldOutcome) {
+        self.link.actions.permission_settled(id, outcome);
+    }
+
     /// Manda subito un messaggio di prova e dice com'e' andata. Bloccante (rete).
     pub fn send_test(&self) -> Result<TelegramStatus, String> {
         let owner = self.link.settings.get().owner.ok_or(NOT_LINKED)?;
@@ -262,22 +293,28 @@ impl TelegramService {
     /// Una board e' cambiata: avvisa delle novita'. Non aspetta la rete.
     pub fn board_changed(&self, workspace: &str, view: &BoardView) {
         let news = self.tracker().observe(view);
-        self.alert(workspace, &news);
+        self.alert(workspace, &view.workspace_id, &news);
     }
 
     pub fn project_proposed(&self, workspace: &str, reason: &str) {
-        self.alert(workspace, &[Alert::ProjectProposal { reason }]);
+        // Le proposte del Progetto si decidono nell'app: nessun pulsante.
+        let news = News { alert: Alert::ProjectProposal { reason }, about: About::Nothing };
+        self.alert(workspace, "", &[news]);
     }
 
-    fn alert(&self, workspace: &str, news: &[Alert]) {
+    fn alert(&self, workspace: &str, workspace_id: &str, news: &[News]) {
         if news.is_empty() {
             return;
         }
         let config = self.link.settings.get();
-        let slot = self.slot();
-        let (Some(owner), Some(session)) = (config.owner, &slot.session) else { return };
-        for alert in news.iter().filter(|alert| alert.enabled_in(&config.alerts)) {
-            session.outbox().push(owner.chat_id, texts::alert(workspace, alert));
+        let Some(owner) = config.owner.filter(|_| self.slot().session.is_some()) else { return };
+        let decided_here = self.link.permissions_available();
+        for News { alert, about } in news.iter().filter(|news| news.alert.enabled_in(&config.alerts)) {
+            let message = match alert {
+                Alert::Permission { title } if decided_here => texts::permission_waiting(workspace, title),
+                alert => texts::alert(workspace, alert),
+            };
+            self.link.actions.send_alert(owner.chat_id, message, workspace_id, about);
         }
     }
 }

@@ -437,6 +437,9 @@ export const api = {
   telegramPairingCancel: () => invoke<TelegramStatus>("telegram_pairing_cancel"),
   telegramPairingConfirm: (userId: number) => invoke<TelegramStatus>("telegram_pairing_confirm", { userId }),
   telegramAlertsSet: (alerts: TelegramAlerts) => invoke<TelegramStatus>("telegram_alerts_set", { alerts }),
+  /** Decisioni sui permessi degli agenti anche da Telegram. */
+  telegramRemotePermissionsSet: (enabled: boolean) =>
+    invoke<TelegramStatus>("telegram_remote_permissions_set", { enabled }),
   telegramSendTest: () => invoke<TelegramStatus>("telegram_send_test"),
 
   getBotSettings: () => invoke<BotSettings>("get_bot_settings"),
@@ -631,6 +634,8 @@ export interface TauriEvents {
   "completion-notification-activated": CompletionTarget;
   "automation-spawn": AutomationSpawn;
   "automation-close": AutomationClose;
+  /** L'utente ha risposto all'agente del tab da fuori (Telegram). */
+  "user-replied": AutomationClose;
   "automation-update": AutomationTabInfo;
   "schedule-state": ScheduleState;
   "board-update": BoardView;

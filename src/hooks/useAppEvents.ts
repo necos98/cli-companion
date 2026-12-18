@@ -11,6 +11,7 @@ import {
   onAutomationSpawn,
   onAutomationUpdate,
   onNotificationActivated,
+  onUserReplied,
   realignAutomationSessions,
 } from "../app/events";
 
@@ -47,6 +48,7 @@ export function useAppEvents(): boolean {
         subscribeTo("automation-spawn", onAutomationSpawn),
         subscribeTo("automation-close", onAutomationClose),
         subscribeTo("automation-update", onAutomationUpdate),
+        subscribeTo("user-replied", onUserReplied),
       ],
       (err) => report("registrazione degli ascoltatori degli eventi", err),
     );
