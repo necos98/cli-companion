@@ -3,7 +3,8 @@ import { useChatRole } from "./ChatRoleMenu";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DragEvent } from "react";
 import { ImagePlus } from "lucide-react";
-import { announceChatView, choosePaneView, loadChatControls } from "../../app/actions/chat";
+import { loadChatControls } from "../../app/actions/chat";
+import { switchPaneView } from "../../app/actions/panes";
 import { showTerminalPeek } from "../../app/actions/terminalPeek";
 import { chatProposalFocus } from "../../app/actions/chatProposals";
 import { chatKeeper } from "../../app/chatKeeper";
@@ -142,11 +143,6 @@ export default function ChatView({
   const working = info?.working === true;
   const since = useWorkingSince(working);
 
-  // La chat e' in vista: le richieste di permesso diventano schede (anche quando la chat e' la vista predefinita).
-  useEffect(() => {
-    if (!prelaunch) announceChatView(tabId, true);
-  }, [tabId, prelaunch]);
-
   useEffect(() => {
     let live = true;
     setControls(null);
@@ -174,7 +170,7 @@ export default function ChatView({
     () => chatTimeline(chatBlocks(chat.order, chat.byId), proposals),
     [chat.order, chat.byId, proposals],
   );
-  const openTerminal = useCallback(() => choosePaneView(tabId, "terminal"), [tabId]);
+  const openTerminal = useCallback(() => switchPaneView(tabId, "terminal"), [tabId]);
   const peekTerminal = useCallback(() => showTerminalPeek(tabId), [tabId]);
 
   const startup = useStore(runtimeStore, (s) => s[tabId]?.startup);

@@ -6,6 +6,7 @@ import {
   expand,
   goHome,
   goInbox,
+  goTerminals,
   hasClosedGroup,
   openGroup,
   parseNav,
@@ -38,6 +39,14 @@ describe("nav: viste e sezioni", () => {
     assert.equal(home.section, "tasks");
     assert.equal(sessionsInView(home), false);
     assert.equal(showWorkspace(home).section, "tasks", "tornando al workspace si riapre la sezione di prima");
+  });
+
+  it("Terminali cambia la vista ma ricorda la sezione", () => {
+    const terminals = goTerminals(showWorkspace(INITIAL_NAV, "code"));
+    assert.deepEqual([terminals.view, terminals.section], ["terminals", "code"]);
+    assert.equal(sessionsInView(terminals), false);
+    assert.equal(goTerminals(terminals), terminals);
+    assert.equal(showWorkspace(terminals).section, "code");
   });
 
   it("In attesa di te con o senza filtro", () => {
@@ -162,6 +171,13 @@ describe("nav: salvataggio con la sessione", () => {
     const back = parseNav(saved, ["w1"]);
     assert.equal(back.nav.view, "home");
     assert.equal(back.nav.inboxFilter, null);
+  });
+
+  it("chiusa sulla dashboard dei terminali, l'app riparte dalla Home", () => {
+    const saved = toSessionNav(goTerminals(INITIAL_NAV), "w1");
+    assert.equal(saved.view, "terminals");
+    const back = parseNav(JSON.parse(JSON.stringify(saved)), ["w1"]);
+    assert.deepEqual([back.nav.view, back.workspaceId], ["home", "w1"]);
   });
 
   it("anche con un workspace salvato aperto sulle sessioni si riparte dalla Home, ricordando la sezione", () => {

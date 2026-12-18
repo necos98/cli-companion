@@ -35,6 +35,8 @@ long-running team around your repositories:
   maximize with the button, a double-click, or <kbd>Ctrl+Shift+M</kbd>). On exit the app saves tabs,
   groups, layout, and scrollback, and restores them on the next launch (including Claude Code
   session resume). Drag a divider or focus it and use the arrow keys to resize. Column widths are independent per row. Double-click a divider or press Home to reset the grid. Proportions are saved per workspace and pane count.
+  The **Terminali** page shows the running terminals of every workspace together, live and ready to type in, each
+  with its project and task (<kbd>Ctrl+Shift+PageDown</kbd> / <kbd>PageUp</kbd> to move between them).
 - **Chat** — write your first prompt, attach files and choose the role, model and reasoning level before
   launching an agent. Click the context ring for token usage and available capacity where supported.
   Review proposals in the originating chat, accept or discard them, and track accepted tasks. Open the details to select a subset or accept on standby.

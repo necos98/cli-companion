@@ -252,6 +252,9 @@ or turn totals. The UI leaves unknown figures blank and never derives context fr
 The "Terminal | Chat" selector is in the panel header (`PaneHeader`) and appears only if the tab's
 agent declares the `chat-bridge` contract (`capabilities` of `agent_profiles`); the chosen view is
 remembered per tab (`stores/paneView.ts`). Once started, the terminal stays mounted under the chat.
+`chat/useChatInView.ts` tells the backend (`chat_set_view`) what the pane really shows, whatever the reason: the
+selector, or the terminals dashboard, which shows the terminal. So a permission becomes a card only where the chat
+is on screen, and entering the dashboard releases the held ones to the agent's terminal.
 
 **The terminal pane in the chat.** Everything that can be answered in the terminal can be answered
 without leaving the Chat view. When the agent waits for something that has no card in the chat, the lower
@@ -1783,7 +1786,7 @@ src/
   (`tabs.ts`) is separated from their volatile state (`tabRuntime.ts`: OSC title, agent state, worker
   metadata, busy), so a changing title doesn't redraw what depends only on the tab list.
   `selectors.ts` has the shared pure derivations (labels, aggregate states, title-bar tabs),
-  `view.ts` what's shown instead of the terminals, and `session.ts` the pure part of persistence.
+  `dashboard.ts` the terminals dashboard, `view.ts` what's shown instead of the terminals, and `session.ts` the pure part of persistence.
 - **Reading in components** (`hooks/useStore.ts`). `useStore(store, selector?, isEqual?)` uses
   `useSyncExternalStore`: the component redraws only when the selection changes (`shallowEqual` for
   arrays and small objects); `useStores` derives a value from multiple stores keeping the reference
@@ -1855,15 +1858,29 @@ src/
   `tauri.conf.json`) moves it to that position. Maximise: the button, a header double-click, or
   Ctrl+Shift+M (a capture listener on `window`; no Esc, the CLIs need it); per group, the other panes
   stay alive and hidden.
-- **Global view**: the 📌 in the header pins a terminal; the pinned ones appear in the "Global view
-  (N)" tab (first of the bar, visible only with N ≥ 1, with the aggregate ❗/✓/in-progress indicator).
-  It's a special group in `layout` (`GLOBAL_ID`, `global`: `order`/`activeTabId`/`maximizedTabId`,
-  plus `activeView`) with its own grid, reorder, maximise, and Ctrl+Shift+M; the headers show
-  "workspace · label". The tab also stays in its group: it has one rectangle, taken from the shown
-  view (`computePaneLayouts`), the other views hide it (`active`/`rect`, as on group change, so fit +
-  `pty_resize` are automatic). Closing a tab removes it from the view. `focusTab` (click on a
-  notification) and the Sidebar click always go to the workspace's group. Session: `global` and
-  `activeView` optional in v1 (no version bump).
+- **Terminals dashboard**: the "Terminali" item at the top of the sidebar (with the number of running terminals) and
+  of the command palette opens one page with the live terminals of every non-archived workspace, workers' included.
+  It replaces the old pinned "Global view". It is not a copy: it's the same `TerminalView`s with another rectangle.
+  - *List and order* (`dashboardTerminals` in `stores/dashboard.ts`, `tests/stores-dashboard.test.mjs`): workspaces
+    in sidebar order (groups included), then each one's panes in their own order, the user's before the workers'. A
+    state change never reorders. Chat drafts not started yet (`pendingLaunch`) are left out.
+  - *Grid* (`lib/dashboardGrid.ts`, `tests/dashboard-grid.test.mjs`): the automatic grid while every pane keeps
+    `MIN_PANE_WIDTH` × `MIN_PANE_HEIGHT` (about 80 columns), otherwise as many columns as fit and a page that scrolls.
+    When the grid changes, `followScroll` keeps the pane with the keyboard still on the screen.
+  - *Own state* (`dashboardStore`, in memory only): active pane, maximised pane, panes showing the chat. The layout of
+    the workspaces is never touched: `app/actions/panes.ts` sends each action to the view that is open. Nobody has
+    the keyboard until the user picks a pane, and closing that terminal doesn't pass it to another one.
+  - *Use*: a click gives the keyboard to one pane; Ctrl+Shift+PageDown / PageUp move to the next or previous one and
+    reveal it; Ctrl+Shift+M, the header's double-click and the ⋯ menu maximise; "Apri nel workspace" in the ⋯ menu
+    goes to the session in its workspace. Headers aren't draggable here. The wheel over a terminal always belongs to
+    the terminal (`useWheelGuard.ts`); the page scrolls over the headers, with its scrollbar and with the two
+    buttons of `DashboardBar.tsx`.
+  - *View*: the terminal, even for the tabs that show the chat in their workspace. The Chat · Terminale choice made
+    here is only valid here.
+  - *Calculation* (`app/dashboard.ts`): shared by all the panes and redone only when the tabs, the layout, the
+    workspaces or the dashboard's state change; each pane reads just its own rectangle (`useShownPane`), so an agent
+    changing state redraws only its pane.
+  - The saved navigation can hold `terminals`, but the app always restarts on the Home.
 - **No remounting**: all the `TerminalView`s of all the groups are direct children of a single
   container, with `key` = tabId and in creation order. Reorder, group change, maximise, and restore
   change only the style (rectangle in % / `display: none`), never the DOM tree: unmounting a
@@ -1886,7 +1903,7 @@ src/
   modes) saved ~5 s after output and at app close; deleted at tab close (even if the shell exits on
   its own).
 - **Undecorated window** (`decorations: false`, `shadow: true`; the border resize is handled by tao):
-  `components/TitleBar.tsx` (44px) has the logo, the group tabs (`★ Global (N)` first, then the
+  `components/TitleBar.tsx` (44px) has the logo, the group tabs (the
   workspaces; the active tab fused with the content below, orange tint if an answer is needed;
   horizontal scroll on overflow) and the minimise / maximise-restore / close buttons (46px, close
   red). The free zones are `data-tauri-drag-region` (drag; double-click = maximise); the controls
@@ -1993,8 +2010,11 @@ src/
   were also the "Office" button and, with the Agents HUB on, the worlds bar (Terminals and HUB,
   Ctrl+Shift+H): in 0.32 they were removed with the HUB and the Office (see
   [design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)).
-- `components/PaneHeader.tsx` (30px): state, mono label ("workspace /" prefix in the global view), the
-  agent's state word, pin / maximise / close. The pane area on `--pane-area` with a 6px margin; the
+- `components/PaneHeader.tsx` (38px): state, title, agent, branch and time; the Chat · Terminale selector, the
+  files button and the ⋯ menu (`PaneMenu.tsx`) with the pane's actions. In the terminals dashboard (`project`) the
+  project's icon and name come first, then the title: in narrow panes agent, branch, time and the buttons' labels
+  give way before them, the full text is in the tooltip, and a session that awaits the user has an amber header and
+  border. The pane area on `--pane-area` with a 6px margin; the
   active pane with an accent border; the drag target dashed with "Drop here to move"; the empty state
   with the logo. Still valid: the `TerminalView`s are direct children of a single fixed container.
 - `components/StatusBar.tsx` (26px): "N terminals", "K awaiting an answer", and, on the right, the
@@ -2130,8 +2150,11 @@ src/
   - The spawn happens at mount; inactive tabs stay mounted but hidden (`display: none`) so as not to
     lose the shell's state; every visible pane fits (`fit()` + `pty_resize`) when its rectangle
     changes.
-  - `ResizeObserver` + the "active again" event keep xterm and PTY sizes in sync (`fit()` +
-    `pty_resize`).
+  - `ResizeObserver` + the "active again" event keep xterm and PTY sizes in sync through one shared queue
+    (`lib/fitBatch.ts`, instance in `app/fitBatch.ts`, `tests/fit-batch.test.mjs`): it measures all the panes
+    first and then resizes them, at most every 100 ms, and `pty_resize` is sent only if rows or columns changed.
+  - xterm draws with its DOM renderer: no WebGL contexts, so no limit on how many terminals are on screen together.
+    A pane scrolled out of view stops painting but keeps receiving its output.
   - Full cleanup at unmount (unlisten, `dispose`, session release).
   - The tab's session goes through `ptyKeeper` (`lib/ptyKeeper.ts`, instance in `app/ptyKeeper.ts`,
     tests in `tests/pty-keeper.test.mjs`): at unmount the close (`pty_close`) is deferred one event

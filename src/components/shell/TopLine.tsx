@@ -18,7 +18,7 @@ function goTo(target: CrumbTarget, workspaceId: string): void {
 }
 
 /**
- * Riga in cima all'area principale: a sinistra dove ci si trova (Home, In attesa di te o
+ * Riga in cima all'area principale: a sinistra dove ci si trova (Home, In attesa di te, Terminali o
  * workspace › sezione › titolo della sessione, con i pezzi cliccabili per risalire), a destra cosa sta
  * succedendo adesso.
  */

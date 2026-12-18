@@ -2,6 +2,7 @@ import { readImage } from "@tauri-apps/plugin-clipboard-manager";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { pastedImageName } from "../../lib/chatAttachments";
 import { report } from "../../lib/errors";
+import { createSerialQueue } from "../../lib/serialQueue";
 import { api } from "../../lib/tauri";
 import type { Attachment, AttachmentPreview, ChatControls, PermissionDecision } from "../../lib/tauri";
 import type { PermissionMode } from "../../bindings/PermissionMode";
@@ -10,7 +11,6 @@ import { paneViewStore } from "../../stores/paneView";
 import type { PaneView } from "../../stores/paneView";
 import { tabsStore } from "../../stores/tabs";
 import { chatSendsStore } from "../../stores/chatSends";
-import { terminalPeekStore } from "../../stores/terminalPeek";
 import { StartupAborted } from "../../lib/chatStartup";
 import { chatKeeper } from "../chatKeeper";
 import { startupMonitor } from "../startupMonitor";
@@ -84,19 +84,22 @@ export function replyChatPermission(tabId: string, permissionId: string, decisio
 }
 
 /**
- * Sceglie la vista (Terminale o Chat) del pannello di un tab. Il backend la
- * conosce: solo con la chat in vista le richieste di permesso diventano card.
+ * Sceglie la vista (Terminale o Chat) del pannello di un tab nel suo workspace.
+ * Al backend la comunica il pannello (`useChatInView`), che sa cosa mostra davvero.
  */
 export function choosePaneView(tabId: string, view: PaneView): void {
   paneViewStore.choose(tabId, view);
-  // Con il terminale per intero il riquadro non serve; tornando alla chat si riapre se c'e' un'attesa.
-  if (view === "terminal") terminalPeekStore.forget(tabId);
-  announceChatView(tabId, view === "chat");
 }
 
-/** Dice al backend se la chat del tab e' in vista (anche quando lo e' per impostazione predefinita). */
+/** Un annuncio alla volta per tab: l'ultimo inviato deve essere anche l'ultimo applicato. */
+const chatViews = createSerialQueue();
+
+/**
+ * Dice al backend se la chat del tab e' in vista: solo allora le richieste di
+ * permesso diventano card, altrimenti l'agente le mostra nel terminale.
+ */
 export function announceChatView(tabId: string, visible: boolean): void {
-  void api.chatSetView(tabId, visible).catch((e) => report("cambio di vista della chat", e));
+  chatViews.run(tabId, () => api.chatSetView(tabId, visible)).catch((e) => report("cambio di vista della chat", e));
 }
 
 // fase 4a: chat — controlli del composer e allegati.

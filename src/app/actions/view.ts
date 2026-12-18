@@ -1,17 +1,20 @@
-// Navigazione: Home, In attesa di te, workspace e sue sezioni, terminale a fuoco, palette dei comandi e
+// Navigazione: Home, In attesa di te, Terminali, workspace e sue sezioni, terminale a fuoco, palette dei comandi e
 // avviso della sidebar. Funzioni di modulo (stabili): leggono lo stato dagli archivi con `getState()`,
 // nessuna copia in ref.
 
 import { activePaneId, focusTab, selectGroup, toggleMaximize } from "../../lib/layout";
+import { dashboardStore } from "../../stores/dashboard";
 import { hasGroup, layoutStore, shownLayout, viewWorkspaceId } from "../../stores/layout";
 import { navStore, sessionsInView } from "../../stores/nav";
 import type { CodeTab, WorkspaceSection } from "../../stores/nav";
 import { tabsStore } from "../../stores/tabs";
 import { uiStore } from "../../stores/ui";
+import { dashboardShown } from "../../stores/view";
 import { workspacesStore } from "../../stores/workspaces";
 import type { TasksManagerIntent } from "../../lib/taskViews";
 import { groupKeyOf } from "../../lib/workspaceGroups";
 import { loadBoard } from "../boards";
+import { currentDashboard } from "../dashboard";
 
 /** Durata dell'avviso temporaneo nella sidebar. */
 const NOTICE_MS = 6000;
@@ -89,6 +92,11 @@ export function goInbox(filter?: string | null): void {
   navStore.goInbox(filter);
 }
 
+/** La dashboard con i terminali di tutti i workspace. */
+export function goTerminals(): void {
+  navStore.goTerminals();
+}
+
 export function setInboxFilter(id: string | null): void {
   navStore.setInboxFilter(id);
 }
@@ -128,10 +136,15 @@ export function toggleManager(id: string): void {
 }
 
 /**
- * Ctrl+Maiusc+M: massimizza/ripristina il pannello attivo, solo con le sessioni in vista.
- * Workspace mostrato senza terminali: nessun pannello.
+ * Ctrl+Maiusc+M: massimizza/ripristina il pannello attivo della dashboard o, con le sessioni in vista, del
+ * workspace mostrato. Nessun pannello attivo: niente.
  */
 export function toggleMaximizeActivePane(): void {
+  if (dashboardShown(navStore.getState())) {
+    const { activeKey } = currentDashboard();
+    if (activeKey) dashboardStore.toggleMaximized(activeKey);
+    return;
+  }
   if (!sessionsInView(navStore.getState())) return;
   const id = activePaneId(shownLayout(layoutStore.getState()));
   if (id) layoutStore.apply((l) => toggleMaximize(l, id));

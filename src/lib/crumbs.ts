@@ -14,7 +14,7 @@ export interface Crumb {
 }
 
 export interface CrumbsInput {
-  view: "home" | "inbox" | "workspace";
+  view: "home" | "inbox" | "terminals" | "workspace";
   workspaceName: string | null;
   section: "sessions" | "tasks" | "code";
   /** Vista della sezione Task (Coda, Bacheca, Piano). */
@@ -29,11 +29,12 @@ const CODE_LABEL = { git: "Git", files: "File" } as const;
 const here = (label: string): Crumb => ({ label, target: null });
 
 /**
- * Home · In attesa di te · `<workspace> › Sessioni › <titolo>` · `<workspace> › Task › Coda` ·
+ * Home · In attesa di te · Terminali · `<workspace> › Sessioni › <titolo>` · `<workspace> › Task › Coda` ·
  * `<workspace> › Codice › Git`. Ogni pezzo tranne l'ultimo risale di un livello.
  */
 export function breadcrumbs(input: CrumbsInput): Crumb[] {
   if (input.view === "inbox") return [here("In attesa di te")];
+  if (input.view === "terminals") return [here("Terminali")];
   if (input.view === "home" || input.workspaceName === null) return [here("Home")];
   const ws: Crumb = { label: input.workspaceName, target: "sessions" };
   if (input.section === "tasks") {

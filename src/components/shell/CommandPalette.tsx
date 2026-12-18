@@ -5,7 +5,15 @@ import { Search } from "lucide-react";
 import { openHeadroomDashboard } from "../../app/actions/headroom";
 import { openAddWorkspace, openSettings, openWorkspaceSettings } from "../../app/actions/settings";
 import { spawnTab } from "../../app/actions/tabs";
-import { closePalette, focusTerminal, goHome, goInbox, openManager, openWorkspace } from "../../app/actions/view";
+import {
+  closePalette,
+  focusTerminal,
+  goHome,
+  goInbox,
+  goTerminals,
+  openManager,
+  openWorkspace,
+} from "../../app/actions/view";
 import { openWorkspaceFolder } from "../../app/actions/workspaces";
 import { storeBoard } from "../../app/boards";
 import { useStore } from "../../hooks/useStore";
@@ -100,6 +108,13 @@ function buildItems(headroom: boolean): PaletteItem[] {
   items.push(
     { id: "go-inbox", group: "Vai a", label: "In attesa di te", run: () => goInbox(null) },
     { id: "go-home", group: "Vai a", label: "Home", run: goHome },
+    {
+      id: "go-terminals",
+      group: "Vai a",
+      label: "Terminali",
+      keywords: "dashboard griglia sessioni tutti",
+      run: goTerminals,
+    },
     ...workspaces.map((w) => ({
       id: `go-ws:${w.id}`,
       group: "Vai a" as const,

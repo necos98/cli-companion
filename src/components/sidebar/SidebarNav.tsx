@@ -1,7 +1,8 @@
 import { memo } from "react";
 import type { ReactNode } from "react";
-import { House, Inbox } from "lucide-react";
-import { goHome, goInbox } from "../../app/actions/view";
+import { House, Inbox, LayoutGrid } from "lucide-react";
+import { goHome, goInbox, goTerminals } from "../../app/actions/view";
+import { useTerminalCount } from "../../hooks/useDashboard";
 import { useInboxCounts } from "../../hooks/useInbox";
 import { useShownView } from "../../hooks/useView";
 import { cn } from "../../lib/utils";
@@ -24,10 +25,14 @@ function NavItem({ on, onClick, children }: { on: boolean; onClick: () => void; 
   );
 }
 
-/** Cima della sidebar: Home e "In attesa di te" con il contatore ambra di tutti i workspace. */
+/**
+ * Cima della sidebar, per tutti i workspace: Home, "In attesa di te" con il contatore ambra e "Terminali" con quanti ce
+ * ne sono di attivi.
+ */
 function SidebarNav() {
   const view = useShownView();
   const { total } = useInboxCounts();
+  const terminals = useTerminalCount();
   return (
     <nav aria-label="Navigazione" className="flex flex-col gap-px px-2 pb-1 pt-2.5">
       <NavItem on={view === "home"} onClick={goHome}>
@@ -38,6 +43,18 @@ function SidebarNav() {
         <Inbox aria-hidden="true" />
         In attesa di te
         <WaitCount count={total} className="ml-auto" />
+      </NavItem>
+      <NavItem on={view === "terminals"} onClick={goTerminals}>
+        <LayoutGrid aria-hidden="true" />
+        Terminali
+        {terminals > 0 && (
+          <span
+            title={terminals === 1 ? "1 terminale attivo" : `${terminals} terminali attivi`}
+            className="ml-auto px-[5px] font-mono text-[11px] text-faint"
+          >
+            {terminals}
+          </span>
+        )}
       </NavItem>
     </nav>
   );
