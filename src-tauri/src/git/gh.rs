@@ -92,38 +92,7 @@ fn unavailable(stderr: &str) -> Option<GitPullRequestsResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-
-    struct FakeGh {
-        reply: Result<GitOut, String>,
-        dir_exists: bool,
-        calls: RefCell<Vec<Vec<String>>>,
-    }
-
-    impl FakeGh {
-        fn replying(reply: Result<GitOut, String>) -> Self {
-            Self { reply, dir_exists: true, calls: RefCell::new(Vec::new()) }
-        }
-
-        fn stdout(stdout: &str) -> Self {
-            Self::replying(Ok(GitOut { ok: true, stdout: stdout.into(), stderr: String::new(), truncated: false }))
-        }
-
-        fn failing(stderr: &str) -> Self {
-            Self::replying(Ok(GitOut { ok: false, stdout: String::new(), stderr: stderr.into(), truncated: false }))
-        }
-    }
-
-    impl GhRunner for FakeGh {
-        fn run(&self, args: &[&str]) -> Result<GitOut, String> {
-            self.calls.borrow_mut().push(args.iter().map(|a| a.to_string()).collect());
-            self.reply.clone()
-        }
-
-        fn dir_exists(&self) -> bool {
-            self.dir_exists
-        }
-    }
+    use crate::git::testing::FakeGh;
 
     fn list(gh: &FakeGh) -> Result<GitPullRequestsResult, String> {
         pull_requests(gh, GitPullRequestFilter::Open)

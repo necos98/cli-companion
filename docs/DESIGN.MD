@@ -154,6 +154,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `store/` | common JSON persistence: versioned envelope, migrations, backups, warnings (`StoreWarning`), `write_atomic` |
 | `workspaces/` | the `Workspace` (target, launches, worker settings, delivery, repositories, archiving), its in-memory store and `workspaces.json`, the Tauri commands, the agent-proposed settings patches |
 | `files/` | explores resources (File tab) with the editor save on a repository's checkout or a task's worktree: a repository is the root (`.`) or a configured/detected one of the workspace, never `.git`/`.worktrees`, and its real folder must be inside the workspace's (`root.rs`); `files_list`, `files_read`, `files_git_status`, `files_open` (Explorer, without widening capabilities). Paths validated (`path.rs`: no `..`, absolute, backslash, control characters; `.git` and `.worktrees` unreachable) then resolved with symlinks and verified inside the root (`root.rs`). Disk goes through the `FileSystem` trait (`fs.rs`): `std::fs` on Windows, constant `sh` scripts with paths as arguments in a WSL distro (`wsl.rs`); listing sorted and capped at 10,000 entries, ignored according to `git ls-files` or, outside a repository, hidden folders and `node_modules` (`list.rs`, `ignored.rs`), read up to 1 MiB classified text/binary (`content.rs`), `git status --porcelain=v1 -z` (`status.rs`), only the viewable types of an allowlist are opened with the default app (text, images, PDF, documents without macros, audio and video: `viewable.rs`), any other file can only be shown in its folder (`open.rs`). `files_write` (`write.rs`, `text.rs`) is the only one that writes: path resolved inside the root like reading (escaping or broken links refused), replacement only if the file still has the SHA-256 fingerprint read at open (`FilesContent.hash`; otherwise it answers `conflict` with the current state, and the check is repeated right before writing), line endings and BOM preserved, 1 MiB cap, new file only with `create`; atomic write (`store::write_atomic_bytes` locally, an `sh` script with the content on `wsl.exe`'s stdin in WSL) |
+| `git/` | the Git commands of the UI behind the `GitRunner` and `GhRunner` traits (real process, WSL included, or a fake in tests): status, history, branches, and commits, pull requests through GitHub CLI, delivery from the session panel (`publish.rs`, the only one that writes), and the git user of each repository (`identity.rs`, `gh_accounts.rs`, `workspace_identities.rs`; see "Git user of a workspace") |
 | `agents/` | contracts (`contracts/`), registry, detection, packages/plugins, presets, worker rules; `claude_code/` is one integration |
 | `headroom/` | the Headroom context-compression proxy: global settings (`headroom.json`), `/health` check with a short cache, `process` (the app-started proxy with `auto_start`: a single shared child (lock never held while waiting for `/health`, up to 120 s for workers; interactive terminals don't wait), log in `logs/headroom-proxy.log`, stopped on exit or deactivation, never someone else's proxy), `launch_env` (the decision that, on Windows, adds to the launches the variables of the agent's `ProxyRouting` contract without knowing any of them; the `openai_upstream` setting becomes the proxy's `--openai-api-url`) and the Tauri commands |
 | `board/` | a workspace's task queue: model, lifecycle, scheduler, view, on-disk format, recovery, archive (pure) |
@@ -197,7 +198,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 3. The frontend (`App.tsx`) starts the background hooks: `useInitialData` reads workspaces, agent
    profiles, built-in launches, and settings; `useBoardsSync` loads the boards and listens for
    `board-update`; `useGitSync` keeps the Git state of visible workspaces in `gitStore` (every 15 s,
-   on focus, and after a `board-update`; open PRs every 2 minutes); `useSessionPersistence` restores
+   on focus, and after a `board-update`; open PRs every 2 minutes); `useGitIdentitySync` keeps their git
+   user in `gitIdentitiesStore` (see "Git user of a workspace"); `useSessionPersistence` restores
    the tabs when workspaces and profiles are ready; `useAppEvents` registers the event listeners.
 4. When the session is restored and the listeners are ready, `useFrontendReady` calls
    `frontend_ready`. Only then does the `automation::auto` timer do its first round (with a 30 s cap
@@ -1580,17 +1582,20 @@ src/
   is-maximized}`.
 - `components/WorkspaceSearchField.tsx`: the "Cerca workspace…" field under the sidebar header and next to
   the "Workspace" title of the Home (`shell/HomeView.tsx`), each with its own search
-  (`hooks/useWorkspaceSearch.ts`). It filters as you type by workspace name or folder name (the last path
-  segment, not the whole path: "projects" would match everything), ignoring case and accents and keeping
-  the user's order (`lib/workspaceSearch.ts`; words and normalisation in `lib/textSearch.ts`, shared with
+  (`hooks/useWorkspaceSearch.ts`). It filters as you type by workspace name, folder name (the last path
+  segment, not the whole path: "projects" would match everything), or git user, ignoring case and accents
+  and keeping the user's order (`lib/workspaceSearch.ts`; words and normalisation in `lib/textSearch.ts`, shared with
   the command palette). Enter opens the first workspace shown, Esc or the × clears the field; without
   workspaces the field is not shown. `components/WorkspaceSearchBar.tsx` puts it next to the filter menu
   (`components/WorkspaceFilterMenu.tsx`, one group per kind of filter): "Al lavoro o finiti da poco" keeps
-  the workspaces with an activity dot, whatever its state. Filters (`lib/workspaceFilters.ts`,
+  the workspaces with an activity dot, whatever its state; "Utenti" lists the git users found in the
+  workspaces, with multiple choice (a workspace of any of them), plus "Senza utente" (read and without a
+  user; a workspace not read yet matches no choice). Filters (`lib/workspaceFilters.ts`,
   `tests/workspace-filters.test.mjs`) combine with the text, are independent between sidebar and Home, and
-  are not saved; while one is on, the button is highlighted and a chip under the field removes it. Dragging
-  a row with a filter on reorders the full list: only the dragged workspace moves, the hidden ones keep
-  their order.
+  are not saved; while one is on, the button is highlighted and a chip under the field removes it. A chosen
+  user that no workspace has any more stays in the menu ("non più presente") and among the chips, and the
+  empty list says so. Dragging a row with a filter on reorders the full list: only the dragged workspace
+  moves, the hidden ones keep their order.
 - **Workspace activity dot** (`lib/workspaceActivity.ts`, `tests/workspace-activity.test.mjs`): the same
   rule in the sidebar rows, the Home cards, and the filter. The first true condition wins:
   `just-finished` (something ended less than 5 minutes ago, even if other work is going on: green, ringed,
@@ -1609,6 +1614,29 @@ src/
   (`lib/status.ts`, `StatusDot.tsx`) are separate. In a Home card a running task shows its word without a
   dot, to avoid two dots of different colours for the same state. `sidebar/StatusLegend.tsx` explains both
   families.
+- **Git user of a workspace** (`components/WorkspaceUserLabel.tsx`): the identity git actually uses in that
+  folder, `includeIf` included, under the name in the sidebar row, at the bottom of the Home card, and as a
+  chip in the workspace header. A verified login is written `@login`; a `user.name` that matches no known
+  account is in italics without the at sign ("identità git" in the filter menu). Several users: the first one
+  and "+N". The tooltip says where each comes from and, with several repositories, in which ones
+  (`lib/workspaceUsers.ts`, `tests/workspace-users.test.mjs`).
+  - Rule (`src-tauri/src/git/identity.rs`): `github.user`; then the login in an
+    `...@users.noreply.github.com` email; then `user.name` if it equals, ignoring case, an account known to
+    `gh auth status --json hosts`; otherwise `user.name` as an unverified identity. The active `gh` account is
+    never used: it is global and says nothing about the project. Nor is the remote's host: it may be an SSH
+    alias. Only those three keys are read, never the whole configuration. The email doesn't leave the module,
+    not even in an error, and a `user.name` containing an address is not shown.
+  - Repositories (`git/workspace_identities.rs`, command `git_identities`): the root or, if it isn't inside a
+    repository, the detected ones (`Host::list_repos`), so a workspace can have several users. `git rev-parse`
+    comes before `git config`, which outside a repository would answer with the global identity. An unreadable
+    repository is logged and doesn't hide the others.
+  - `gh` accounts (`git/gh_accounts.rs`): logins only, without `--show-token`, read when a `user.name` has to
+    be compared, once per environment (Windows or distro) and shared by concurrent requests, for 5 minutes.
+    `gh` missing, old, or logged out means no accounts, not an error. Everything is read-only.
+  - Reads (`app/gitIdentities.ts`, `hooks/useGitIdentitySync.ts`, `stores/gitIdentities.ts`): at startup, when
+    the list or a workspace's folder changes (`visibleFoldersKey`: only the new or moved ones), and on focus
+    for data older than 10 minutes; at most 4 workspaces at a time (`createConcurrencyLimit` in
+    `lib/gitRefresh.ts`, where `planFolderReads` decides what to read).
 - `components/sidebar/Sidebar.tsx` (260px; `AppSidebar.tsx` mounts it): a "WORKSPACE" header + "+"
   (add workspace) and the search field; a row = environment chip (`WIN`/`WSL`), name, mono path. The non-active rows are
   compact (on hover: "+" new terminal, folder, the "⋯" menu); the selected workspace is a card with

@@ -1,9 +1,9 @@
 //! Le query contro un repository git vero (git del sistema, cartella temporanea):
 //! verificano che i formati che il codice si aspetta siano quelli che git scrive.
 
-use super::dto::{GitFileStatus, GitLogFilter, GitRefKind};
+use super::dto::{GitFileStatus, GitIdentitySource, GitLogFilter, GitRefKind};
 use super::runner::{list_cap, GitRunner, RepoRunner};
-use super::{branches, commit, log, status};
+use super::{branches, commit, identity, log, status};
 use crate::platform::TargetKind;
 use crate::workspaces::Workspace;
 use std::path::{Path, PathBuf};
@@ -358,4 +358,26 @@ fn a_huge_single_line_diff_is_truncated_by_bytes() {
     let diff = commit::file_diff(&repo.runner(), &hash, "wide.txt", None).unwrap();
     assert!(diff.truncated);
     assert!(diff.diff.len() <= commit::MAX_DIFF_BYTES);
+}
+
+#[test]
+fn the_identity_follows_an_include_chosen_by_the_remote() {
+    let repo = TempRepo::init("identity");
+    // Nella configurazione del repository: vince su quella globale di chi esegue i test.
+    repo.git(&["config", "github.user", "octo-home"]);
+    repo.git(&["config", "includeIf.hasconfig:remote.*.url:git@github-work:*/**.path", "work.inc"]);
+    repo.write(".git/work.inc", b"[github]\n\tuser = octo-work\n");
+    let name = || {
+        let configured = identity::configured_identity(&repo.runner()).unwrap().unwrap();
+        identity::resolve(&configured, Vec::<String>::new).unwrap()
+    };
+    assert_eq!(name(), ("octo-home".to_string(), GitIdentitySource::GithubUser));
+    repo.git(&["remote", "add", "origin", "git@github-work:octo-org/app.git"]);
+    assert_eq!(name(), ("octo-work".to_string(), GitIdentitySource::GithubUser));
+}
+
+#[test]
+fn a_plain_folder_has_no_identity_whatever_the_global_configuration() {
+    let folder = TempRepo::folder("identity-plain");
+    assert!(identity::configured_identity(&folder.runner()).unwrap().is_none());
 }

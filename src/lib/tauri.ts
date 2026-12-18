@@ -22,6 +22,7 @@ import type { GitBranchList } from "../bindings/GitBranchList.ts";
 import type { GitCommit } from "../bindings/GitCommit.ts";
 import type { GitCommitDetail } from "../bindings/GitCommitDetail.ts";
 import type { GitFileDiff } from "../bindings/GitFileDiff.ts";
+import type { GitIdentity } from "../bindings/GitIdentity.ts";
 import type { GitLogFilter } from "../bindings/GitLogFilter.ts";
 import type { GitPullRequestFilter } from "../bindings/GitPullRequestFilter.ts";
 import type { GitPullRequestsResult } from "../bindings/GitPullRequestsResult.ts";
@@ -255,6 +256,8 @@ export const api = {
   // Git in sola lettura (backend: src-tauri/src/git). `repo`: cartella del repository ("." = root).
   gitStatusSummary: (workspaceId: string, repo: string = ".") =>
     invoke<GitStatusSummary>("git_status_summary", { workspaceId, repo }),
+  // Utente git: una voce per repository (la root o, se non è un repository, quelli rilevati); vuoto = nessuno.
+  gitIdentities: (workspaceId: string) => invoke<GitIdentity[]>("git_identities", { workspaceId }),
   gitLog: (workspaceId: string, repo: string, filter: GitLogFilter, skip: number, limit: number) =>
     invoke<GitCommit[]>("git_log", { workspaceId, repo, filter, skip, limit }),
   gitBranches: (workspaceId: string, repo: string = ".") =>

@@ -9,6 +9,7 @@ import {
   removed,
   reordered,
   updated,
+  visibleFoldersKey,
   visibleIdsKey,
   visibleWorkspaces,
   workspaceById,
@@ -77,6 +78,18 @@ describe("workspaces: letture", () => {
     assert.equal(visibleIdsKey(reordered(s, [s.list[1], s.list[0], s.list[2]])), visibleIdsKey(s));
     assert.equal(visibleIdsKey(updated(s, ws("x"))), "a\nb\nx");
     assert.equal(visibleIdsKey(removed(s, "a")), "b");
+  });
+
+  it("visibleFoldersKey cambia anche con la cartella o l'ambiente, non con il nome o il riordino", () => {
+    const at = (id, path, extra = {}) => ws(id, { kind: "windows", path, ...extra });
+    const s = loaded(INITIAL_WORKSPACES, [at("b", "/b"), at("a", "/a"), at("x", "/x", { archived: true })]);
+    const key = visibleFoldersKey(s);
+    assert.equal(visibleFoldersKey(reordered(s, [s.list[1], s.list[0], s.list[2]])), key);
+    assert.equal(visibleFoldersKey(updated(s, at("a", "/a", { name: "Altro nome" }))), key);
+    assert.notEqual(visibleFoldersKey(updated(s, at("a", "/new"))), key);
+    assert.notEqual(visibleFoldersKey(updated(s, at("a", "/a", { kind: "wsl", distro: "Ubuntu" }))), key);
+    assert.notEqual(visibleFoldersKey(updated(s, at("x", "/x"))), key);
+    assert.notEqual(visibleFoldersKey(removed(s, "a")), key);
   });
 
   it("workspaceById", () => {

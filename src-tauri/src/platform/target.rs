@@ -39,7 +39,7 @@ impl TargetKind {
 }
 
 /// Ambiente in cui gira un comando.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Target {
     Windows,
     Wsl { distro: String },

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { matchesWords, normalizeSearch, searchWords } from "../src/lib/textSearch.ts";
-import { filterWorkspaces, folderName, noWorkspaceMatch } from "../src/lib/workspaceSearch.ts";
+import { filterWorkspaces, folderName } from "../src/lib/workspaceSearch.ts";
 
 const ws = (id, name, path) => ({ id, name, path });
 
@@ -69,7 +69,10 @@ describe("ricerca dei workspace", () => {
     assert.equal(folderName(""), "");
   });
 
-  it("il messaggio senza risultati riporta il testo cercato senza spazi ai lati", () => {
-    assert.equal(noWorkspaceMatch("  xyz "), "Nessun workspace per “xyz”.");
+  it("cerca anche nel testo aggiunto, insieme a nome e cartella", () => {
+    const extra = (w) => (w.id === "d" ? "@octo-cat" : "");
+    assert.deepEqual(ids(filterWorkspaces(WORKSPACES, "OCTO", extra)), ["d"]);
+    assert.deepEqual(ids(filterWorkspaces(WORKSPACES, "@octo lampo", extra)), ["d"]);
+    assert.deepEqual(ids(filterWorkspaces(WORKSPACES, "octo expo", extra)), []);
   });
 });

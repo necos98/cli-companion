@@ -6,7 +6,6 @@ import { useStore } from "../../hooks/useStore";
 import { useViewWorkspaceId } from "../../hooks/useView";
 import { useActivitySignals } from "../../hooks/useWorkspaceActivity";
 import { useWorkspaceSearch } from "../../hooks/useWorkspaceSearch";
-import { noShownWorkspace } from "../../lib/workspaceFilters";
 import { navStore } from "../../stores/nav";
 import { uiStore } from "../../stores/ui";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
@@ -25,7 +24,11 @@ function Sidebar() {
   // Un solo orologio per l'attività dei workspace e i tempi delle sessioni di tutte le righe.
   const now = usePanelNow(true);
   const signals = useActivitySignals();
-  const { query, setQuery, filters, setFilters, shown } = useWorkspaceSearch(workspaces, signals, now);
+  const { query, setQuery, filters, setFilters, knownUsers, shown, emptyMessage } = useWorkspaceSearch(
+    workspaces,
+    signals,
+    now,
+  );
   const shownId = useViewWorkspaceId();
   // Errore dell'ultima operazione, oppure avviso dell'app (es. avvio rifiutato).
   const error = useStore(sidebarStore, (s) => s.error);
@@ -62,6 +65,7 @@ function Sidebar() {
           onQueryChange={setQuery}
           filters={filters}
           onFiltersChange={setFilters}
+          knownUsers={knownUsers}
           onSubmit={() => shown[0] && openWorkspace(shown[0].id)}
           className="mx-2 mb-1.5"
         />
@@ -76,7 +80,7 @@ function Sidebar() {
           </p>
         )}
         {workspaces.length > 0 && shown.length === 0 && (
-          <p className="mt-2 px-2 text-[13px] text-muted-foreground">{noShownWorkspace(query, filters)}</p>
+          <p className="mt-2 px-2 text-[13px] text-muted-foreground">{emptyMessage}</p>
         )}
         {shown.map((ws) => (
           <WorkspaceRow key={ws.id} ws={ws} now={now} />

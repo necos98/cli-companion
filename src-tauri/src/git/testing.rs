@@ -1,5 +1,7 @@
-//! Runner finto per i test: risposte preparate in base all'inizio degli argomenti.
+//! Runner finti per i test: `git` con risposte preparate in base all'inizio degli argomenti, `gh` con
+//! una risposta sola.
 
+use super::gh::GhRunner;
 use super::runner::GitRunner;
 use crate::automation::{GitOut, OutputCap};
 use std::cell::RefCell;
@@ -64,4 +66,68 @@ impl GitRunner for FakeRunner {
     fn dir_exists(&self) -> bool {
         self.dir_exists
     }
+}
+
+/// In prestito: chi lo ha creato puo' ancora leggerne le chiamate.
+impl GitRunner for &FakeRunner {
+    fn run(&self, args: &[&str], cap: OutputCap) -> Result<GitOut, String> {
+        (**self).run(args, cap)
+    }
+
+    fn dir_exists(&self) -> bool {
+        self.dir_exists
+    }
+}
+
+/// `gh` finto: la stessa risposta a ogni chiamata.
+pub(crate) struct FakeGh {
+    pub reply: Result<GitOut, String>,
+    pub dir_exists: bool,
+    pub calls: RefCell<Vec<Vec<String>>>,
+}
+
+impl FakeGh {
+    pub fn replying(reply: Result<GitOut, String>) -> Self {
+        Self { reply, dir_exists: true, calls: RefCell::new(Vec::new()) }
+    }
+
+    pub fn stdout(stdout: &str) -> Self {
+        Self::replying(Ok(GitOut { ok: true, stdout: stdout.into(), stderr: String::new(), truncated: false }))
+    }
+
+    pub fn failing(stderr: &str) -> Self {
+        Self::replying(Ok(GitOut { ok: false, stdout: String::new(), stderr: stderr.into(), truncated: false }))
+    }
+}
+
+impl GhRunner for FakeGh {
+    fn run(&self, args: &[&str]) -> Result<GitOut, String> {
+        self.calls.borrow_mut().push(args.iter().map(|a| a.to_string()).collect());
+        self.reply.clone()
+    }
+
+    fn dir_exists(&self) -> bool {
+        self.dir_exists
+    }
+}
+
+impl GhRunner for &FakeGh {
+    fn run(&self, args: &[&str]) -> Result<GitOut, String> {
+        (**self).run(args)
+    }
+
+    fn dir_exists(&self) -> bool {
+        self.dir_exists
+    }
+}
+
+/// L'output di `git config -z --get-regexp` per queste voci.
+pub(crate) fn config_output(entries: &[(&str, &str)]) -> String {
+    entries.iter().map(|(key, value)| format!("{key}\n{value}\0")).collect()
+}
+
+/// L'output di `gh auth status --json hosts` con questi account su github.com.
+pub(crate) fn gh_hosts(logins: &[&str]) -> String {
+    let accounts: Vec<_> = logins.iter().map(|login| serde_json::json!({ "login": login })).collect();
+    serde_json::json!({ "hosts": { "github.com": accounts } }).to_string()
 }
