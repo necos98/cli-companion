@@ -22,6 +22,9 @@ pub const MAX_REPO_PATH_LEN: usize = 300;
 /// Lunghezza massima della shell di un workspace (nome o percorso del programma, in caratteri).
 pub const MAX_SHELL_LEN: usize = 260;
 
+/// Lunghezza massima del nome di un gruppo di workspace (in caratteri).
+pub const MAX_GROUP_NAME_LEN: usize = 40;
+
 /// Id dell'avvio predefinito "shell semplice".
 const SHELL_LAUNCH_ID: &str = "shell";
 /// Chiave del repository che coincide con la root del workspace.
@@ -52,6 +55,27 @@ pub fn normalize_shell(shell: Option<String>) -> Result<Option<String>, Validati
         return Err(ValidationError::new(ErrorCode::ShellControlChars));
     }
     Ok(Some(shell))
+}
+
+/// Nome di un gruppo senza spazi ai bordi ne' ripetuti all'interno.
+pub fn clean_group_name(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Nome di un gruppo di workspace: ripulito dagli spazi, non vuoto, al massimo
+/// `MAX_GROUP_NAME_LEN` caratteri, senza caratteri di controllo.
+pub fn normalize_group_name(name: &str) -> Result<String, ValidationError> {
+    let name = clean_group_name(name);
+    if name.is_empty() {
+        return Err(ValidationError::new(ErrorCode::GroupNameMissing));
+    }
+    if name.chars().count() > MAX_GROUP_NAME_LEN {
+        return Err(ValidationError::new(ErrorCode::GroupNameTooLong).max(MAX_GROUP_NAME_LEN));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(ValidationError::new(ErrorCode::GroupNameControlChars));
+    }
+    Ok(name)
 }
 
 /// Permesso dei worker da testo (trim): "plan", "default", "accept-edits", "bypass".
@@ -173,6 +197,17 @@ mod tests {
         assert!(normalize_shell(Some("a".repeat(MAX_SHELL_LEN))).is_ok());
         assert_eq!(code(normalize_shell(Some("a".repeat(MAX_SHELL_LEN + 1)))), ErrorCode::ShellTooLong);
         assert_eq!(code(normalize_shell(Some("zsh\n-c evil".into()))), ErrorCode::ShellControlChars);
+    }
+
+    #[test]
+    fn a_group_name_is_cleaned_required_and_limited() {
+        assert_eq!(normalize_group_name("  Clienti \t  Nord ").unwrap(), "Clienti Nord");
+        assert_eq!(code(normalize_group_name(" \n ")), ErrorCode::GroupNameMissing);
+        // Il limite e' in caratteri, non in byte, e vale dopo la pulizia.
+        let longest = "è".repeat(MAX_GROUP_NAME_LEN);
+        assert_eq!(normalize_group_name(&format!("  {longest}  ")).unwrap(), longest);
+        assert_eq!(code(normalize_group_name(&format!("{longest}è"))), ErrorCode::GroupNameTooLong);
+        assert_eq!(code(normalize_group_name("a\u{0}b")), ErrorCode::GroupNameControlChars);
     }
 
     #[test]

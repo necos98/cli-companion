@@ -1,5 +1,5 @@
 // Gestione dei workspace: aggiunta, modifica, rinomina, cambio di cartella, rimozione,
-// archiviazione e riordino. Backend per primo, poi gli archivi.
+// archiviazione (ordine e gruppi in `workspaceGroups.ts`). Backend per primo, poi gli archivi.
 
 import { api } from "../../lib/tauri";
 import type { Workspace } from "../../lib/tauri";
@@ -69,10 +69,6 @@ export async function removeWorkspace(id: string): Promise<void> {
   closeTabsOf(id);
   workspacesStore.removed(id);
   turnEndsStore.forget(id);
-}
-
-export async function reorderWorkspaces(ids: string[]): Promise<void> {
-  workspacesStore.reordered(await api.reorderWorkspaces(ids));
 }
 
 export async function archiveWorkspace(id: string): Promise<void> {

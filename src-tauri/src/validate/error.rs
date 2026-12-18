@@ -44,6 +44,16 @@ error_codes! {
         "la shell non puo' contenere caratteri di controllo",
         "shell cannot contain control characters"
     ),
+    GroupNameMissing => ("nome del gruppo mancante", "group name is missing"),
+    GroupNameTooLong => (
+        "nome del gruppo troppo lungo (max {max} caratteri)",
+        "group name too long (max {max} characters)"
+    ),
+    GroupNameControlChars => (
+        "il nome del gruppo non puo' contenere caratteri di controllo",
+        "group name cannot contain control characters"
+    ),
+    GroupExists => ("esiste gia' un gruppo \"{value}\"", "a group named \"{value}\" already exists"),
     // Impostazioni dei worker.
     RulesTooLong => ("regole troppo lunghe (max {max} caratteri)", "worker_rules too long (max {max} characters)"),
     RulesControlChars => (

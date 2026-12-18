@@ -240,7 +240,7 @@ pub async fn set_repo_config(
 
 /// Nuovo ordine dei workspace: `ids` elenca tutti gli id o solo un
 /// sottoinsieme (i non elencati seguono, nel loro ordine relativo).
-fn apply_order(list: &mut Vec<Workspace>, ids: &[String]) -> Result<(), String> {
+pub(super) fn apply_order(list: &mut Vec<Workspace>, ids: &[String]) -> Result<(), String> {
     let mut seen = HashSet::new();
     for id in ids {
         if !list.iter().any(|w| &w.id == id) {

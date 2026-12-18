@@ -1,6 +1,6 @@
 // Navigazione della shell: quale vista occupa l'area principale (Home, In attesa di te o un
 // workspace), quale sezione del workspace è aperta (Sessioni, Task, Codice), quali workspace sono
-// aperti nell'albero della sidebar e il filtro di "In attesa di te". Il workspace mostrato resta
+// aperti (e quali gruppi chiusi) nell'albero della sidebar e il filtro di "In attesa di te". Il workspace mostrato resta
 // in `layout.ts` (`viewWorkspaceId`): qui c'è solo ciò che si sceglie dalla sidebar e dalle sezioni.
 // Si salva con la sessione (`toSessionNav` / `parseNav`). Ogni transizione ritorna lo stesso stato
 // se non cambia nulla.
@@ -23,6 +23,8 @@ export interface NavState {
   codeTab: CodeTab;
   /** Workspace aperti nell'albero della sidebar (anche più d'uno insieme), nell'ordine di apertura. */
   expanded: readonly string[];
+  /** Gruppi chiusi nella sidebar (chiavi di `groupKey`): uno nuovo nasce aperto. */
+  closedGroups: readonly string[];
   /** Filtro di "In attesa di te": id del workspace, `null` = tutti. */
   inboxFilter: string | null;
 }
@@ -33,6 +35,7 @@ export const INITIAL_NAV: NavState = {
   section: "sessions",
   codeTab: "git",
   expanded: [],
+  closedGroups: [],
   inboxFilter: null,
 };
 
@@ -70,6 +73,35 @@ export function toggleExpanded(s: NavState, id: string): NavState {
   return s.expanded.includes(id) ? { ...s, expanded: s.expanded.filter((x) => x !== id) } : expand(s, id);
 }
 
+/** Apre un gruppo nella sidebar (o lo lascia aperto). */
+export function openGroup(s: NavState, key: string): NavState {
+  return s.closedGroups.includes(key) ? { ...s, closedGroups: s.closedGroups.filter((k) => k !== key) } : s;
+}
+
+/** Rende visibile un workspace nella sidebar: lo apre, con il suo gruppo (`null` = non ne ha). */
+export function reveal(s: NavState, id: string, group: string | null): NavState {
+  const opened = expand(s, id);
+  return group === null ? opened : openGroup(opened, group);
+}
+
+/** Apre o chiude un gruppo nella sidebar. */
+export function toggleGroup(s: NavState, key: string): NavState {
+  return s.closedGroups.includes(key) ? openGroup(s, key) : { ...s, closedGroups: [...s.closedGroups, key] };
+}
+
+/** Un gruppo rinominato resta aperto o chiuso com'era. */
+export function renameGroup(s: NavState, from: string, to: string): NavState {
+  if (from === to || !s.closedGroups.includes(from)) return s;
+  return { ...s, closedGroups: [...s.closedGroups.filter((k) => k !== from && k !== to), to] };
+}
+
+/** Dimentica i gruppi che non ci sono più. Niente da togliere: stesso stato. */
+export function retainGroups(s: NavState, keys: ReadonlySet<string>): NavState {
+  return s.closedGroups.every((k) => keys.has(k))
+    ? s
+    : { ...s, closedGroups: s.closedGroups.filter((k) => keys.has(k)) };
+}
+
 export function setInboxFilter(s: NavState, inboxFilter: string | null): NavState {
   return patch(s, { inboxFilter });
 }
@@ -88,13 +120,26 @@ export function sessionsInView(s: Pick<NavState, "view" | "section">): boolean {
 
 /** Forma salvata con la sessione: il workspace mostrato è quello del layout. */
 export function toSessionNav(s: NavState, workspaceId: string | null): SessionNav {
-  return { view: s.view, section: s.section, codeTab: s.codeTab, workspaceId, expanded: [...s.expanded] };
+  return {
+    view: s.view,
+    section: s.section,
+    codeTab: s.codeTab,
+    workspaceId,
+    expanded: [...s.expanded],
+    closedGroups: [...s.closedGroups],
+  };
 }
 
 const oneOf = <T extends string>(values: readonly T[], v: unknown, fallback: T): T =>
   typeof v === "string" && (values as readonly string[]).includes(v) ? (v as T) : fallback;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Le voci note di un elenco salvato, senza doppioni; tutto il resto si scarta. */
+function knownItems(raw: unknown, known: ReadonlySet<string>): string[] {
+  const items = Array.isArray(raw) ? raw : [];
+  return [...new Set(items.filter((item): item is string => typeof item === "string" && known.has(item)))];
+}
 
 export interface RestoredNav {
   nav: NavState;
@@ -103,25 +148,26 @@ export interface RestoredNav {
 }
 
 /**
- * Navigazione salvata, validata: valori sconosciuti tornano a quelli iniziali e i workspace che non
- * esistono più si scartano. La vista salvata non conta: l'app si apre sempre sulla Home (sezione,
- * workspace mostrato e workspace aperti nella sidebar si ricordano, per quando si entra in un workspace).
+ * Navigazione salvata, validata: valori sconosciuti tornano a quelli iniziali e i workspace e i gruppi
+ * che non esistono più si scartano. La vista salvata non conta: l'app si apre sempre sulla Home (sezione,
+ * workspace mostrato, workspace aperti e gruppi chiusi nella sidebar si ricordano).
  * Senza `nav` (sessioni fino alla 0.31, anche con la vista Globale) si riparte dall'ultimo workspace attivo.
  */
-export function parseNav(raw: unknown, workspaceIds: Iterable<string>): RestoredNav {
+export function parseNav(
+  raw: unknown,
+  workspaceIds: Iterable<string>,
+  groupKeys: ReadonlySet<string> = new Set(),
+): RestoredNav {
   if (!isObj(raw)) return { nav: INITIAL_NAV, workspaceId: null };
   const known = new Set(workspaceIds);
-  const expanded: string[] = [];
-  for (const id of Array.isArray(raw.expanded) ? raw.expanded : []) {
-    if (typeof id === "string" && known.has(id) && !expanded.includes(id)) expanded.push(id);
-  }
   const workspaceId = typeof raw.workspaceId === "string" && known.has(raw.workspaceId) ? raw.workspaceId : null;
   return {
     nav: {
       view: INITIAL_NAV.view,
       section: oneOf(WORKSPACE_SECTIONS, raw.section, INITIAL_NAV.section),
       codeTab: oneOf(CODE_TABS, raw.codeTab, INITIAL_NAV.codeTab),
-      expanded,
+      expanded: knownItems(raw.expanded, known),
+      closedGroups: knownItems(raw.closedGroups, groupKeys),
       inboxFilter: null,
     },
     workspaceId,
@@ -138,6 +184,10 @@ export function createNavStore() {
     setCodeTab: (tab: CodeTab) => store.update((s) => setCodeTab(s, tab)),
     expand: (id: string) => store.update((s) => expand(s, id)),
     toggleExpanded: (id: string) => store.update((s) => toggleExpanded(s, id)),
+    reveal: (id: string, group: string | null) => store.update((s) => reveal(s, id, group)),
+    toggleGroup: (key: string) => store.update((s) => toggleGroup(s, key)),
+    renameGroup: (from: string, to: string) => store.update((s) => renameGroup(s, from, to)),
+    retainGroups: (keys: ReadonlySet<string>) => store.update((s) => retainGroups(s, keys)),
     setInboxFilter: (id: string | null) => store.update((s) => setInboxFilter(s, id)),
     retainWorkspaces: (ids: ReadonlySet<string>) => store.update((s) => retainWorkspaces(s, ids)),
   };

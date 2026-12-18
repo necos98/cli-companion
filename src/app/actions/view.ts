@@ -8,7 +8,9 @@ import { navStore, sessionsInView } from "../../stores/nav";
 import type { CodeTab, WorkspaceSection } from "../../stores/nav";
 import { tabsStore } from "../../stores/tabs";
 import { uiStore } from "../../stores/ui";
+import { workspacesStore } from "../../stores/workspaces";
 import type { TasksManagerIntent } from "../../lib/taskViews";
+import { groupKeyOf } from "../../lib/workspaceGroups";
 import { loadBoard } from "../boards";
 
 /** Durata dell'avviso temporaneo nella sidebar. */
@@ -23,12 +25,18 @@ export function showNotice(text: string): void {
   noticeTimer = setTimeout(() => uiStore.setNotice(null), NOTICE_MS);
 }
 
+/** Rende visibile un workspace nella sidebar, anche se il suo gruppo è chiuso. */
+function revealWorkspace(id: string): void {
+  const ws = workspacesStore.get(id);
+  navStore.reveal(id, ws ? groupKeyOf(ws) : null);
+}
+
 /**
  * Un terminale messo a fuoco (o appena aperto) riporta alle sessioni del suo workspace: la sezione
  * Sessioni si apre e il focus "senza gruppo" decade.
  */
 export function showTerminalsOf(owner: string | undefined): void {
-  if (owner) navStore.expand(owner);
+  if (owner) revealWorkspace(owner);
   navStore.showWorkspace("sessions");
   layoutStore.focusWorkspace(null);
 }
@@ -54,10 +62,10 @@ export function selectWorkspace(id: string): void {
   layoutStore.apply((l) => selectGroup(l, id));
 }
 
-/** Apre un workspace (sulla sezione data, altrimenti su quella aperta l'ultima volta) e lo apre nella sidebar. */
+/** Apre un workspace (sulla sezione data o su quella aperta l'ultima volta) e lo rende visibile nella sidebar. */
 export function openWorkspace(id: string, section?: WorkspaceSection): void {
   selectWorkspace(id);
-  navStore.expand(id);
+  revealWorkspace(id);
   navStore.showWorkspace(section);
   if (section === "tasks") loadBoard(id);
 }
@@ -88,6 +96,11 @@ export function setInboxFilter(id: string | null): void {
 /** Apre o chiude un workspace nell'albero della sidebar. */
 export function toggleExpanded(id: string): void {
   navStore.toggleExpanded(id);
+}
+
+/** Apre o chiude un gruppo nella sidebar. */
+export function toggleGroup(key: string): void {
+  navStore.toggleGroup(key);
 }
 
 /**

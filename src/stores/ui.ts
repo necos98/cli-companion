@@ -18,6 +18,8 @@ export interface UiState {
   addWorkspaceOpen: boolean;
   /** Workspace di cui si sta cambiando la cartella (dialogo "Cambia cartella"); `null` = chiuso. */
   locationWorkspaceId: string | null;
+  /** Workspace da cui si è scelto "Nuovo gruppo…" (dialogo del gruppo nuovo); `null` = chiuso. */
+  newGroupWorkspaceId: string | null;
   settings: SettingsState;
   /** Palette dei comandi aperta. */
   paletteOpen: boolean;
@@ -36,6 +38,7 @@ export interface UiState {
 export const INITIAL_UI: UiState = {
   addWorkspaceOpen: false,
   locationWorkspaceId: null,
+  newGroupWorkspaceId: null,
   settings: { open: false, tab: DEFAULT_SETTINGS_TAB },
   paletteOpen: false,
   managerIntent: null,
@@ -48,7 +51,13 @@ export const INITIAL_UI: UiState = {
 
 /** Un dialogo è aperto: le scorciatoie globali non fanno nulla. */
 export function modalOpen(s: UiState): boolean {
-  return s.settings.open || s.addWorkspaceOpen || s.locationWorkspaceId !== null || s.paletteOpen;
+  return (
+    s.settings.open ||
+    s.addWorkspaceOpen ||
+    s.locationWorkspaceId !== null ||
+    s.newGroupWorkspaceId !== null ||
+    s.paletteOpen
+  );
 }
 
 export function setAddWorkspaceOpen(s: UiState, open: boolean): UiState {
@@ -58,6 +67,11 @@ export function setAddWorkspaceOpen(s: UiState, open: boolean): UiState {
 /** Apre il dialogo "Cambia cartella" sul workspace `id`, o lo chiude con `null`. */
 export function setLocationWorkspace(s: UiState, id: string | null): UiState {
   return s.locationWorkspaceId === id ? s : { ...s, locationWorkspaceId: id };
+}
+
+/** Apre il dialogo "Nuovo gruppo" a partire dal workspace `id`, o lo chiude con `null`. */
+export function setNewGroupWorkspace(s: UiState, id: string | null): UiState {
+  return s.newGroupWorkspaceId === id ? s : { ...s, newGroupWorkspaceId: id };
 }
 
 /** Apre le Impostazioni su una pagina (e su un workspace, per quelle per-workspace). */
@@ -113,6 +127,7 @@ export function createUiStore() {
     ...store,
     setAddWorkspaceOpen: (open: boolean) => store.update((s) => setAddWorkspaceOpen(s, open)),
     setLocationWorkspace: (id: string | null) => store.update((s) => setLocationWorkspace(s, id)),
+    setNewGroupWorkspace: (id: string | null) => store.update((s) => setNewGroupWorkspace(s, id)),
     openSettings: (tab: SettingsTab, workspaceId?: string) => store.update((s) => openSettings(s, tab, workspaceId)),
     closeSettings: () => store.update(closeSettings),
     requestManager: (intent?: Omit<TasksManagerIntent, "nonce">) => store.update((s) => requestManager(s, intent)),

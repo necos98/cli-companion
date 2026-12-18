@@ -6,14 +6,19 @@ import {
   expand,
   goHome,
   goInbox,
+  openGroup,
   parseNav,
+  renameGroup,
+  retainGroups,
   retainWorkspaces,
+  reveal,
   sessionsInView,
   setCodeTab,
   setInboxFilter,
   showWorkspace,
   toSessionNav,
   toggleExpanded,
+  toggleGroup,
 } from "../src/stores/nav.ts";
 
 describe("nav: viste e sezioni", () => {
@@ -75,6 +80,40 @@ describe("nav: albero della sidebar", () => {
   });
 });
 
+describe("nav: gruppi della sidebar", () => {
+  const closed = (...keys) => keys.reduce(toggleGroup, INITIAL_NAV);
+
+  it("un gruppo nasce aperto; la freccia chiude e riapre solo il suo", () => {
+    assert.deepEqual(INITIAL_NAV.closedGroups, []);
+    const s = closed("alfa", "beta");
+    assert.deepEqual(s.closedGroups, ["alfa", "beta"]);
+    assert.deepEqual(toggleGroup(s, "alfa").closedGroups, ["beta"]);
+    assert.equal(openGroup(s, "gamma"), s);
+  });
+
+  it("rendere visibile un workspace apre anche il suo gruppo, e solo quello", () => {
+    const s = reveal(closed("alfa", "beta"), "w1", "alfa");
+    assert.deepEqual([s.expanded, s.closedGroups], [["w1"], ["beta"]]);
+    assert.equal(reveal(s, "w1", "alfa"), s, "già visibile: stesso stato");
+    const free = reveal(closed("alfa"), "w2", null);
+    assert.deepEqual([free.expanded, free.closedGroups], [["w2"], ["alfa"]]);
+  });
+
+  it("un gruppo rinominato resta chiuso o aperto com'era", () => {
+    const s = closed("alfa", "beta");
+    assert.deepEqual(renameGroup(s, "alfa", "gamma").closedGroups, ["beta", "gamma"]);
+    assert.deepEqual(renameGroup(s, "alfa", "beta").closedGroups, ["beta"], "senza doppioni");
+    assert.equal(renameGroup(s, "gamma", "delta"), s, "aperto: resta aperto");
+    assert.equal(renameGroup(s, "alfa", "alfa"), s);
+  });
+
+  it("i gruppi che non ci sono più si dimenticano", () => {
+    const s = closed("alfa", "beta");
+    assert.deepEqual(retainGroups(s, new Set(["beta"])).closedGroups, ["beta"]);
+    assert.equal(retainGroups(s, new Set(["alfa", "beta", "gamma"])), s);
+  });
+});
+
 describe("nav: salvataggio con la sessione", () => {
   it("roundtrip con il workspace mostrato: la vista riparte sempre dalla Home", () => {
     const s = setCodeTab(expand(showWorkspace(INITIAL_NAV, "code"), "w1"), "files");
@@ -85,6 +124,7 @@ describe("nav: salvataggio con la sessione", () => {
       codeTab: "files",
       workspaceId: "w1",
       expanded: ["w1"],
+      closedGroups: [],
     });
     const back = parseNav(JSON.parse(JSON.stringify(saved)), ["w1", "w2"]);
     assert.deepEqual(back, { nav: { ...s, view: "home" }, workspaceId: "w1" });
@@ -108,6 +148,21 @@ describe("nav: salvataggio con la sessione", () => {
     for (const raw of [undefined, null, "x", 5, []]) {
       assert.deepEqual(parseNav(raw, ["w1"]), { nav: INITIAL_NAV, workspaceId: null }, String(raw));
     }
+  });
+
+  it("i gruppi chiusi si ricordano; quelli che non esistono più e i valori non validi si scartano", () => {
+    const saved = toSessionNav(toggleGroup(toggleGroup(INITIAL_NAV, "alfa"), "sparito"), null);
+    const back = parseNav(JSON.parse(JSON.stringify(saved)), ["w1"], new Set(["alfa", "beta"]));
+    assert.deepEqual(back.nav.closedGroups, ["alfa"]);
+    const broken = { ...saved, closedGroups: ["beta", 3, null, "beta"] };
+    assert.deepEqual(parseNav(broken, ["w1"], new Set(["beta"])).nav.closedGroups, ["beta"]);
+    assert.deepEqual(parseNav({ ...saved, closedGroups: "alfa" }, [], new Set(["alfa"])).nav.closedGroups, []);
+  });
+
+  it("una sessione salvata prima dei gruppi li trova tutti aperti", () => {
+    const old = { view: "home", section: "tasks", codeTab: "git", workspaceId: "w1", expanded: ["w1"] };
+    const back = parseNav(old, ["w1"], new Set(["alfa"]));
+    assert.deepEqual(back.nav, { ...INITIAL_NAV, section: "tasks", expanded: ["w1"] });
   });
 
   it("valori sconosciuti tornano a quelli iniziali; workspace inesistenti si scartano", () => {

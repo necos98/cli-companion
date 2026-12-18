@@ -6,108 +6,22 @@ import { useAllSessions } from "../../hooks/useSessions";
 import { useStore } from "../../hooks/useStore";
 import { useActivitySignals } from "../../hooks/useWorkspaceActivity";
 import { useWorkspaceSearch } from "../../hooks/useWorkspaceSearch";
-import { displayStatus, queuedTasks, runningTasks, standbyTasks } from "../../lib/board";
-import type { BoardView } from "../../lib/board";
+import { runningTasks } from "../../lib/board";
 import { globalQueue } from "../../lib/globalQueue";
-import { homeLead, nextText, overviewStats, waitingText } from "../../lib/overview";
+import { homeLead, overviewStats } from "../../lib/overview";
 import { isGlobalQueue } from "../../lib/schedule";
-import { statusWord } from "../../lib/status";
-import { runningElapsed } from "../../lib/taskPanel";
-import type { Workspace } from "../../lib/tauri";
 import { cn } from "../../lib/utils";
-import { NO_ACTIVITY, workspaceActivity } from "../../lib/workspaceActivity";
-import type { ActivitySignal } from "../../lib/workspaceActivity";
+import { groupsIn, listedIn, ungroupedIn } from "../../lib/workspaceGroups";
 import { boardsStore } from "../../stores/boards";
 import type { SidebarTerminal } from "../../stores/selectors";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
-import ActivityDot from "../ActivityDot";
-import StatusDot from "../StatusDot";
 import StatusState from "../StatusState";
-import WorkspaceFavicon from "../WorkspaceFavicon";
 import WorkspaceSearchBar from "../WorkspaceSearchBar";
-import WorkspaceUserLabel from "../WorkspaceUserLabel";
 import { usePanelNow } from "../tasks/usePanelNow";
 import GlobalQueue from "./GlobalQueue";
+import WorkspaceSections from "./WorkspaceSections";
 
 const SECTION_TITLE = "mb-2.5 text-[11px] font-medium uppercase tracking-[0.07em] text-faint";
-
-/**
- * Scheda di un workspace: favicon del progetto (o la sua icona, se no le iniziali), nome e pallino di attività
- * con le sue parole (o quante cose aspettano l'utente), task in corso, cosa parte dopo e utente git. Un
- * task al lavoro ha la parola ma non il pallino: accanto a quello del workspace sarebbero due colori per lo
- * stesso stato.
- */
-function WorkspaceCard({
-  ws,
-  board,
-  waiting,
-  signal,
-  now,
-}: {
-  ws: Workspace;
-  board: BoardView | undefined;
-  waiting: number;
-  signal: ActivitySignal;
-  now: number;
-}) {
-  const running = board ? runningTasks(board) : [];
-  const queued = board ? queuedTasks(board) : [];
-  const held = board ? standbyTasks(board).length : 0;
-  const activity = workspaceActivity(signal, now);
-  return (
-    <button
-      type="button"
-      onClick={() => openWorkspace(ws.id, "tasks")}
-      className="flex flex-col gap-2.5 rounded-[10px] border bg-base p-3.5 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-    >
-      <span className="flex items-center gap-2 font-semibold">
-        <WorkspaceFavicon workspaceId={ws.id} fallback="initials" name={ws.name} />
-        <span className="min-w-0 truncate">{ws.name}</span>
-        {activity && <ActivityDot state={activity.state} label={activity.label} />}
-        {waiting > 0 ? (
-          <span className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-status-attention/15 px-2 py-0.5 text-[11.5px] font-normal text-status-attention">
-            <StatusDot tone="wait" />
-            {waitingText(waiting)}
-          </span>
-        ) : (
-          activity && (
-            // Nascosto agli screen reader: le stesse parole sono già l'etichetta del pallino.
-            <span aria-hidden="true" className="ml-auto whitespace-nowrap text-[11px] font-normal text-faint">
-              {activity.label}
-            </span>
-          )
-        )}
-      </span>
-      <span className="flex flex-col gap-1 text-[12.5px] text-text-secondary">
-        {running.length > 0 ? (
-          running.map((t) => {
-            const waits = displayStatus(t) === "question" || displayStatus(t) === "attention";
-            return (
-              <span key={t.id} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">
-                  #{t.id} {t.title}
-                </span>
-                {waits ? (
-                  <StatusState tone="wait" />
-                ) : (
-                  <span className="whitespace-nowrap text-[11px] text-status-running">
-                    {statusWord("run", runningElapsed(t, now))}
-                  </span>
-                )}
-              </span>
-            );
-          })
-        ) : (
-          <span className="text-faint">{board?.paused ? "Coda in pausa" : "Nessun worker al lavoro"}</span>
-        )}
-      </span>
-      <span className="flex items-center gap-3 border-t pt-2 text-xs text-faint">
-        <span className="min-w-0 flex-1 truncate">{nextText(queued, held)}</span>
-        <WorkspaceUserLabel workspaceId={ws.id} className="max-w-[45%]" />
-      </span>
-    </button>
-  );
-}
 
 function SessionsTable({ sessions, names }: { sessions: SidebarTerminal[]; names: Map<string, string> }) {
   if (sessions.length === 0) return <p className="text-[13px] text-faint">Nessuna sessione aperta.</p>;
@@ -152,8 +66,8 @@ function SessionsTable({ sessions, names }: { sessions: SidebarTerminal[]; names
 /**
  * Home, la vista con cui si apre l'app: in testa una frase ("3 cose aspettano te. 2 agenti al lavoro in 2
  * workspace."), poi i workspace con i task in corso e il prossimo in coda, e le sessioni aperte di tutti i
- * workspace (un clic porta alla sessione). I workspace si cercano per nome, cartella o utente git e si
- * filtrano per attività e per utente.
+ * workspace (un clic porta alla sessione). I workspace stanno in una sezione per gruppo, poi quelli senza; si
+ * cercano per nome, cartella, utente git o gruppo e si filtrano per attività e per utente.
  * Con la coda globale (App › Orari) anche la coda unica di tutti i workspace, da riordinare qui. Sostituisce
  * la vista Globale.
  */
@@ -161,11 +75,15 @@ function HomeView() {
   const workspaces = useStore(workspacesStore, visibleWorkspaces);
   const now = usePanelNow(true);
   const signals = useActivitySignals();
-  const { query, setQuery, filters, setFilters, knownUsers, shown, emptyMessage } = useWorkspaceSearch(
+  const { query, setQuery, filters, setFilters, knownUsers, blocks, emptyMessage } = useWorkspaceSearch(
     workspaces,
     signals,
     now,
   );
+  const groups = groupsIn(blocks);
+  const ungrouped = ungroupedIn(blocks);
+  // Invio nella ricerca apre la prima scheda: qui i gruppi vengono prima degli altri.
+  const first = listedIn(groups)[0] ?? ungrouped[0];
   const boards = useStore(boardsStore, (s) => s.boards);
   const sessions = useAllSessions();
   const counts = useInboxCounts();
@@ -206,28 +124,24 @@ function HomeView() {
               filters={filters}
               onFiltersChange={setFilters}
               knownUsers={knownUsers}
-              onSubmit={() => shown[0] && openWorkspace(shown[0].id, "tasks")}
+              onSubmit={() => first && openWorkspace(first.id, "tasks")}
               className="ml-auto w-full max-w-[280px]"
             />
           )}
         </div>
         {workspaces.length === 0 ? (
           <p className="text-[13px] text-faint">Nessun workspace. Aggiungine uno con + nella sidebar.</p>
-        ) : shown.length === 0 ? (
+        ) : blocks.length === 0 ? (
           <p className="text-[13px] text-faint">{emptyMessage}</p>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-            {shown.map((ws) => (
-              <WorkspaceCard
-                key={ws.id}
-                ws={ws}
-                board={boards[ws.id]}
-                waiting={counts.byWorkspace[ws.id] ?? 0}
-                signal={signals[ws.id] ?? NO_ACTIVITY}
-                now={now}
-              />
-            ))}
-          </div>
+          <WorkspaceSections
+            groups={groups}
+            ungrouped={ungrouped}
+            boards={boards}
+            waiting={counts.byWorkspace}
+            signals={signals}
+            now={now}
+          />
         )}
       </section>
 

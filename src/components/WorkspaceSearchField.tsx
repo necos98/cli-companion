@@ -12,8 +12,8 @@ interface WorkspaceSearchFieldProps {
 }
 
 /**
- * Campo "Cerca workspace" della sidebar e della Home: filtra per nome, cartella o utente git mentre si
- * scrive, Invio apre il primo risultato, Esc (o la ×) svuota il campo. Lo stato lo tiene chi lo usa.
+ * Campo "Cerca workspace" della sidebar e della Home: filtra per nome, cartella, utente git o
+ * gruppo mentre si scrive, Invio apre il primo risultato, Esc (o la ×) svuota il campo. Lo stato lo tiene chi lo usa.
  */
 export default function WorkspaceSearchField({ value, onChange, onSubmit, className }: WorkspaceSearchFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);

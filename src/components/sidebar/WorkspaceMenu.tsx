@@ -9,6 +9,7 @@ import {
 } from "../ui/dropdown-menu";
 import type { Workspace } from "../../lib/tauri";
 import { cn } from "../../lib/utils";
+import GroupSubmenu from "./GroupSubmenu";
 import LaunchItems from "./LaunchItems";
 import { changeLocation, manageLaunches } from "./actions";
 import { sidebarStore } from "./sidebarState";
@@ -42,6 +43,7 @@ function WorkspaceMenu({ ws }: { ws: Workspace }) {
         <DropdownMenuItem onSelect={() => changeLocation(ws)} className={MENU_ITEM}>
           Cambia cartella…
         </DropdownMenuItem>
+        <GroupSubmenu ws={ws} />
         <DropdownMenuItem onSelect={() => sidebarStore.askArchive(ws.id)} className={MENU_ITEM}>
           Archivia
         </DropdownMenuItem>

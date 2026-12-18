@@ -2,22 +2,20 @@
 // conferme, operazione in corso, errore e trascinamento (i workspace aperti
 // nell'albero stanno in `stores/nav.ts`, salvati con la sessione). Ogni
 // transizione ritorna lo stesso stato se non cambia nulla; le righe leggono
-// solo la propria fetta (`rowView`).
+// solo la propria fetta (`rowView`). Una riga è un workspace (il suo id) o un
+// gruppo (`groupRowId`).
 
 import { createStore } from "../../lib/store.ts";
-import type { DropPosition } from "../../lib/workspaceOrder.ts";
-
-export interface DropTarget {
-  id: string;
-  pos: DropPosition;
-}
+import type { DropPosition, DropTarget } from "../../lib/workspaceOrder.ts";
 
 export interface SidebarState {
   editingId: string | null;
   editingName: string;
+  /** Gruppo esistente che ha già il nome scritto: si chiede se unirli. */
+  mergeName: string | null;
   confirmingId: string | null;
   archivingId: string | null;
-  /** Workspace con un'operazione di rinomina/rimozione/archiviazione in corso. */
+  /** Riga con un'operazione di rinomina/rimozione/archiviazione/scioglimento in corso. */
   busyId: string | null;
   /** Errore dell'ultima operazione, mostrato nell'intestazione della lista. */
   error: string | null;
@@ -29,6 +27,7 @@ export interface SidebarState {
 export const INITIAL_SIDEBAR: SidebarState = {
   editingId: null,
   editingName: "",
+  mergeName: null,
   confirmingId: null,
   archivingId: null,
   busyId: null,
@@ -45,18 +44,30 @@ function patch(s: SidebarState, changes: Partial<SidebarState>): SidebarState {
 
 /** Avvia la rinomina: azzera errore e conferme di qualsiasi riga. */
 export function startEdit(s: SidebarState, id: string, name: string): SidebarState {
-  return patch(s, { error: null, confirmingId: null, archivingId: null, editingId: id, editingName: name });
+  return patch(s, {
+    error: null,
+    confirmingId: null,
+    archivingId: null,
+    editingId: id,
+    editingName: name,
+    mergeName: null,
+  });
 }
 
 export function setEditingName(s: SidebarState, name: string): SidebarState {
-  return patch(s, { editingName: name });
+  return patch(s, { editingName: name, mergeName: null });
+}
+
+/** Il nome scritto è di un altro gruppo (`name`): serve una conferma per unirli. Cambiare il nome la annulla. */
+export function askMerge(s: SidebarState, name: string): SidebarState {
+  return patch(s, { mergeName: name });
 }
 
 export function stopEdit(s: SidebarState): SidebarState {
-  return patch(s, { editingId: null });
+  return patch(s, { editingId: null, mergeName: null });
 }
 
-/** Chiede conferma della rimozione (esclude quella dell'archiviazione). */
+/** Chiede conferma della rimozione, o dello scioglimento di un gruppo (esclude quella dell'archiviazione). */
 export function askRemove(s: SidebarState, id: string): SidebarState {
   return patch(s, { error: null, archivingId: null, confirmingId: id });
 }
@@ -74,7 +85,7 @@ export function cancelArchive(s: SidebarState): SidebarState {
   return patch(s, { archivingId: null });
 }
 
-/** Inizia un'operazione sul workspace: errore azzerato, pulsanti disabilitati. */
+/** Inizia un'operazione sulla riga: errore azzerato, pulsanti disabilitati. */
 export function beginBusy(s: SidebarState, id: string): SidebarState {
   return patch(s, { busyId: id, error: null });
 }
@@ -129,6 +140,7 @@ export function createSidebarStore() {
     ...store,
     startEdit: (id: string, name: string) => store.update((s) => startEdit(s, id, name)),
     setEditingName: (name: string) => store.update((s) => setEditingName(s, name)),
+    askMerge: (name: string) => store.update((s) => askMerge(s, name)),
     stopEdit: () => store.update(stopEdit),
     askRemove: (id: string) => store.update((s) => askRemove(s, id)),
     askArchive: (id: string) => store.update((s) => askArchive(s, id)),

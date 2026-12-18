@@ -6,25 +6,28 @@ import { useStore } from "../../hooks/useStore";
 import { useViewWorkspaceId } from "../../hooks/useView";
 import { useActivitySignals } from "../../hooks/useWorkspaceActivity";
 import { useWorkspaceSearch } from "../../hooks/useWorkspaceSearch";
+import { groupKeys, listedIn } from "../../lib/workspaceGroups";
 import { navStore } from "../../stores/nav";
 import { uiStore } from "../../stores/ui";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
 import { usePanelNow } from "../tasks/usePanelNow";
 import WorkspaceSearchBar from "../WorkspaceSearchBar";
+import GroupSection from "./GroupSection";
+import ListEnd from "./ListEnd";
 import WorkspaceRow from "./WorkspaceRow";
 import { sidebarStore } from "./sidebarState";
 import { ICON_BTN } from "./styles";
 
 /**
- * Albero dei workspace con intestazione, ricerca, filtri e avvisi: workspace → sessioni. Le righe leggono da
- * sole i propri dati: qui cambia solo l'elenco (aggiunta, rimozione, ordine, ricerca, filtri).
+ * Albero dei workspace con intestazione, ricerca, filtri e avvisi: gruppo → workspace → sessioni. Le righe leggono da
+ * sole i propri dati: qui cambia solo l'elenco (aggiunta, rimozione, ordine, gruppi, ricerca, filtri).
  */
 function Sidebar() {
   const workspaces = useStore(workspacesStore, visibleWorkspaces);
   // Un solo orologio per l'attività dei workspace e i tempi delle sessioni di tutte le righe.
   const now = usePanelNow(true);
   const signals = useActivitySignals();
-  const { query, setQuery, filters, setFilters, knownUsers, shown, emptyMessage } = useWorkspaceSearch(
+  const { query, setQuery, filters, setFilters, knownUsers, blocks, narrowed, emptyMessage } = useWorkspaceSearch(
     workspaces,
     signals,
     now,
@@ -39,10 +42,13 @@ function Sidebar() {
     if (shownId) navStore.expand(shownId);
   }, [shownId]);
 
-  // Via dall'albero (e dal filtro di "In attesa di te") i workspace rimossi o archiviati.
+  // Via dall'albero (e dal filtro di "In attesa di te") i workspace rimossi o archiviati e i gruppi rimasti senza.
   useEffect(() => {
     navStore.retainWorkspaces(new Set(workspaces.map((w) => w.id)));
+    navStore.retainGroups(groupKeys(workspaces));
   }, [workspaces]);
+
+  const [first] = listedIn(blocks);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -66,7 +72,7 @@ function Sidebar() {
           filters={filters}
           onFiltersChange={setFilters}
           knownUsers={knownUsers}
-          onSubmit={() => shown[0] && openWorkspace(shown[0].id)}
+          onSubmit={() => first && openWorkspace(first.id)}
           className="mx-2 mb-1.5"
         />
       )}
@@ -79,12 +85,17 @@ function Sidebar() {
             Nessun workspace. Aggiungi una cartella per iniziare.
           </p>
         )}
-        {workspaces.length > 0 && shown.length === 0 && (
+        {workspaces.length > 0 && blocks.length === 0 && (
           <p className="mt-2 px-2 text-[13px] text-muted-foreground">{emptyMessage}</p>
         )}
-        {shown.map((ws) => (
-          <WorkspaceRow key={ws.id} ws={ws} now={now} />
-        ))}
+        {blocks.map((block) =>
+          block.kind === "group" ? (
+            <GroupSection key={block.key} group={block} signals={signals} now={now} forceOpen={narrowed} />
+          ) : (
+            <WorkspaceRow key={block.ws.id} ws={block.ws} now={now} />
+          ),
+        )}
+        {blocks.length > 0 && <ListEnd />}
       </div>
     </div>
   );

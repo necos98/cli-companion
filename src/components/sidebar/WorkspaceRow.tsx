@@ -12,47 +12,40 @@ import ActivityDot from "../ActivityDot";
 import WorkspaceFavicon from "../WorkspaceFavicon";
 import WorkspaceUserLabel from "../WorkspaceUserLabel";
 import { ArchiveConfirm, RemoveConfirm } from "./ConfirmBars";
+import DropLine from "./DropLine";
 import RenameForm from "./RenameForm";
 import SessionRow from "./SessionRow";
 import WaitCount from "./WaitCount";
 import WorkspaceMenu from "./WorkspaceMenu";
-import { openFolder } from "./actions";
-import { ICON_BTN, SELECTED } from "./styles";
+import { openFolder, saveEdit } from "./actions";
+import { HOVER_ACTION, ICON_BTN, SELECTED } from "./styles";
 import { useRowExpanded, useRowPlace, useRowSessions, useRowView } from "./useWorkspaceRow";
 import { useWorkspaceReorder } from "./useWorkspaceReorder";
-
-/** Azioni che compaiono al passaggio del mouse (e restano raggiungibili da tastiera). */
-const HOVER_ACTION = "opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
 /**
  * Un workspace nell'albero della sidebar: freccia per aprirlo o chiuderlo (anche più d'uno insieme), favicon
  * del progetto (o l'icona della cartella) e nome con sotto l'utente git (apre il workspace), pallino di
  * attività, contatore ambra di ciò che aspetta l'utente, "apri la cartella" e menu ⋯ al passaggio del mouse;
- * aperto, le sue sessioni (prima le tue, poi i worker). Legge dagli archivi solo ciò che gli serve.
+ * aperto, le sue sessioni (prima le tue, poi i worker). Legge dagli archivi solo ciò che gli serve. `grouped`: sta
+ * dentro un gruppo.
  */
-function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
+function WorkspaceRow({ ws, now, grouped = false }: { ws: Workspace; now: number; grouped?: boolean }) {
   const view = useRowView(ws.id);
   const expanded = useRowExpanded(ws.id);
   const sessions = useRowSessions(ws.id);
   const place = useRowPlace(ws.id);
   const waiting = useWorkspaceInboxCount(ws.id);
   const activity = workspaceActivity(useActivitySignal(ws.id), now);
-  const reorder = useWorkspaceReorder(ws.id);
+  const reorder = useWorkspaceReorder(ws.id, grouped);
 
-  if (view.editing) return <RenameForm id={ws.id} busy={view.busy} />;
+  if (view.editing) {
+    return <RenameForm label="Nome workspace" busy={view.busy} onSave={() => void saveEdit(ws.id)} />;
+  }
 
   const path = workspaceFolderPath(ws);
   return (
     <div role="group" aria-label={ws.name} {...reorder} className={cn("relative", view.dragging && "opacity-50")}>
-      {view.drop && (
-        <span
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute left-1 right-1 h-0.5 rounded bg-foreground",
-            view.drop === "before" ? "-top-[1px]" : "-bottom-[1px]",
-          )}
-        />
-      )}
+      <DropLine drop={view.drop} />
       <div
         className={cn(
           "group/line relative flex items-center rounded-md transition-colors",

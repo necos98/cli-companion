@@ -21,6 +21,7 @@ function rustCommands() {
     "workspaces/defaults.rs",
     "workspaces/launches.rs",
     "workspaces/explorer.rs",
+    "workspaces/groups.rs",
     "workspaces/open_with.rs",
     "workspaces/location.rs",
     "wsl.rs",

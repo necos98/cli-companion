@@ -69,17 +69,21 @@ function matchesUsers(users: readonly GitUser[] | undefined, filters: WorkspaceF
  * Workspace che passano ricerca e filtri, nell'ordine scelto dall'utente. Senza testo né filtri: lo stesso
  * elenco (stesso riferimento).
  */
-export function shownWorkspaces<T extends { id: string; name: string; path: string }>(
+export function shownWorkspaces<T extends { id: string; name: string; path: string; group?: string }>(
   workspaces: readonly T[],
   query: string,
   filters: WorkspaceFilters,
   { signals, users, now }: FilterData,
 ): readonly T[] {
-  let shown = filterWorkspaces(workspaces, query, (ws) => usersSearchText(users[ws.id]));
+  let shown = filterWorkspaces(workspaces, query, (ws) => `${usersSearchText(users[ws.id])} ${ws.group ?? ""}`);
   if (filters.active) shown = shown.filter((ws) => activityState(signals[ws.id] ?? NO_ACTIVITY, now) !== null);
   if (filtersByUser(filters)) shown = shown.filter((ws) => matchesUsers(users[ws.id], filters));
   return shown;
 }
+
+/** Ricerca o filtri attivi: l'elenco può essere più corto di quello completo. */
+export const isNarrowed = (query: string, filters: WorkspaceFilters): boolean =>
+  query.trim() !== "" || activeFilters(filters).length > 0;
 
 /** Gli utenti scelti nel filtro che nessun workspace ha più (identità cambiata, workspace rimosso). */
 export const missingUsers = (filters: WorkspaceFilters, known: readonly GitUser[]): GitUser[] =>

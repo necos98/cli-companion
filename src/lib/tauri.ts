@@ -197,6 +197,21 @@ export const api = {
   /** Nuovo ordine dei workspace visibili; il backend accoda gli altri. Restituisce l'elenco completo. */
   reorderWorkspaces: (ids: string[]) => invoke<Workspace[]>("reorder_workspaces", { ids }),
 
+  /** Sposta un workspace: gruppo (`null` = nessuno) e ordine con un solo salvataggio. Restituisce l'elenco completo. */
+  moveWorkspace: (id: string, group: string | null, ids: string[]) =>
+    invoke<Workspace[]>("move_workspace", { id, group, ids }),
+
+  /** Mette più workspace in un gruppo (`null` li toglie dal loro). Restituisce l'elenco completo. */
+  setWorkspacesGroup: (ids: string[], group: string | null) =>
+    invoke<Workspace[]>("set_workspaces_group", { ids, group }),
+
+  /** Rinomina un gruppo; con il nome di un altro gruppo serve `merge`, che li unisce. */
+  renameWorkspaceGroup: (from: string, to: string, merge: boolean) =>
+    invoke<Workspace[]>("rename_workspace_group", { from, to, merge }),
+
+  /** Scioglie un gruppo: i workspace restano. */
+  dissolveWorkspaceGroup: (name: string) => invoke<Workspace[]>("dissolve_workspace_group", { name }),
+
   setWorkspaceArchived: (workspaceId: string, archived: boolean) =>
     invoke<Workspace>("set_workspace_archived", { workspaceId, archived }),
 

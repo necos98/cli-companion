@@ -62,8 +62,8 @@ export interface SessionGroup {
 
 /**
  * Navigazione salvata con la sessione: vista (Home, In attesa di te, workspace), sezione del workspace,
- * workspace mostrato e workspace aperti nella sidebar. La valida `parseNav` (stores/nav.ts); assente
- * nelle sessioni scritte prima della 0.32.
+ * workspace mostrato, workspace aperti e gruppi chiusi nella sidebar. La valida `parseNav` (stores/nav.ts);
+ * assente nelle sessioni scritte prima della 0.32.
  */
 export interface SessionNav {
   view: string;
@@ -71,6 +71,8 @@ export interface SessionNav {
   codeTab: string;
   workspaceId: string | null;
   expanded: string[];
+  /** Chiavi dei gruppi chiusi; assente nelle sessioni salvate prima dei gruppi. */
+  closedGroups?: string[];
 }
 
 export interface SessionData {

@@ -58,6 +58,11 @@ repos?: { [key in string]: RepoConfig },
  */
 archived?: boolean, 
 /**
+ * Gruppo con cui si raccolgono i workspace in sidebar e Home (`None` = nessuno):
+ * solo visivo, esiste finche' un workspace lo nomina. Vedi `groups`.
+ */
+group?: string, 
+/**
  * Strato Progetto (roadmap, obiettivi, backlog, decisioni) acceso; spento, i
  * dati gia' salvati restano su disco. Vedi docs/PROJECT.MD.
  */

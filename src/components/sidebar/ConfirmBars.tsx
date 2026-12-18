@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Button } from "../ui/button";
-import { confirmArchive, confirmRemove } from "./actions";
+import { confirmArchive, confirmDissolve, confirmRemove } from "./actions";
 import { sidebarStore } from "./sidebarState";
 
 /** Conferma della rimozione del workspace. */
@@ -14,6 +14,23 @@ export const RemoveConfirm = memo(function RemoveConfirm({ id, busy }: { id: str
       <Button size="sm" variant="secondary" onClick={() => sidebarStore.cancelRemove()}>
         No
       </Button>
+    </div>
+  );
+});
+
+/** Conferma dello scioglimento di un gruppo: i suoi workspace restano. */
+export const DissolveConfirm = memo(function DissolveConfirm({ name, busy }: { name: string; busy: boolean }) {
+  return (
+    <div className="flex flex-col gap-1.5 px-2.5 pb-1.5 pt-1">
+      <span className="text-xs">Sciogliere il gruppo {name}? I workspace restano, senza gruppo.</span>
+      <div className="flex items-center gap-1.5">
+        <Button size="sm" disabled={busy} onClick={() => void confirmDissolve(name)}>
+          Sì
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => sidebarStore.cancelRemove()}>
+          No
+        </Button>
+      </div>
     </div>
   );
 });
