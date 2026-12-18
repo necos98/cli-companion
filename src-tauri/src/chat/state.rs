@@ -5,6 +5,7 @@
 use super::limits::{MAX_ITEMS, MAX_TEXT_BYTES};
 use super::model::{ChatEvent, ChatItem, ChatSessionUsage, PermissionDecision, PermissionState};
 use super::normalize::{cut, is_valid_id, normalize};
+use super::question::{QuestionRequest, QuestionState};
 use std::collections::HashMap;
 
 #[derive(Debug, Default)]
@@ -24,6 +25,10 @@ fn streaming_text(item: &mut ChatItem) -> Option<(&mut String, &mut bool)> {
         }
         _ => None,
     }
+}
+
+fn is_answered_question(item: &ChatItem) -> bool {
+    matches!(item, ChatItem::Question { state: QuestionState::Answered { .. }, .. })
 }
 
 impl ChatState {
@@ -74,9 +79,23 @@ impl ChatState {
         &self.items
     }
 
-    /// Una richiesta di permesso aspetta ancora una risposta.
-    pub fn has_open_permission(&self) -> bool {
-        self.items.iter().any(|item| matches!(item, ChatItem::Permission { state: PermissionState::Open, .. }))
+    /// La domanda `id`, se aspetta ancora una risposta dalla chat.
+    pub fn open_question(&self, id: &str) -> Option<&QuestionRequest> {
+        match self.items.get(*self.index.get(id)?)? {
+            ChatItem::Question { request, state: QuestionState::Open, .. } => Some(request),
+            _ => None,
+        }
+    }
+
+    /// Un permesso o una domanda aspetta ancora una risposta dalla chat.
+    pub fn has_open_request(&self) -> bool {
+        self.items.iter().any(|item| {
+            matches!(
+                item,
+                ChatItem::Permission { state: PermissionState::Open, .. }
+                    | ChatItem::Question { state: QuestionState::Open, .. }
+            )
+        })
     }
 
     /// Dopo la fine dell'ultimo turno non e' cominciato altro. Una storia riletta puo' non
@@ -125,7 +144,8 @@ impl ChatState {
             return Vec::new();
         }
         match self.index.get(item.id()) {
-            Some(&at) if self.items[at] == item => Vec::new(),
+            // Cio' che l'utente ha risposto resta: lo stesso fatto torna anche dalla sorgente, piu' povero.
+            Some(&at) if self.items[at] == item || is_answered_question(&self.items[at]) => Vec::new(),
             Some(&at) => {
                 self.items[at] = item.clone();
                 vec![ChatEvent::Upsert { item }]

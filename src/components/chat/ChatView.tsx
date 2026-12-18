@@ -12,7 +12,6 @@ import { chatBlocks } from "../../lib/chatBlocks";
 import { chatProposalKey, chatTimeline, sessionProposals } from "../../lib/chatProposals";
 import { turnTotals } from "../../lib/chatUsage";
 import { composerPlaceholder, sessionMode } from "../../lib/chatComposer";
-import { hasAnswerablePermission } from "../../lib/chatFormat";
 import type { ChatControls } from "../../lib/tauri";
 import type { PermissionMode } from "../../bindings/PermissionMode";
 import { useStore } from "../../hooks/useStore";
@@ -29,6 +28,8 @@ import ChatNotices from "./ChatNotices";
 import ChatProposalCard, { ChatProposalDetail } from "./ChatProposalCard";
 import ChatWorking from "./ChatWorking";
 import QueueOverlay from "./QueueOverlay";
+import WorkerQuestionCard from "./WorkerQuestionCard";
+import { useChatQuestions } from "./useChatQuestions";
 import { useQueueOverlay } from "./useQueueOverlay";
 import { useComposerDraft } from "./useComposerDraft";
 import { useDictationVisibility } from "./useDictation";
@@ -177,9 +178,9 @@ export default function ChatView({
   const peekTerminal = useCallback(() => showTerminalPeek(tabId), [tabId]);
 
   const startup = useStore(runtimeStore, (s) => s[tabId]?.startup);
-  // Un permesso a cui si risponde dalla scheda non va cercato nel terminale, e cosi' un dialogo di avvio riconosciuto.
-  const answerHere = awaitingAnswer && hasAnswerablePermission(Object.values(chat.byId), features);
-  const unanswerable = awaitingAnswer && !answerHere;
+  // Cio' a cui si risponde da una scheda non va cercato nel terminale, e cosi' un dialogo di avvio riconosciuto.
+  const questions = useChatQuestions(tabId, workspaceId, chat.byId, features);
+  const unanswerable = awaitingAnswer && !questions.answerHere;
   const stuck = startup?.kind === "waiting" && startup.dialog === null;
   const peek = useTerminalPeek(tabId, !prelaunch && (unanswerable || stuck), chat.byId);
   const awaitingTerminal = unanswerable || isAnswering(peek);
@@ -249,6 +250,7 @@ export default function ChatView({
       ready={prelaunch || status === "ready"}
       closed={chat.closed || startup?.kind === "ended"}
       awaitingTerminal={awaitingTerminal}
+      awaitingReply={questions.awaitingReply}
       working={working}
       focused={focused && active}
       placeholder={composerPlaceholder(agentName, info?.workerTitle ?? null)}
@@ -256,15 +258,26 @@ export default function ChatView({
     />
   );
   const notices = (
-    <ChatNotices
-      tabId={tabId}
-      agentName={info?.agentName ?? "L'agente"}
-      startup={startup}
-      closed={chat.closed}
-      closedReason={chat.closedReason}
-      awaitingTerminal={awaitingTerminal}
-      peekOpen={peek.open}
-    />
+    <>
+      <ChatNotices
+        tabId={tabId}
+        agentName={info?.agentName ?? "L'agente"}
+        startup={startup}
+        closed={chat.closed}
+        closedReason={chat.closedReason}
+        awaitingTerminal={awaitingTerminal}
+        peekOpen={peek.open}
+        announcement={questions.announcement}
+      />
+      {questions.asking && workspaceId && (
+        <WorkerQuestionCard
+          key={`${questions.asking.task.id}:${questions.asking.question.id}`}
+          tabId={tabId}
+          workspaceId={workspaceId}
+          {...questions.asking}
+        />
+      )}
+    </>
   );
   const empty = blocks.length === 0;
   const jumpToProposal = () => {

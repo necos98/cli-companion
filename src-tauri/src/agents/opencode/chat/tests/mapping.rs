@@ -282,10 +282,10 @@ fn a_question_is_shown_and_goes_away_with_the_turn() {
         &mut conversation,
         r#"{"type":"form.created","data":{"sessionID":"ses_1","form":{"id":"f1","title":"Quale database?","fields":[{"title":"Database","options":[{"label":"SQLite"},{"label":"Postgres"}]}]}}}"#,
     );
-    assert!(matches!(
-        &conversation.items()[..],
-        [ChatItem::Question { prompt, choices, .. }] if prompt == "Quale database?" && choices == &["SQLite", "Postgres"]
-    ));
+    let items = conversation.items();
+    let [ChatItem::Question { id, .. }] = &items[..] else { panic!("una domanda: {items:?}") };
+    let choices = vec!["SQLite".to_string(), "Postgres".to_string()];
+    assert_eq!(items[0], ChatItem::terminal_question(id.clone(), "Quale database?".to_string(), choices));
     apply_json(&mut conversation, r#"{"type":"session.execution.succeeded","data":{"sessionID":"ses_1"}}"#);
     assert_eq!(kinds(&conversation.items()), ["turn-end"]);
 }

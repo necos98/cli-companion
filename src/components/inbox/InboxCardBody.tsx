@@ -15,6 +15,7 @@ import type { Workspace } from "../../lib/tauri";
 import { boardsStore } from "../../stores/boards";
 import { tabsStore } from "../../stores/tabs";
 import ProjectProposalCard from "../project/ProjectProposalCard";
+import WorkerQuestionForm from "../questions/WorkerQuestionForm";
 import ProposalCard from "../tasks/ProposalCard";
 import SettingsProposalCard from "../tasks/SettingsProposalCard";
 
@@ -32,16 +33,32 @@ export function goTo(item: InboxItem): void {
   else if (item.taskId) openManager(item.workspaceId, { taskId: item.taskId });
 }
 
-/** Domanda, permesso o attesa di un worker: si risponde nella sua sessione, non da qui. */
+/** Domanda di un worker: si risponde da qui, o nella sua sessione. */
+function QuestionBody({ item }: { item: InboxItem }) {
+  const task = item.source.kind === "task" ? item.source.task : null;
+  if (!task?.question) return null;
+  return (
+    <>
+      <div className="max-w-[68ch] text-[13px]">
+        <WorkerQuestionForm workspaceId={item.workspaceId} task={task} question={task.question} />
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" onClick={() => goTo(item)} className={BTN_SECONDARY}>
+          <SquareTerminal aria-hidden="true" />
+          {item.actionLabel}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Permesso o attesa di un worker: si risponde nella sua sessione, non da qui. */
 function WaitingBody({ item }: { item: InboxItem }) {
   if (item.source.kind !== "task") return null;
   const info = attentionInfo(item.source.task);
   return (
     <>
       {info.text && <p className={QUOTE}>{info.text}</p>}
-      {info.options.length > 0 && (
-        <p className="m-0 text-[12px] text-faint">Risposte suggerite: {info.options.join(" · ")}</p>
-      )}
       <div className="flex flex-wrap gap-1.5">
         <button type="button" onClick={() => goTo(item)} className={BTN_PRIMARY}>
           <SquareTerminal aria-hidden="true" />
@@ -167,6 +184,7 @@ export default function InboxCardBody({
 }) {
   switch (item.kind) {
     case "question":
+      return <QuestionBody item={item} />;
     case "permission":
     case "waiting":
       return <WaitingBody item={item} />;

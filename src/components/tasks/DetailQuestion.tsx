@@ -5,8 +5,8 @@ import { isPlan } from "../../lib/plan";
 import { Button } from "../ui/button";
 import DetailSection from "./DetailSection";
 
-/** Dove si risponde: l'app non scrive risposte, la domanda si chiude quando il worker riceve la risposta. */
-const ANSWER_HINT = "Rispondi nella sessione del worker: la domanda si chiude da sola.";
+/** Dove si risponde: qui la domanda si legge soltanto, e si chiude quando il worker riceve la risposta. */
+const ANSWER_HINT = "Rispondi da «In attesa di te» o nella sessione del worker: la domanda si chiude da sola.";
 
 interface Props {
   task: Task;

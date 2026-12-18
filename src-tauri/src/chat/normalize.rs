@@ -2,9 +2,11 @@
 //! che puo' essere grande, tagliando sempre su un confine di carattere.
 
 use super::limits::{
-    MAX_CHOICES, MAX_DIFFS_PER_TOOL, MAX_DIFF_BYTES, MAX_ID_BYTES, MAX_RESOURCES, MAX_TEXT_BYTES, MAX_TODO_ITEMS,
+    MAX_CHOICES, MAX_DIFFS_PER_TOOL, MAX_DIFF_BYTES, MAX_ID_BYTES, MAX_QUESTION_FIELDS, MAX_RESOURCES, MAX_TEXT_BYTES,
+    MAX_TODO_ITEMS,
 };
 use super::model::{ChatItem, FileDiff, TodoEntry};
+use super::question::{QuestionInput, QuestionRequest};
 
 /// Taglia `text` a `max` byte su un confine di carattere. `true` se ha tagliato.
 pub fn cut(text: &mut String, max: usize) -> bool {
@@ -50,6 +52,24 @@ fn normalize_todo(entry: &mut TodoEntry) {
     cut_text(&mut entry.text);
 }
 
+/// Una domanda a cui si risponde dalla chat e' gia' entro limiti piu' stretti
+/// (`question_rules::check_request`): qui si taglia quella letta da una sorgente.
+fn normalize_request(request: &mut QuestionRequest) {
+    if let Some(body) = &mut request.body {
+        cut_text(body);
+    }
+    cap(&mut request.fields, MAX_QUESTION_FIELDS);
+    for field in &mut request.fields {
+        cut_text(&mut field.prompt);
+        if let QuestionInput::Choice { options, .. } = &mut field.input {
+            cap(options, MAX_CHOICES);
+            options.iter_mut().for_each(|option| {
+                cut_text(&mut option.label);
+            });
+        }
+    }
+}
+
 /// L'elemento con tutti i campi entro i limiti e i flag `truncated` coerenti.
 pub fn normalize(mut item: ChatItem) -> ChatItem {
     match &mut item {
@@ -74,11 +94,7 @@ pub fn normalize(mut item: ChatItem) -> ChatItem {
             cap(resources, MAX_RESOURCES);
             cut_all(resources);
         }
-        ChatItem::Question { prompt, choices, .. } => {
-            cut_text(prompt);
-            cap(choices, MAX_CHOICES);
-            cut_all(choices);
-        }
+        ChatItem::Question { request, .. } => normalize_request(request),
         ChatItem::Todo { items, .. } => {
             cap(items, MAX_TODO_ITEMS);
             items.iter_mut().for_each(normalize_todo);

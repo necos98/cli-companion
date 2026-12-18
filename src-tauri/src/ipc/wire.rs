@@ -2,6 +2,7 @@
 //! Non sa nulla degli agenti: i dettagli di un evento arrivano gia' normalizzati.
 
 use crate::agents::{HookEventKind, PermissionVerdict, WaitKind};
+use crate::chat::{QuestionReply, QuestionRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
@@ -26,13 +27,24 @@ pub const PORT_ENV: &str = "CLI_COMPANION_PORT";
 
 /// Eventi accettati sul socket e in --notify: `test` e' il self-test, gli
 /// altri arrivano dagli hook dei coding agent (vedi `agents/`).
-pub(super) const KNOWN_EVENTS: [&str; 7] =
-    ["test", "session-start", "session-end", "finished", "needs-input", "permission-request", EVENT_CHAT];
+pub(super) const KNOWN_EVENTS: [&str; 8] = [
+    "test",
+    "session-start",
+    "session-end",
+    "finished",
+    "needs-input",
+    "permission-request",
+    EVENT_QUESTION,
+    EVENT_CHAT,
+];
 pub(super) const EVENT_FINISHED: &str = "finished";
 pub(crate) const EVENT_NEEDS_INPUT: &str = "needs-input";
 /// Evento di richiesta di un permesso: il backend lo converte in `needs-input`
 /// con il dettaglio di cosa aspetta il permesso.
 pub(super) const EVENT_PERMISSION_REQUEST: &str = "permission-request";
+/// Domanda all'utente: come `EVENT_PERMISSION_REQUEST`, ma la risposta e' cio' che
+/// l'utente ha scelto o scritto.
+pub(super) const EVENT_QUESTION: &str = "question";
 /// Frame della chat di un tab (`ChatBridge::hook_frame`): va solo al core, mai
 /// al frontend e mai all'automazione. Non e' un `HookEventKind`.
 pub(crate) const EVENT_CHAT: &str = "chat";
@@ -109,6 +121,11 @@ pub struct NotifyPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(skip)]
     pub chat: Option<Value>,
+    /// Solo `question`: la richiesta da mostrare nella chat. Non va mai al frontend
+    /// con l'evento: la card la pubblica la chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub question: Option<QuestionRequest>,
 }
 
 /// Nomi sul filo (`notification_type`) dei tipi di attesa neutri: li sceglie
@@ -155,14 +172,17 @@ pub(super) fn notification_type_of(kind: Option<WaitKind>) -> Option<String> {
 }
 
 /// Risposta del listener a una notifica: `{}`, `{"block":"<motivo>"}` per uno
-/// stop da far proseguire oppure `{"permission":{"behavior":..}}` per la
-/// decisione dell'utente su una richiesta di permesso.
+/// stop da far proseguire, `{"permission":{"behavior":..}}` per la decisione
+/// dell'utente su una richiesta di permesso oppure `{"question":{"kind":..}}` per la
+/// risposta a una domanda.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NotifyReply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<PermissionVerdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<QuestionReply>,
 }
 
 impl NotifyReply {
@@ -241,6 +261,7 @@ pub(super) fn hook_kind(event: &str) -> Option<HookEventKind> {
         "session-end" => HookEventKind::SessionEnd,
         "needs-input" => HookEventKind::NeedsInput,
         "permission-request" => HookEventKind::PermissionRequest,
+        EVENT_QUESTION => HookEventKind::Question,
         _ => return None,
     })
 }
@@ -251,13 +272,17 @@ pub fn is_valid_tab_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= TAB_ID_MAX && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Evento noto e, solo per `chat`, frame presente (e viceversa).
+/// Evento noto e, solo per `chat`, frame presente (e viceversa); una richiesta
+/// all'utente solo con `question`, che puo' anche non averla.
 fn check_event(payload: &NotifyPayload) -> Result<(), String> {
     if !is_known_event(&payload.event) {
         return Err(format!("evento sconosciuto: {}", payload.event));
     }
     if (payload.event == EVENT_CHAT) != payload.chat.is_some() {
         return Err("frame della chat non coerente con l'evento".to_string());
+    }
+    if payload.question.is_some() && payload.event != EVENT_QUESTION {
+        return Err("domanda non coerente con l'evento".to_string());
     }
     Ok(())
 }
@@ -319,6 +344,7 @@ mod tests {
             tool_summary: None,
             tool_summary_complete: false,
             chat: None,
+            question: None,
         }
     }
 
@@ -472,14 +498,17 @@ mod tests {
     #[test]
     fn reply_line_shapes() {
         assert_eq!(NotifyReply::default().to_line(), "{}");
-        assert_eq!(NotifyReply { block: Some("x".into()), permission: None }.to_line(), r#"{"block":"x"}"#);
+        assert_eq!(NotifyReply { block: Some("x".into()), ..NotifyReply::default() }.to_line(), r#"{"block":"x"}"#);
     }
 
     #[test]
     fn a_permission_decision_travels_in_the_reply() {
-        let allow = NotifyReply { block: None, permission: Some(PermissionVerdict::Allow) };
+        let allow = NotifyReply { permission: Some(PermissionVerdict::Allow), ..NotifyReply::default() };
         assert_eq!(allow.to_line(), r#"{"permission":{"behavior":"allow"}}"#);
-        let deny = NotifyReply { block: None, permission: Some(PermissionVerdict::Deny { message: "no".into() }) };
+        let deny = NotifyReply {
+            permission: Some(PermissionVerdict::Deny { message: "no".into() }),
+            ..NotifyReply::default()
+        };
         assert_eq!(deny.to_line(), r#"{"permission":{"behavior":"deny","message":"no"}}"#);
         for reply in [allow, deny, NotifyReply::default()] {
             assert_eq!(serde_json::from_str::<NotifyReply>(&reply.to_line()).unwrap(), reply);

@@ -156,8 +156,8 @@ describe("chatFormat: permessi e testi", () => {
   });
 
   it("canAnswerPermission: serve permesso aperto e feature attiva", () => {
-    const yes = { permission_reply: true, interrupt: false };
-    const no = { permission_reply: false, interrupt: true };
+    const yes = { permission_reply: true, question_reply: true, interrupt: false };
+    const no = { permission_reply: false, question_reply: false, interrupt: true };
     assert.equal(canAnswerPermission(permission(), yes), true);
     assert.equal(canAnswerPermission(permission(), no), false);
     assert.equal(canAnswerPermission(permission(), null), false);
@@ -167,8 +167,8 @@ describe("chatFormat: permessi e testi", () => {
   });
 
   it("hasAnswerablePermission: almeno una card aperta a cui rispondere dalla chat", () => {
-    const yes = { permission_reply: true, interrupt: false };
-    const no = { permission_reply: false, interrupt: true };
+    const yes = { permission_reply: true, question_reply: true, interrupt: false };
+    const no = { permission_reply: false, question_reply: false, interrupt: true };
     const released = permission({ kind: "in-terminal" });
     assert.equal(hasAnswerablePermission([user("u"), released, permission()], yes), true);
     assert.equal(hasAnswerablePermission([user("u"), released, permission()], no), false);

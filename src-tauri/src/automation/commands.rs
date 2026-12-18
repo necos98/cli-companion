@@ -91,6 +91,28 @@ pub async fn task_action(
     .await
 }
 
+/// Risponde alla domanda `question_id` di un worker, con un'opzione suggerita o un testo.
+/// L'errore e' gia' leggibile; il dettaglio di un terminale che rifiuta va nei log.
+#[tauri::command]
+pub async fn task_answer(
+    app: AppHandle,
+    workspace_id: String,
+    task_id: String,
+    question_id: String,
+    text: String,
+) -> Result<(), String> {
+    let question = QuestionRef { workspace_id, task_id, question_id };
+    crate::blocking(move || {
+        answer_worker(&app, &question, &text).map_err(|error| {
+            if let AnswerError::Terminal(reason) = &error {
+                log::warn!("automazione: risposta non scritta nel terminale: {reason}");
+            }
+            error.message().to_string()
+        })
+    })
+    .await
+}
+
 /// Riordina un task `queued`: prima di `before_id`, o in fondo.
 #[tauri::command]
 pub async fn task_move(

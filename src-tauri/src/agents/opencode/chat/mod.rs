@@ -39,7 +39,7 @@ impl ChatBridge for OpenCode {
     /// Le card di permesso rispondono al server (`once` / `always` / `reject`)
     /// e `/interrupt` ferma il turno.
     fn features(&self) -> ChatFeatures {
-        ChatFeatures { permission_reply: true, interrupt: true }
+        ChatFeatures { permission_reply: true, question_reply: false, interrupt: true }
     }
 
     /// Il plugin non manda frame della chat: la sorgente e' il server.

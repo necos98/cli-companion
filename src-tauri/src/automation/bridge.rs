@@ -67,6 +67,20 @@ impl crate::ipc::IpcHandler for IpcBridge {
         }
         Some(verdict)
     }
+
+    /// Come `permission_request`, per una domanda dell'agente.
+    fn question_request(
+        &self,
+        payload: &NotifyPayload,
+        request: Option<&crate::chat::QuestionRequest>,
+        abandoned: &dyn Fn() -> bool,
+    ) -> Option<crate::chat::QuestionReply> {
+        let reply = crate::chat::on_question_request(&self.0, payload, request, abandoned)?;
+        if let Some(tab) = payload.tab_id.as_deref() {
+            user_input(&self.0, tab);
+        }
+        Some(reply)
+    }
 }
 
 /// Esegue `job` dopo `delay` sul timer dell'automazione, su un thread del pool

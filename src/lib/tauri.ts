@@ -52,6 +52,10 @@ import type { FileDiff } from "../bindings/FileDiff.ts";
 import type { NoticeLevel } from "../bindings/NoticeLevel.ts";
 import type { PermissionDecision } from "../bindings/PermissionDecision.ts";
 import type { PermissionState } from "../bindings/PermissionState.ts";
+import type { QuestionField } from "../bindings/QuestionField.ts";
+import type { QuestionReply } from "../bindings/QuestionReply.ts";
+import type { QuestionRequest } from "../bindings/QuestionRequest.ts";
+import type { TextFormat } from "../bindings/TextFormat.ts";
 import type { TodoEntry } from "../bindings/TodoEntry.ts";
 import type { TodoStatus } from "../bindings/TodoStatus.ts";
 import type { ToolStatus } from "../bindings/ToolStatus.ts";
@@ -122,8 +126,12 @@ export type {
   PermissionState,
   PluginUpdateResult,
   PtyEvent,
+  QuestionField,
+  QuestionReply,
+  QuestionRequest,
   RepoConfig,
   SessionUsage,
+  TextFormat,
   TodoEntry,
   TodoStatus,
   ToolStatus,
@@ -338,6 +346,14 @@ export const api = {
 
   chatReplyPermission: (tabId: string, permissionId: string, decision: PermissionDecision) =>
     invoke<void>("chat_reply_permission", { tabId, permissionId, decision }),
+
+  /** Il backend ricontrolla la risposta: un rifiuto è già un testo da mostrare. */
+  chatReplyQuestion: (tabId: string, questionId: string, reply: QuestionReply) =>
+    invoke<void>("chat_reply_question", { tabId, questionId, reply }),
+
+  /** Lascia la domanda al dialogo dell'agente nel terminale. */
+  chatQuestionToTerminal: (tabId: string, questionId: string) =>
+    invoke<void>("chat_question_to_terminal", { tabId, questionId }),
 
   /**
    * Annuncia che il terminale `tabId` si aprirà con l'avvio di `agentId`: alla sua apertura l'agente può prepararsi
@@ -565,6 +581,10 @@ export const api = {
 
   taskAction: (workspaceId: string, taskId: string, action: TaskAction) =>
     invoke<BoardView>("task_action", { workspaceId, taskId, action }),
+
+  /** Risponde alla domanda di un worker; la board aggiornata arriva con il suo evento. */
+  taskAnswer: (workspaceId: string, taskId: string, questionId: string, text: string) =>
+    invoke<void>("task_answer", { workspaceId, taskId, questionId, text }),
 
   /**
    * Riordina un task Da fare nella coda globale: prima di `before` (un task in coda di qualunque workspace),

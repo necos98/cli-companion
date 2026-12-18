@@ -2,12 +2,13 @@
 //! un tetto), smistamento di notifiche e RPC all'`IpcHandler` del core e
 //! inoltro degli eventi ammessi al frontend.
 
-use super::gate::{forwards_to_frontend, NotifyGate};
+use super::gate::{forwards_to_frontend, request_kind, NotifyGate};
 use super::wire::{
-    read_wire, NotifyPayload, NotifyReply, RpcRequest, RpcResponse, Wire, DEFAULT_PORT, EVENT_PERMISSION_REQUEST,
-    PORT_ENV, SESSION_ENV, TOKEN_ENV,
+    read_wire, NotifyPayload, NotifyReply, RpcRequest, RpcResponse, Wire, DEFAULT_PORT, EVENT_QUESTION, PORT_ENV,
+    SESSION_ENV, TOKEN_ENV,
 };
 use crate::agents::PermissionVerdict;
+use crate::chat::{QuestionReply, QuestionRequest};
 use serde::Serialize;
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
@@ -49,6 +50,14 @@ pub trait IpcHandler: Send + Sync {
     /// decisione, l'agente chiede nel suo terminale. `abandoned()` dice se
     /// l'hook ha smesso di aspettare: allora la risposta non serve piu'.
     fn permission_request(&self, payload: &NotifyPayload, abandoned: &dyn Fn() -> bool) -> Option<PermissionVerdict>;
+    /// Domanda all'utente gia' ammessa e segnalata come `needs-input`: come
+    /// `permission_request`. `request` manca se solo l'agente sa porla.
+    fn question_request(
+        &self,
+        payload: &NotifyPayload,
+        request: Option<&QuestionRequest>,
+        abandoned: &dyn Fn() -> bool,
+    ) -> Option<QuestionReply>;
 }
 
 /// Stato del listener, per l'interfaccia e per le sessioni.
@@ -196,8 +205,8 @@ struct NotifyIo<'a, F> {
 
 /// Elabora una notifica: il cancello decide se ammetterla, l'handler reagisce
 /// e, se non e' uno stop in pausa, `forward` la porta al frontend. Una
-/// richiesta di permesso, gia' segnalata come `needs-input`, aspetta poi la
-/// decisione dell'handler; al rilascio il cancello riapre la finestra dei
+/// richiesta di permesso o una domanda, gia' segnalata come `needs-input`, aspetta
+/// poi la risposta dell'handler; al rilascio il cancello riapre la finestra dei
 /// duplicati. La risposta porta l'eventuale blocco dello stop o la decisione.
 fn process_notify(
     gate: &Mutex<NotifyGate>,
@@ -205,22 +214,31 @@ fn process_notify(
     payload: NotifyPayload,
     io: NotifyIo<'_, impl FnOnce(&NotifyPayload) -> Result<(), String>>,
 ) -> Result<NotifyReply, String> {
-    let asks_permission = payload.event == EVENT_PERMISSION_REQUEST;
+    let asks = request_kind(&payload);
+    let is_question = payload.event == EVENT_QUESTION;
     let admitted = lock_gate(gate).admit(payload, |tab, secret| handler.authenticate(tab, secret), (io.clock)());
-    let Some(payload) = admitted else {
+    let Some(mut payload) = admitted else {
         return Ok(NotifyReply::default());
     };
+    // La richiesta serve solo a chi risponde: l'evento va in giro senza.
+    let question = payload.question.take();
     let block = handler.hook_event(&payload);
     if forwards_to_frontend(&payload, block.is_some()) {
         (io.forward)(&payload)?;
     }
-    let permission = asks_permission.then(|| handler.permission_request(&payload, io.abandoned)).flatten();
-    if asks_permission {
-        if let Some(tab) = payload.tab_id.as_deref() {
-            lock_gate(gate).permission_released(tab, (io.clock)());
-        }
+    let Some(kind) = asks else {
+        return Ok(NotifyReply { block, ..NotifyReply::default() });
+    };
+    let mut reply = NotifyReply { block, ..NotifyReply::default() };
+    if is_question {
+        reply.question = handler.question_request(&payload, question.as_ref(), io.abandoned);
+    } else {
+        reply.permission = handler.permission_request(&payload, io.abandoned);
     }
-    Ok(NotifyReply { block, permission })
+    if let Some(tab) = payload.tab_id.as_deref() {
+        lock_gate(gate).request_released(tab, kind, (io.clock)());
+    }
+    Ok(reply)
 }
 
 fn lock_gate(gate: &Mutex<NotifyGate>) -> std::sync::MutexGuard<'_, NotifyGate> {

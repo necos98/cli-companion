@@ -559,7 +559,7 @@ impl Mirror {
         self.questions += 1;
         let id = format!("question:{}", self.questions);
         let prompt = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Pi aspetta una risposta".to_string());
-        events.push(upsert(ChatItem::Question { id: id.clone(), prompt, choices: Vec::new() }));
+        events.push(upsert(ChatItem::terminal_question(id.clone(), prompt, Vec::new())));
         self.question = Some(id);
         events
     }

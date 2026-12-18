@@ -294,7 +294,7 @@ fn origins_dialogs_compaction_and_user_commands() {
     assert!(upserts(&events).iter().all(|item| item.id() != "user:2"), "messaggio vuoto mostrato");
     assert_eq!(
         last(&events, "question:1"),
-        &ChatItem::Question { id: "question:1".into(), prompt: "Scegli un file".into(), choices: Vec::new() }
+        &ChatItem::terminal_question("question:1".into(), "Scegli un file".into(), Vec::new())
     );
     assert!(events.contains(&ChatEvent::Remove { id: "question:1".into() }));
     let notices: Vec<_> = upserts(&events)
@@ -321,8 +321,8 @@ fn origins_dialogs_compaction_and_user_commands() {
 fn an_open_dialog_is_removed_when_pi_settles() {
     let mut mirror = Mirror::default();
     let events = apply_all(&mut mirror, &[json!({"t":"prompt"}), json!({"t":"settled","aborted":false})]);
-    let ChatItem::Question { prompt, .. } = last(&events, "question:1") else { panic!() };
-    assert_eq!(prompt, "Pi aspetta una risposta");
+    let ChatItem::Question { request, .. } = last(&events, "question:1") else { panic!() };
+    assert_eq!(request.fields[0].prompt, "Pi aspetta una risposta");
     assert!(events.contains(&ChatEvent::Remove { id: "question:1".into() }));
 }
 

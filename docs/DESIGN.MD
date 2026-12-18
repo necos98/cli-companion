@@ -108,7 +108,7 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `workspaces` | `agents` (contract types), `validate`, `platform`, `store`, `wsl` (+ `automation` in the commands only, to realign the scheduler) | `board`, `ipc`, `pty` |
 | `board` | `workspaces` (`Delivery`, `Workspace`, `SettingsPatch`), `agents` (the default agent), `validate`, `store` | `automation`, `ipc`, `pty`, `mcp`, `tauri` |
 | `chat` | `agents` (the `ChatBridge` contract and `registry::find`), `pty` (`workspace_of_tab`, `place_of_tab`), `workspaces` (`WorkspaceStore`, for the tab's `Target`), `ipc` (`is_valid_tab_id`, the hook payload and event names) | `automation`, `board` |
-| `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `platform` | `automation`, `board`, `workspaces` |
+| `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `chat` (only the neutral question types of `chat/question.rs`), `platform` | `automation`, `board`, `workspaces` |
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
 | `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` depends on `telegram` |
@@ -258,7 +258,7 @@ without leaving the Chat view. When the agent waits for something that has no ca
 part of the view shows the tab's own terminal (`stores/terminalPeek.ts`, `chat/useTerminalPeek.ts`,
 `TerminalPeekBar.tsx`). It is the same xterm element, made shorter with CSS: never a second terminal,
 never moved in the DOM. The `ResizeObserver` realigns rows and columns. The view is still "Chat" for the
-backend, so held permission cards stay held.
+backend, so held permission and question cards stay held.
 - It opens by itself 400 ms after the wait begins (a permission card can arrive just after its hook) and
   never takes the focus. It closes when the wait ends. The ⋯ menu and F6 open it by hand, and a pane closed
   by hand stays closed until the next wait.
@@ -266,6 +266,33 @@ backend, so held permission cards stay held.
   stays open until the agent resumes (a hook, a change in the conversation, or 3 s of continuous output).
   Until then the composer accepts text and doesn't send it.
 - F6 moves the keyboard from the chat to the pane and back. Esc always goes to the CLI.
+
+**Questions in the chat.** What the agent asks the user (questions with options, a plan to approve, a form of
+an MCP server) is a `question` item of the conversation, answered on its card. The model is neutral
+(`chat/question.rs`): a `QuestionRequest` has an `ask` (`questions`, `plan`, `form`) and fields (single or
+multiple choice with descriptions, text, number), a `QuestionReply` is `answer`, `decline` (with a note for a
+plan), or `cancel`. The states are `open`, `answered` (with the reply), `in-terminal`, `expired`.
+- *Road.* Hook `question` → `IpcHandler::question_request` → `ChatHub::ask_question`
+  (`chat/hub/asking.rs`), which holds the hook on the same desk as the permissions (`chat/held.rs`) and
+  publishes the card → `chat_reply_question` → the hook prints `HookEvents::question_output`. No key is ever
+  simulated in the terminal. The question is held only with the tab's Chat in view; otherwise, after 30 minutes
+  less a margin (`QUESTION_WAIT`), on switching to the terminal, or with the app closed, the hook decides
+  nothing and the agent shows its own dialog.
+- *Validation* (`chat/question_rules.rs`). The request is checked on arrival: an unmanageable one (too many or
+  too long fields, duplicate keys) has no card and stays in the terminal. Every reply is checked again by the
+  backend: the question still open, every required field answered, options among those offered, texts within
+  the limits of the field and of `chat/limits.rs`. The first valid reply closes the question, so a double click
+  answers once.
+- *Secrets.* A form field that looks like a secret (`looks_secret`) is typed hidden. Its value goes to the agent
+  and is removed from the card, so it's neither in the history nor in the logs.
+- *Interface.* `ChatQuestionCard.tsx` with the parts in `components/questions/`, logic in
+  `lib/chatQuestions.ts`. The answer in preparation lives in `stores/questionDrafts.ts`, because the list
+  unmounts the cards that scroll out of view. Radio buttons and checkboxes are the browser's, each field is a
+  `fieldset` with its `legend`. The card never takes the focus: `ChatNotices` announces it in one sentence.
+- While a question is open the composer accepts text but doesn't send it, and says why. `send_from_afar`
+  refuses a Telegram message, as with an open permission.
+- The pending question of the tab's worker (`ask_user`) is a card above the composer, see
+  [BOARD.MD](BOARD.MD), "Answering a question".
 
 **A session that stops before it starts.** An agent can stop on a dialog before any hook fires.
 - `app/startupMonitor.ts` (`lib/chatStartup.ts`, pure) watches every session with a chat from the moment
@@ -660,7 +687,7 @@ writes from outside never takes it.
   cancelling the watch removes the watcher.
 - *Never into a dialog* (`terminal_gate.rs`). For some agents a message is keystrokes in the terminal, and
   an Enter could approve a permission. `send_from_afar` refuses when a hook said the agent waits for an
-  answer, a request is held, or a permission card is open. `on_permission_request` does the opposite
+  answer, a request is held, or a permission or question card is open. `on_permission_request` does the opposite
   check: it lets a write already started finish (at most 5 s) before the agent shows its dialog. A start
   that waits (`hub/startup.rs`) closes the same gate, and `wait_to_send` refuses at once instead of waiting
   its 20 s. Until the session is ready the hub also refuses what the window would type there (a message,
@@ -686,7 +713,7 @@ are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, 
   on its own connection, with the expected answer (4 s). What's said on the channel is decided by the
   agent (wiki, Pi section 15).
 - Events (`KNOWN_EVENTS`): `test` (self-test), `session-start`, `session-end`, `finished`,
-  `needs-input`, `permission-request`. Unknown ones (e.g. the old Muse plugins' `stop`) are silently
+  `needs-input`, `permission-request`, `question`. Unknown ones (e.g. the old Muse plugins' `stop`) are silently
   ignored with exit 0. The events other than `test` correspond to a `HookEventKind` (`hook_kind`).
 - The owning tab comes from the `CLI_COMPANION_SESSION` variable: an event other than `test` without
   it (or with an invalid value) is ignored with exit 0, because the agent's session runs outside
@@ -714,12 +741,14 @@ are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, 
 - Payload (one JSON line on TCP `127.0.0.1:<port>`, then the same in the Tauri `agent-event`):
   `{event, agent, tab_id?, agent_session_id?, notification_type?, message?, token?,
   stop_hook_active?, background_work?, source?, reason?, transcript_path?, tool_name?, tool_summary?,
-  tool_summary_complete?}`
+  tool_summary_complete?, question?}`
   (optional fields: old clients stay valid; the names are the protocol's and aren't renamed). `token`
   comes from `CLI_COMPANION_TOKEN` and is the secret of the tab `tab_id`. For `permission-request`
   the message is "Permission requested: <tool> - <summary>", built by the client, and `tool_summary`
   carries only the summary (for the chat card); `tool_summary_complete` is true only when that summary
-  is the whole request, and absent means incomplete. `notification_type` carries the `WaitKind` with a
+  is the whole request, and absent means incomplete. `question` (only for the event of the same name) is the
+  neutral `QuestionRequest`; it's absent when the request can't be shown in the chat, and it never reaches the
+  frontend with the event. `notification_type` carries the `WaitKind` with a
   protocol-chosen name (`permission`, `idle`, `question`, `other`; `NotifyPayload::wait_kind` rereads
   it, an unknown name is no kind): the core never sees an agent's raw values.
 - Port: the listener (opened synchronously in `setup`, before any pty) tries `DEFAULT_PORT` (17421);
@@ -729,7 +758,8 @@ are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, 
   returns `{port, preferred_port, error}`.
 - Gate (`gate.rs`, pure, time injected): an event without a valid `tab_id` and without that tab's
   secret (`IpcHandler::authenticate`) is dropped (it reaches neither the handler nor the frontend);
-  the others lose the token; `permission-request` becomes `needs-input` with wait `Permission`; a
+  the others lose the token; `permission-request` becomes `needs-input` with wait `Permission` and
+  `question` becomes `needs-input` with wait `Question`; a
   `needs-input` of wait `Permission` for a tab with a `permission-request` in the last 60 s is a
   duplicate and is dropped (memory limited to 256 tabs). The window restarts when the core releases
   the request (`permission_released`): a chat card can hold it for minutes and the agent's dialog
@@ -740,8 +770,10 @@ are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, 
 - On the same socket two kinds of line travel, distinguished by the `rpc` key:
   - **notify**: the payload above, limit 64 KB. The listener answers with a JSON line, `{}`,
     `{"block":"<reason>"}` or `{"permission":{"behavior":"allow"}}` /
-    `{"permission":{"behavior":"deny","message":".."}}` (`PermissionVerdict`, neutral), written after
-    the core (`IpcHandler::hook_event` and, for `permission-request`, `IpcHandler::permission_request`)
+    `{"permission":{"behavior":"deny","message":".."}}` (`PermissionVerdict`, neutral) or
+    `{"question":{"kind":"answer","answers":[..]}}` (`QuestionReply`, neutral), written after
+    the core (`IpcHandler::hook_event` and, for the two requests, `IpcHandler::permission_request` and
+    `IpcHandler::question_request`)
     has processed the hook (best-effort write: a client that already closed isn't an error). Only
     these read the line, with a token (timeout, close, or unreadable answer = exit 0 without output):
     - `--notify finished` (timeout 4 s): if it contains `block` it prints on stdout exactly
@@ -753,7 +785,10 @@ are the integration's `HookEvents` contract (`agents/contracts/hook_events.rs`, 
       `updatedPermissions`). The core decides only from the chat card (see the Chat) or, when the user
       turned it on and the window isn't in the foreground, from Telegram (see `telegram/`). In every
       other case, at expiry (280 s) or if the client closes the connection it answers without a
-      decision and the agent shows its dialog.
+      decision and the agent shows its dialog;
+    - `--notify question` (timeout 30 min, `QUESTION_REPLY_TIMEOUT`): if it contains `question` it prints
+      `HookEvents::question_output(raw, reply)`, bound to the request read from its own stdin. Without a
+      reply it prints nothing and the agent shows its dialog.
     Nothing else is ever written on stdout by `--notify`;
   - **RPC**: `{"rpc":1,"token","session","method","params"}`, limit 1 MB, a one-line answer
     `{"ok":true,"result":..}` or `{"ok":false,"error":".."}`. Wrong secret, unknown or invalid
@@ -859,7 +894,14 @@ integration implements the ones it needs.
     URL, max 200 chars) into `Permission requested: Bash — <command>`; the backend turns it into a
     `needs-input` (wait kind `Permission`) carrying that text, and drops the generic permission
     Notification that follows for the same tab within 60 s (no duplicate event/sound). The hook fires
-    only when a prompt is actually shown (not in bypass, not when a rule already allows). The plugin
+    only when a prompt is actually shown (not in bypass, not when a rule already allows). The questions
+    to the user have their own hook (`timeout` 1810) -> `question`: a second `PreToolUse` group with the
+    matcher `AskUserQuestion|ExitPlanMode`, so no other tool ever waits for it, and `Elicitation` for the
+    forms of the MCP servers. `claude_code/questions.rs` translates them: an answered question returns
+    `permissionDecision: allow` with the answers in `updatedInput`, an approved plan `allow`, a plan to
+    revise `deny` with the note as the reason, a form its `action` and `content`. The user's "deny" and
+    "ask" rules still apply after the hook, and the output refers only to the call that asked. A form with
+    a schema that isn't flat or a request that opens a URL stays in the terminal. The plugin
     also contains a `.mcp.json` with the `cli-companion` server (`command` = exe as above, `args` =
     `["--mcp"]`) and one skill per preset of `agents/presets.rs` (`Preset { id, name, skill }`):
     `skills/<id>/SKILL.md`, source `agents/presets/<id>.md` included with `include_str!` and
@@ -1225,10 +1267,10 @@ in `awaiting_answer` Enter also closes the question, without text. A permission 
 question leads to `needs_input`: there Enter approves the permission and the question stays open.
 
 The question closes by itself when the user answers in the worker's terminal
-(`close_question_answered_in_terminal` in `automation/questions.rs`). Until 0.31 there was also an
-app-written answer (`automation::answer_question`), used only by the Agents HUB: in 0.32 it was
-removed with the HUB, and `ask_user` no longer depends on any switch (see
-[design/piano-ui-essenziale.html](design/piano-ui-essenziale.html)).
+(`close_question_answered_in_terminal` in `automation/questions.rs`). The user can also answer from the
+worker's chat, from "Waiting for you", and from Telegram: all of them use `automation/answer.rs`, which writes
+the answer in the worker's terminal (see [BOARD.MD](BOARD.MD), "Answering a question"). `ask_user` doesn't
+depend on any switch.
 
 Agent session (`agent_session.rs`). A secondary process started by the worker (a child `claude`, a
 subagent) inherits `CLI_COMPANION_SESSION` and the plugin hooks: its events arrive with the worker's

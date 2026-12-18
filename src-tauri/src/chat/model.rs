@@ -2,6 +2,7 @@
 //! che l'adattatore di un agente invia all'hub e che l'hub inoltra al
 //! frontend. Sono DTO: attraversano `Channel` e finiscono in `src/bindings/`.
 
+use super::question::{QuestionReply, QuestionRequest, QuestionState};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -157,8 +158,8 @@ pub enum ChatItem {
         options: Vec<PermissionDecision>,
         state: PermissionState,
     },
-    /// Domanda dell'agente: per ora si risponde nel terminale.
-    Question { id: String, prompt: String, choices: Vec<String> },
+    /// Domanda dell'agente, piano da approvare o modulo.
+    Question { id: String, request: QuestionRequest, state: QuestionState },
     /// Lista di cose da fare.
     Todo { id: String, items: Vec<TodoEntry> },
     /// Avviso: errori, nuovi tentativi, compattazione del contesto.
@@ -181,6 +182,11 @@ impl ChatItem {
             | Self::Notice { id, .. }
             | Self::TurnEnd { id, .. } => id,
         }
+    }
+
+    /// Una domanda a cui si risponde solo nel terminale dell'agente.
+    pub fn terminal_question(id: String, prompt: String, choices: Vec<String>) -> Self {
+        Self::Question { id, request: QuestionRequest::plain(prompt, choices), state: QuestionState::InTerminal }
     }
 }
 
@@ -209,6 +215,8 @@ pub enum ChatEvent {
 pub struct ChatFeatures {
     /// Si puo' rispondere ai permessi dalla chat.
     pub permission_reply: bool,
+    /// Si puo' rispondere alle domande dalla chat.
+    pub question_reply: bool,
     /// Si puo' interrompere il turno dalla chat.
     pub interrupt: bool,
 }
@@ -222,6 +230,8 @@ pub enum ChatCommand {
     Interrupt,
     /// Risponde a una richiesta di permesso.
     ReplyPermission { id: String, decision: PermissionDecision },
+    /// Risponde a una domanda (gia' validata) di cui la sessione ha pubblicato la card aperta.
+    ReplyQuestion { id: String, reply: QuestionReply },
 }
 
 #[cfg(test)]
@@ -292,7 +302,11 @@ mod tests {
             ChatItem::User { id: "1".into(), text: String::new(), origin: ChatOrigin::Chat, truncated: false },
             ChatItem::Assistant { id: "2".into(), text: String::new(), streaming: false, truncated: false },
             ChatItem::Reasoning { id: "3".into(), text: String::new(), streaming: false, truncated: false },
-            ChatItem::Question { id: "4".into(), prompt: String::new(), choices: Vec::new() },
+            ChatItem::Question {
+                id: "4".into(),
+                request: QuestionRequest::plain(String::new(), Vec::new()),
+                state: QuestionState::Expired,
+            },
             ChatItem::Todo { id: "5".into(), items: vec![TodoEntry { text: String::new(), status: TodoStatus::Done }] },
             ChatItem::Notice { id: "6".into(), level: NoticeLevel::Info, text: String::new() },
         ]

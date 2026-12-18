@@ -335,7 +335,9 @@ fn a_turn_that_ends_early_closes_what_it_left_open() {
         &json!({ "threadId": THREAD,
         "questions": [{ "question": "Quale?", "options": [{ "label": "A" }, { "label": "B" }] }] }),
     );
-    assert!(conversation.items().iter().any(|item| matches!(item, ChatItem::Question { choices, prompt, .. } if prompt == "Quale?" && choices == &["A", "B"])));
+    let choices = vec!["A".to_string(), "B".to_string()];
+    let card = ChatItem::terminal_question("question:10".to_string(), "Quale?".to_string(), choices);
+    assert!(conversation.items().contains(&card));
     notify(
         &mut conversation,
         "turn/completed",

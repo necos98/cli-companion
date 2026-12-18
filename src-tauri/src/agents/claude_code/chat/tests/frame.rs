@@ -6,6 +6,7 @@ use crate::agents::claude_code::chat::frame::{HookFrame, ToolCall};
 use crate::agents::claude_code::chat::todo::{TaskStatus, TodoChange, TodoItem};
 use crate::agents::claude_code::ClaudeCode;
 use crate::agents::ChatBridge;
+use crate::chat::{QuestionAnswer, QuestionReply};
 use serde_json::{json, Value};
 
 const KIB: usize = 1024;
@@ -354,4 +355,50 @@ fn a_frame_over_the_total_cap_drops_its_diffs_and_says_so() {
     assert_eq!(wire["diffs"], json!([]));
     assert_eq!(wire["truncated"], true);
     assert_eq!(wire["call"]["id"], "t");
+}
+
+fn plan_tool(event: &str, extra: Value) -> HookFrame {
+    let mut fields = json!({ "tool_name": "ExitPlanMode", "tool_input": {}, "tool_use_id": "toolu_p" });
+    fields.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    frame_of(event, fields)
+}
+
+#[test]
+fn a_question_is_asked_and_settled_instead_of_shown_as_a_tool() {
+    let input = json!({ "questions": [{ "question": "Quale?", "options": [{ "label": "A", "description": "a" }] }] });
+    let tool = json!({ "tool_name": "AskUserQuestion", "tool_input": input, "tool_use_id": "toolu_q" });
+    let HookFrame::Asked { request } = frame_of("PreToolUse", tool.clone()) else { panic!("domanda attesa") };
+    assert_eq!((request.call.as_deref(), request.fields.len()), (Some("toolu_q"), 1));
+    let mut done = tool.clone();
+    done["tool_response"] = json!({ "answers": { "Quale?": "A" } });
+    let picked = QuestionAnswer { key: "0".to_string(), selected: vec!["0".to_string()], text: None };
+    let reply = Some(QuestionReply::Answer { answers: vec![picked] });
+    assert_eq!(frame_of("PostToolUse", done), HookFrame::Settled { request: request.clone(), reply });
+    let mut failed = tool;
+    failed["error"] = json!("declined");
+    assert_eq!(frame_of("PostToolUseFailure", failed), HookFrame::Settled { request, reply: None });
+    // Una domanda che la chat non sa mostrare resta uno strumento come gli altri.
+    let odd = json!({ "tool_name": "AskUserQuestion", "tool_input": {}, "tool_use_id": "toolu_q" });
+    assert!(matches!(frame_of("PreToolUse", odd), HookFrame::ToolStart { .. }));
+}
+
+#[test]
+fn a_plan_is_approved_by_its_result_and_sent_back_by_an_error() {
+    let plan = json!({ "tool_input": { "plan": "# Piano" } });
+    assert!(matches!(plan_tool("PreToolUse", plan.clone()), HookFrame::Asked { .. }));
+    let approved = plan_tool("PostToolUse", json!({ "tool_response": { "plan": "# Piano" } }));
+    let HookFrame::Settled { request, reply } = approved else { panic!("piano atteso") };
+    assert_eq!(
+        (request.body.as_deref(), reply),
+        (Some("# Piano"), Some(QuestionReply::Answer { answers: Vec::new() }))
+    );
+    let failed = |interrupt: bool| {
+        let mut fields = plan.clone();
+        fields["error"] = json!("no");
+        fields["is_interrupt"] = json!(interrupt);
+        plan_tool("PostToolUseFailure", fields)
+    };
+    let HookFrame::Settled { reply, .. } = failed(false) else { panic!("piano atteso") };
+    assert_eq!(reply, Some(QuestionReply::Decline { note: None }));
+    assert!(matches!(failed(true), HookFrame::Settled { reply: None, .. }), "un'interruzione non e' una scelta");
 }

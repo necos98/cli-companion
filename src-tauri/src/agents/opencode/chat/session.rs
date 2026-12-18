@@ -127,6 +127,7 @@ impl ChatSession for OpenCodeChat {
                     .ok_or_else(|| "Questa richiesta di permesso non si puo' rispondere dalla chat".to_string())?;
                 self.api.reply_permission(&self.session, request, decision)
             }
+            ChatCommand::ReplyQuestion { .. } => Err("A questa domanda si risponde nel terminale".to_string()),
         }
     }
 

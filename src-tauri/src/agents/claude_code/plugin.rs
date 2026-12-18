@@ -14,6 +14,7 @@
 //! disco finche' il plugin e' installato.
 
 use super::plugin_skills::skill_path;
+use super::questions::{ELICITATION_HOOK, QUESTION_TOOLS_MATCHER};
 use super::{AGENT_ID, EXPLORER_AGENT, MARKETPLACE, PLUGIN};
 use crate::agents::fnv32;
 use crate::agents::presets::{Preset, PRESETS};
@@ -27,6 +28,10 @@ const HOOK_TIMEOUT_SECS: u64 = 10;
 const PERMISSION_HOOK_TIMEOUT_SECS: u64 = crate::ipc::PERMISSION_REPLY_TIMEOUT.as_secs() + PERMISSION_HOOK_MARGIN_SECS;
 /// Margine fra la rinuncia del client e il timeout dell'hook.
 const PERMISSION_HOOK_MARGIN_SECS: u64 = 10;
+/// Come `PERMISSION_HOOK_TIMEOUT_SECS`, per la risposta a una domanda.
+const QUESTION_HOOK_TIMEOUT_SECS: u64 = crate::ipc::QUESTION_REPLY_TIMEOUT.as_secs() + PERMISSION_HOOK_MARGIN_SECS;
+/// Evento degli hook che portano una domanda all'utente.
+const QUESTION_EVENT: &str = "question";
 /// Evento (primo argomento di `--notify`) degli hook che alimentano la chat.
 const CHAT_EVENT: &str = "chat";
 /// Hook che alimentano la chat. `MessageDisplay` scatta a ogni gruppo di righe
@@ -82,6 +87,16 @@ fn add_chat_hooks(events: &mut serde_json::Map<String, serde_json::Value>, hook:
     }
 }
 
+/// Aggiunge gli hook delle domande. Quello degli strumenti sta in un gruppo suo, con un
+/// matcher: l'attesa lunga non tocca mai gli altri strumenti.
+fn add_question_hooks(events: &mut serde_json::Map<String, serde_json::Value>, hook: &serde_json::Value) {
+    let tools = serde_json::json!({ "matcher": QUESTION_TOOLS_MATCHER, "hooks": [hook] });
+    if let Some(groups) = events.entry("PreToolUse").or_insert_with(|| serde_json::json!([])).as_array_mut() {
+        groups.push(tools);
+    }
+    events.insert(ELICITATION_HOOK.to_string(), serde_json::json!([{ "hooks": [hook] }]));
+}
+
 /// Hook in forma exec (`command` + `args`, nessuna shell): il comando e'
 /// l'exe di cli-companion e non servono quoting ne' escape dei path.
 fn hooks_json(exe: &str) -> String {
@@ -108,6 +123,7 @@ fn hooks_json(exe: &str) -> String {
     });
     if let Some(events) = events.as_object_mut() {
         add_chat_hooks(events, &hook);
+        add_question_hooks(events, &hook_with(QUESTION_EVENT, QUESTION_HOOK_TIMEOUT_SECS));
     }
     serde_json::to_string_pretty(&serde_json::json!({ "hooks": events })).unwrap_or_default()
 }
@@ -243,7 +259,8 @@ mod tests {
         ];
         for name in chat_events {
             let groups = h[name].as_array().unwrap();
-            assert_eq!(groups.len(), 1, "{name}");
+            // Solo `PreToolUse` ha anche il gruppo delle domande, dopo il suo.
+            assert_eq!(groups.len(), if name == "PreToolUse" { 2 } else { 1 }, "{name}");
             assert!(groups[0].get("matcher").is_none(), "{name}");
             let hooks = groups[0]["hooks"].as_array().unwrap();
             let chat = hooks.last().unwrap();
@@ -256,6 +273,31 @@ mod tests {
         }
         assert_eq!(h["MessageDisplay"][0]["hooks"][0]["async"], true);
         assert_eq!(h["Stop"][0]["hooks"][0]["args"], serde_json::json!(["--notify", "finished", "claude-code"]));
+    }
+
+    #[test]
+    fn only_the_tools_that_ask_the_user_wait_for_a_long_time() {
+        let f = files("C:/a/cli-companion.exe");
+        let h = &f["plugins/cli-companion-notify/hooks/hooks.json"]["hooks"];
+        let question = |group: &Value| {
+            assert_eq!(group["hooks"].as_array().map(Vec::len), Some(1));
+            let hook = &group["hooks"][0];
+            assert_eq!(hook["args"], serde_json::json!(["--notify", "question", "claude-code"]));
+            assert!(hook["timeout"].as_u64().unwrap() > crate::ipc::QUESTION_REPLY_TIMEOUT.as_secs());
+        };
+        assert_eq!(h["PreToolUse"][1]["matcher"], "AskUserQuestion|ExitPlanMode");
+        question(&h["PreToolUse"][1]);
+        assert!(h["Elicitation"][0].get("matcher").is_none());
+        question(&h["Elicitation"][0]);
+        // Ogni altro strumento passa solo dal gruppo senza matcher, che non aspetta nessuno.
+        let long = |group: &&Value| group["hooks"][0]["timeout"].as_u64() > Some(HOOK_TIMEOUT_SECS);
+        let matchers: Vec<_> = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
+            .iter()
+            .flat_map(|event| h[event].as_array().unwrap())
+            .filter(long)
+            .map(|group| group["matcher"].as_str())
+            .collect();
+        assert_eq!(matchers, [Some("AskUserQuestion|ExitPlanMode")]);
     }
 
     #[test]

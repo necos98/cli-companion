@@ -54,7 +54,7 @@ impl Default for FakeChat {
             transcripts: Mutex::default(),
             opened_transcript: Mutex::default(),
             items: Mutex::default(),
-            features: Mutex::new(ChatFeatures { permission_reply: true, interrupt: true }),
+            features: Mutex::new(ChatFeatures { permission_reply: true, question_reply: true, interrupt: true }),
             send_error: Mutex::default(),
             snapshot_error: Mutex::default(),
             opens: AtomicUsize::new(0),

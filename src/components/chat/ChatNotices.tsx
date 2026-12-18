@@ -17,6 +17,8 @@ interface Props {
   awaitingTerminal: boolean;
   /** Il riquadro del terminale e' gia' aperto. */
   peekOpen: boolean;
+  /** Una domanda a cui rispondere nella chat, in breve: la sua scheda non si annuncia da sola. */
+  announcement: string | null;
 }
 
 /**
@@ -25,7 +27,7 @@ interface Props {
  * nella pagina anche vuota, cosi' i lettori di schermo annunciano cio' che vi compare.
  */
 export default function ChatNotices(props: Props) {
-  const { tabId, agentName, startup, closed, closedReason, awaitingTerminal, peekOpen } = props;
+  const { tabId, agentName, startup, closed, closedReason, awaitingTerminal, peekOpen, announcement } = props;
   const held = useStore(chatSendsStore, (s) => s[tabId] === "held");
   const waiting = startup?.kind === "waiting";
   const dialog = waiting ? startup.dialog : null;
@@ -44,6 +46,7 @@ export default function ChatNotices(props: Props) {
   );
   return (
     <div role="status" className="flex flex-col gap-2 text-xs [&:not(:empty)]:pb-2">
+      {announcement && <p className="sr-only">{announcement}</p>}
       {dialog && <StartupDialogCard tabId={tabId} dialog={dialog} />}
       {ended ? (
         <div className="flex items-center gap-3 text-status-attention">

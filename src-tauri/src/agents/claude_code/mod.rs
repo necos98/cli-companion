@@ -17,6 +17,7 @@ mod permissions;
 mod plugin;
 mod plugin_skills;
 mod proxy_routing;
+mod questions;
 mod readable_dirs;
 mod resume;
 mod session_usage;

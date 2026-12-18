@@ -6,11 +6,16 @@ use super::frame::{HookFrame, ToolCall};
 use super::messages::{Assembler, Message};
 use super::todo::{TaskList, TodoChange};
 use super::tools::ToolTracker;
-use crate::chat::{ChatEvent, ChatItem, ChatOrigin, FileDiff, NoticeLevel, ToolStatus, TurnOutcome};
+use crate::chat::{
+    question_card_id, ChatEvent, ChatItem, ChatOrigin, FileDiff, NoticeLevel, QuestionReply, QuestionRequest,
+    QuestionState, ToolStatus, TurnOutcome,
+};
 use std::collections::VecDeque;
 
 /// Messaggi spediti dalla chat in attesa di tornare come prompt.
 const MAX_SENT: usize = 8;
+/// Domande aperte ricordate: l'agente ne pone una alla volta.
+const MAX_ASKED: usize = 8;
 /// Output di uno strumento rimasto in corso quando il turno e' finito.
 const INTERRUPTED: &str = "Interrotto";
 
@@ -47,6 +52,8 @@ pub(super) struct ChatMirror {
     tools: ToolTracker,
     todos: TaskList,
     messages: Assembler,
+    /// Domande non ancora chiuse: se il turno si interrompe nessun hook lo dice.
+    asked: VecDeque<QuestionRequest>,
 }
 
 fn upsert(item: ChatItem) -> ChatEvent {
@@ -72,6 +79,13 @@ fn tool_item(
     }
 }
 
+/// La card della domanda, con lo stesso id che le da' chi la trattiene.
+fn question_item(request: QuestionRequest, reply: Option<QuestionReply>) -> ChatItem {
+    let id = question_card_id(request.call.as_deref().unwrap_or_default());
+    let state = reply.map_or(QuestionState::Expired, |reply| QuestionState::Answered { reply });
+    ChatItem::Question { id, request, state }
+}
+
 fn assistant(id: String, text: String, streaming: bool) -> ChatItem {
     ChatItem::Assistant { id, text, streaming, truncated: false }
 }
@@ -81,9 +95,15 @@ fn message_item(message: Message) -> ChatItem {
 }
 
 impl ChatMirror {
-    /// Ricorda gli strumenti della storia letta all'apertura, cosi' un hook non li duplica ne' li riporta in corso.
+    /// Ricorda gli strumenti e le domande aperte della storia letta all'apertura, cosi' un hook non li duplica
+    /// ne' li riporta in corso.
     pub fn seed(&mut self, history: &[ChatItem]) {
         self.tools.seed(history);
+        for item in history {
+            if let ChatItem::Question { request, state: QuestionState::InTerminal, .. } = item {
+                self.asked(request.clone());
+            }
+        }
     }
 
     /// Un messaggio spedito dalla chat compare subito con un id provvisorio che
@@ -108,6 +128,15 @@ impl ChatMirror {
         match frame {
             HookFrame::Prompt { text } => self.prompt(text),
             HookFrame::ToolStart { call } => self.tool_start(call),
+            HookFrame::Asked { request } => {
+                self.asked(request);
+                Vec::new()
+            }
+            HookFrame::Settled { request, reply } => {
+                self.asked.retain(|asked| asked.call != request.call);
+                self.turn.tool_after_text = true;
+                vec![upsert(question_item(request, reply))]
+            }
             HookFrame::ToolDone { call, output, diffs, truncated } => {
                 let diffs = diffs.into_iter().map(|diff| diff.into_file_diff()).collect();
                 self.tool_end(tool_item(call, ToolStatus::Done, output, diffs, truncated))
@@ -132,11 +161,21 @@ impl ChatMirror {
         events
     }
 
-    /// Chiude gli strumenti in corso e i messaggi ancora in streaming.
+    fn asked(&mut self, request: QuestionRequest) {
+        self.turn.tool_after_text = true;
+        self.asked.retain(|asked| asked.call != request.call);
+        self.asked.push_back(request);
+        if self.asked.len() > MAX_ASKED {
+            self.asked.pop_front();
+        }
+    }
+
+    /// Chiude gli strumenti in corso, le domande aperte e i messaggi ancora in streaming.
     fn settle(&mut self) -> Vec<ChatEvent> {
         let tools = self.tools.settle(INTERRUPTED).into_iter();
         let messages = self.messages.close_all().into_iter().map(message_item);
-        tools.chain(messages).map(upsert).collect()
+        let questions = self.asked.drain(..).map(|request| question_item(request, None));
+        tools.chain(questions).chain(messages).map(upsert).collect()
     }
 
     fn turn_end(&mut self, outcome: TurnOutcome) -> ChatEvent {
