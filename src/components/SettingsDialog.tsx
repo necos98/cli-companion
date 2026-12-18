@@ -5,6 +5,7 @@ import IntegrationsPage from "./settings/IntegrationsPage";
 import RolesPage from "./settings/RolesPage";
 import HoursPage from "./settings/HoursPage";
 import WorkspacesPage from "./settings/WorkspacesPage";
+import TelegramPage from "./settings/TelegramPage";
 import UpdatesPage from "./settings/UpdatesPage";
 import WorkspaceGeneralPage from "./settings/WorkspaceGeneralPage";
 import SessionsPage from "./settings/SessionsPage";
@@ -40,6 +41,8 @@ function renderAppPage(tab: SettingsTab) {
       return <HoursPage />;
     case "workspaces":
       return <WorkspacesPage />;
+    case "telegram":
+      return <TelegramPage />;
     case "updates":
       return <UpdatesPage />;
     default:

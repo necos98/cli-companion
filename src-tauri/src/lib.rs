@@ -27,6 +27,7 @@ mod secrets;
 mod session;
 mod startup;
 pub mod store;
+mod telegram;
 mod toast;
 mod ttl_cache;
 pub mod updater;
@@ -80,6 +81,7 @@ pub fn run() {
         .manage(project::ProjectState::default())
         .manage(project::ProjectTasks::default())
         .manage(AutomationState::default())
+        .manage(automation::ObserverSlot::default())
         .setup(|app| {
             startup::mark("setup started");
             store::install_emitter(app.handle());
@@ -99,6 +101,8 @@ pub fn run() {
             startup::timed("default launches reconciled", || launch_migration::reconcile_at_startup(app));
             attachments::app::purge_staging_in_background(app.handle());
             startup::timed("boards loaded", || automation::load_boards(app));
+            // Con le board caricate e prima che cambino: gli avvisi partono da qui.
+            startup::timed("telegram link prepared", || telegram::init(app));
             startup::timed("automation started", || automation::auto::init(app));
             // `project` non dipende da `automation`: i task collegati agli
             // obiettivi arrivano da questa sorgente.
@@ -242,6 +246,14 @@ pub fn run() {
             automation::auto::schedule_get,
             automation::auto::schedule_set,
             automation::auto::frontend_ready,
+            telegram::telegram_status,
+            telegram::telegram_connect,
+            telegram::telegram_disconnect,
+            telegram::telegram_pairing_start,
+            telegram::telegram_pairing_cancel,
+            telegram::telegram_pairing_confirm,
+            telegram::telegram_alerts_set,
+            telegram::telegram_send_test,
             toast::show_agent_notification,
             toast::show_completion_notification,
             agents::agent_env_status,
@@ -287,6 +299,8 @@ pub fn run() {
                 headroom::stop_owned();
                 // Ne' un download ne' una trascrizione della dettatura.
                 dictation::stop_on_exit(app);
+                // Ne' l'ascolto di Telegram.
+                telegram::close(app);
             }
         });
 }

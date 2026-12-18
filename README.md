@@ -49,6 +49,11 @@ long-running team around your repositories:
   The sidebar and workspace header show project icons found locally.
 - **Notifications** — choose a file or record up to eight seconds for each notification sound under
   Settings → App → General → Sounds. Configure completion alerts for accepted task groups, goals and milestones separately. These alerts leave roadmap states unchanged.
+- **Telegram** (optional) — link your own bot to get an alert when a task finishes or fails, when a worker
+  asks a question or waits for a permission, and when there is a new proposal. Ask for the state of your
+  workspaces and queues with `/stato`, `/workspace` and `/coda`. The guided setup is under
+  Settings → App → Telegram: the bot answers only your account and its token stays in the system keychain.
+  It works while the app is open and the PC is on; messages go through Telegram's servers.
 - **Tasks Manager** — choose per-project queues or a single global queue, with a deterministic scheduler and
   self-delivering workers, with a proposal flow, dependency graph, review and planning task kinds,
   optional E2E gating, and delivery via commit, push, local merge, or PR.

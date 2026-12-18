@@ -3,7 +3,7 @@
 
 export type SettingsScope = "app" | "workspace";
 
-export const APP_TABS = ["general", "agents", "roles", "hours", "workspaces", "updates"] as const;
+export const APP_TABS = ["general", "agents", "roles", "hours", "workspaces", "telegram", "updates"] as const;
 export const WORKSPACE_TABS = ["w-general", "w-sessions", "w-automation", "w-delivery", "w-repository"] as const;
 
 export type AppTab = (typeof APP_TABS)[number];
@@ -40,6 +40,11 @@ const APP_PAGES: readonly PageInfo[] = [
     id: "workspaces",
     label: "Workspace",
     description: "Come nascono i workspace nuovi, e tutti quelli che hai, anche archiviati.",
+  },
+  {
+    id: "telegram",
+    label: "Telegram",
+    description: "Ricevi gli avvisi e chiedi lo stato delle code dal telefono, con un bot tutto tuo.",
   },
   { id: "updates", label: "Aggiornamenti", description: "Versione dell'app e plugin degli agenti." },
 ];

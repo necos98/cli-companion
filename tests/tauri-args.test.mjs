@@ -49,6 +49,7 @@ function rustCommands() {
     "project/commands.rs",
     "store/warnings.rs",
     "headroom/commands.rs",
+    "telegram/commands.rs",
   ]) {
     const src = readFileSync(path.join(RS, file), "utf8");
     const re = /#\[tauri::command\]\s*pub (?:async )?fn (\w+)\s*\(([^)]*)\)/g;

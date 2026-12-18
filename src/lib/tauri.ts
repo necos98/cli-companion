@@ -33,6 +33,8 @@ import type { GitPullRequestsResult } from "../bindings/GitPullRequestsResult.ts
 import type { GitStatusSummary } from "../bindings/GitStatusSummary.ts";
 import type { HeadroomSettings } from "../bindings/HeadroomSettings.ts";
 import type { HeadroomStatus } from "../bindings/HeadroomStatus.ts";
+import type { TelegramAlerts } from "../bindings/TelegramAlerts.ts";
+import type { TelegramStatus } from "../bindings/TelegramStatus.ts";
 import type { ChatEvent } from "../bindings/ChatEvent.ts";
 // fase 4a: chat
 import type { Attachment } from "../bindings/Attachment.ts";
@@ -426,6 +428,17 @@ export const api = {
   dictationTranscribe: (wav: Uint8Array) => invoke<string>("dictation_transcribe", wav),
   dictationTranscribeCancel: () => invoke<void>("dictation_transcribe_cancel"),
 
+  /** Collegamento con Telegram: ogni comando restituisce lo stato aggiornato, mai il token. */
+  telegramStatus: () => invoke<TelegramStatus>("telegram_status"),
+  /** Prova il token, lo salva nel portachiavi e accende il collegamento. */
+  telegramConnect: (token: string) => invoke<TelegramStatus>("telegram_connect", { token }),
+  telegramDisconnect: () => invoke<TelegramStatus>("telegram_disconnect"),
+  telegramPairingStart: () => invoke<TelegramStatus>("telegram_pairing_start"),
+  telegramPairingCancel: () => invoke<TelegramStatus>("telegram_pairing_cancel"),
+  telegramPairingConfirm: (userId: number) => invoke<TelegramStatus>("telegram_pairing_confirm", { userId }),
+  telegramAlertsSet: (alerts: TelegramAlerts) => invoke<TelegramStatus>("telegram_alerts_set", { alerts }),
+  telegramSendTest: () => invoke<TelegramStatus>("telegram_send_test"),
+
   getBotSettings: () => invoke<BotSettings>("get_bot_settings"),
 
   // Bot-agente (backend: src-tauri/src/bots/commands.rs): globali, salvati in bots.json.
@@ -627,4 +640,5 @@ export interface TauriEvents {
   "integrations-changed": IntegrationsState;
   "store-warning": StoreWarning;
   "project-update": ProjectView;
+  "telegram-status": TelegramStatus;
 }
