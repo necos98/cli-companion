@@ -1,14 +1,16 @@
 //! Comandi Tauri di sola lettura sullo stato Git dei repository di un workspace.
 
 use super::dto::{
-    GitBranchList, GitCommit, GitCommitDetail, GitFileDiff, GitLogFilter, GitPullRequestFilter, GitPullRequestsResult,
-    GitStatusSummary,
+    GitBranchList, GitCommit, GitCommitDetail, GitFileDiff, GitIdentity, GitLogFilter, GitPullRequestFilter,
+    GitPullRequestsResult, GitStatusSummary,
 };
+use super::gh_accounts::GhAccounts;
 use super::pr_cache::{cached_or_fetch, shared_cache};
 use super::pull_requests::{link_tasks, TaskPrLink};
 use super::runner::RepoRunner;
+use super::workspace_identities::{workspace_identities, WorkspaceSource};
 use super::{branches, commit, gh, log, status};
-use crate::automation::AutomationState;
+use crate::automation::{AutomationState, TauriHost};
 use crate::validate::normalize_repo;
 use crate::workspaces::{Workspace, WorkspaceStore, WORKSPACE_NOT_FOUND};
 use tauri::{AppHandle, Manager};
@@ -47,6 +49,17 @@ pub async fn git_status_summary(
     crate::blocking(move || {
         let target = Target::resolve(&app, &workspace_id, repo.as_deref())?;
         status::status_summary(&target.runner())
+    })
+    .await
+}
+
+/// Le identita' git del workspace: quella della root o, se la root non e' un repository, quelle dei
+/// repository rilevati. Vuoto = nessun utente (cartella non git o identita' non configurata).
+#[tauri::command]
+pub async fn git_identities(app: AppHandle, workspace_id: String) -> Result<Vec<GitIdentity>, String> {
+    crate::blocking(move || {
+        let Target { ws, .. } = Target::resolve(&app, &workspace_id, None)?;
+        workspace_identities(&WorkspaceSource { ws, host: TauriHost(app.clone()) }, GhAccounts::shared())
     })
     .await
 }

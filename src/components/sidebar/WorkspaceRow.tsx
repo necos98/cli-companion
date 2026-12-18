@@ -10,6 +10,7 @@ import { useWorkspaceInboxCount } from "../../hooks/useInbox";
 import { useActivitySignal } from "../../hooks/useWorkspaceActivity";
 import ActivityDot from "../ActivityDot";
 import WorkspaceFavicon from "../WorkspaceFavicon";
+import WorkspaceUserLabel from "../WorkspaceUserLabel";
 import { ArchiveConfirm, RemoveConfirm } from "./ConfirmBars";
 import RenameForm from "./RenameForm";
 import SessionRow from "./SessionRow";
@@ -25,9 +26,9 @@ const HOVER_ACTION = "opacity-0 group-hover/line:opacity-100 focus-visible:opaci
 
 /**
  * Un workspace nell'albero della sidebar: freccia per aprirlo o chiuderlo (anche più d'uno insieme), favicon
- * del progetto (o l'icona della cartella) e nome (apre il workspace), pallino di attività, contatore ambra di
- * ciò che aspetta l'utente, "apri la cartella" e menu ⋯ al passaggio del mouse; aperto, le sue sessioni (prima
- * le tue, poi i worker). Legge dagli archivi solo ciò che gli serve.
+ * del progetto (o l'icona della cartella) e nome con sotto l'utente git (apre il workspace), pallino di
+ * attività, contatore ambra di ciò che aspetta l'utente, "apri la cartella" e menu ⋯ al passaggio del mouse;
+ * aperto, le sue sessioni (prima le tue, poi i worker). Legge dagli archivi solo ciò che gli serve.
  */
 function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
   const view = useRowView(ws.id);
@@ -64,7 +65,7 @@ function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
           aria-expanded={expanded}
           aria-label={`${expanded ? "Chiudi" : "Apri"} ${ws.name}`}
           className={cn(
-            "grid h-8 w-[22px] flex-shrink-0 place-items-center rounded-l-md hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "grid min-h-8 w-[22px] flex-shrink-0 place-items-center self-stretch rounded-l-md hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
             place === null ? "text-faint" : "text-foreground",
           )}
         >
@@ -77,12 +78,15 @@ function WorkspaceRow({ ws, now }: { ws: Workspace; now: number }) {
           onClick={() => openWorkspace(ws.id)}
           title={path}
           className={cn(
-            "flex h-8 min-w-0 flex-1 items-center gap-2 pl-0.5 pr-1 text-left text-[13px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "flex min-h-8 min-w-0 flex-1 items-center gap-2 py-1 pl-0.5 pr-1 text-left text-[13px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
             place === null && "text-text-secondary group-hover/line:text-foreground",
           )}
         >
           <WorkspaceFavicon workspaceId={ws.id} fallback="folder" />
-          <span className="min-w-0 flex-1 truncate">{ws.name}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate leading-[17px]">{ws.name}</span>
+            <WorkspaceUserLabel workspaceId={ws.id} className="text-[10.5px] font-normal leading-[13px] text-faint" />
+          </span>
           {activity && <ActivityDot state={activity.state} label={activity.label} />}
           {waiting > 0 ? (
             <WaitCount count={waiting} />

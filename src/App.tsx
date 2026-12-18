@@ -7,6 +7,7 @@ import { useBackgroundChecks } from "./hooks/useBackgroundChecks";
 import { useBoardsSync, useTaskNotify } from "./hooks/useBoards";
 import { useProjectSync } from "./hooks/useProject";
 import { useFaviconSync } from "./hooks/useFaviconSync";
+import { useGitIdentitySync } from "./hooks/useGitIdentitySync";
 import { useGitSync } from "./hooks/useGitSync";
 import { useFrontendReady } from "./hooks/useFrontendReady";
 import { useInitialData } from "./hooks/useInitialData";
@@ -32,6 +33,7 @@ export default function App() {
   useBoardsSync();
   useProjectSync();
   useGitSync();
+  useGitIdentitySync();
   useFaviconSync();
   useTaskNotify();
   useUsagePolling();

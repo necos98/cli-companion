@@ -1,12 +1,21 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { NO_FILTERS, noShownWorkspace, shownWorkspaces } from "../src/lib/workspaceFilters.ts";
+import {
+  ACTIVE_FILTER_LABEL,
+  NO_FILTERS,
+  NO_USER_FILTER_LABEL,
+  activeFilters,
+  missingUsers,
+  noShownWorkspace,
+  shownWorkspaces,
+  toggleUser,
+} from "../src/lib/workspaceFilters.ts";
 import { dropOrder } from "../src/lib/workspaceOrder.ts";
 
 const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const ACTIVE = { active: true };
+const ACTIVE = { ...NO_FILTERS, active: true };
 
 const ws = (id, name) => ({ id, name, path: `/home/user/${id}` });
 const WORKSPACES = [
@@ -26,11 +35,20 @@ const SIGNALS = {
   recente: { working: false, finishedAt: NOW - 3 * HOUR },
 };
 
-const shown = (query, filters, now = NOW) => shownWorkspaces(WORKSPACES, query, filters, SIGNALS, now).map((w) => w.id);
+const HOME = { name: "octo-home", verified: true };
+const WORK = { name: "octo-work", verified: true };
+const NAMED = { name: "Octo Cat", verified: false };
+/** "ignoto" non è ancora stato letto, "vecchio" non ha nessun utente. */
+const USERS = { appena: [HOME], fermo: [WORK], lavora: [HOME, WORK], vecchio: [], recente: [NAMED] };
+const KNOWN = [HOME, WORK, NAMED];
+
+const data = (now = NOW) => ({ signals: SIGNALS, users: USERS, now });
+const shown = (query, filters, now) => shownWorkspaces(WORKSPACES, query, filters, data(now)).map((w) => w.id);
+const of = (...users) => ({ ...NO_FILTERS, users });
 
 describe("filtri dei workspace", () => {
   it("senza testo né filtri restituisce lo stesso elenco", () => {
-    assert.equal(shownWorkspaces(WORKSPACES, " ", NO_FILTERS, SIGNALS, NOW), WORKSPACES);
+    assert.equal(shownWorkspaces(WORKSPACES, " ", NO_FILTERS, data()), WORKSPACES);
   });
 
   it("il filtro tiene i workspace con un pallino qualsiasi, nell'ordine dell'utente", () => {
@@ -49,9 +67,9 @@ describe("filtri dei workspace", () => {
   });
 
   it("il messaggio a elenco vuoto dice cosa lo svuota", () => {
-    assert.equal(noShownWorkspace(" xyz ", NO_FILTERS), "Nessun workspace per “xyz”.");
-    assert.equal(noShownWorkspace("", ACTIVE), "Nessun workspace al lavoro o finito da poco.");
-    assert.equal(noShownWorkspace(" xyz ", ACTIVE), "Nessun workspace al lavoro o finito da poco per “xyz”.");
+    assert.equal(noShownWorkspace(" xyz ", NO_FILTERS, KNOWN), "Nessun workspace per “xyz”.");
+    assert.equal(noShownWorkspace("", ACTIVE, KNOWN), "Nessun workspace al lavoro o finito da poco.");
+    assert.equal(noShownWorkspace(" xyz ", ACTIVE, KNOWN), "Nessun workspace al lavoro o finito da poco per “xyz”.");
   });
 
   it("riordinare con il filtro attivo sposta solo la riga trascinata, non i workspace nascosti", () => {
@@ -61,5 +79,77 @@ describe("filtri dei workspace", () => {
     assert.deepEqual(next, ["recente", "appena", "fermo", "lavora", "vecchio", "ignoto"]);
     const hidden = (ids) => ids.filter((id) => !visible.includes(id));
     assert.deepEqual(hidden(next), hidden(all));
+  });
+});
+
+describe("filtro per utente", () => {
+  it("tiene i workspace di almeno uno degli utenti scelti", () => {
+    assert.deepEqual(shown("", of(HOME)), ["appena", "lavora"]);
+    assert.deepEqual(shown("", of(HOME, NAMED)), ["appena", "lavora", "recente"]);
+    assert.deepEqual(shown("", of({ name: "OCTO-Home", verified: true })), ["appena", "lavora"]);
+  });
+
+  it("un'identità git non è il login con lo stesso nome", () => {
+    assert.deepEqual(shown("", of({ name: "octo-home", verified: false })), []);
+  });
+
+  it("senza utente: solo i workspace letti e vuoti, anche insieme a un utente", () => {
+    assert.deepEqual(shown("", { ...NO_FILTERS, noUser: true }), ["vecchio"]);
+    assert.deepEqual(shown("", { ...of(WORK), noUser: true }), ["fermo", "lavora", "vecchio"]);
+  });
+
+  it("si combina con il filtro per attività e con la ricerca", () => {
+    assert.deepEqual(shown("", { ...of(WORK), active: true }), ["lavora"]);
+    assert.deepEqual(shown("uno", of(HOME)), ["appena"]);
+    assert.deepEqual(shown("uno", { ...of(WORK), active: true }), []);
+  });
+
+  it("la ricerca trova anche il nome dell'utente, come si vede", () => {
+    assert.deepEqual(shown("octo-work", NO_FILTERS), ["fermo", "lavora"]);
+    assert.deepEqual(shown("@OCTO-home", NO_FILTERS), ["appena", "lavora"]);
+    assert.deepEqual(shown("cat gest", NO_FILTERS), ["recente"]);
+  });
+
+  it("scegliere un utente già scelto lo toglie, e gli altri filtri restano", () => {
+    const one = toggleUser(ACTIVE, HOME);
+    assert.deepEqual(one, { active: true, users: [HOME], noUser: false });
+    assert.deepEqual(toggleUser(toggleUser(one, WORK), { name: "Octo-Home", verified: true }).users, [WORK]);
+  });
+
+  it("elenca i filtri accesi, ciascuno con i filtri che restano togliendolo", () => {
+    assert.deepEqual(activeFilters(NO_FILTERS), []);
+    const filters = { active: true, users: [HOME, NAMED], noUser: true };
+    const list = activeFilters(filters);
+    assert.deepEqual(
+      list.map((f) => f.label),
+      [ACTIVE_FILTER_LABEL, "@octo-home", "Octo Cat", NO_USER_FILTER_LABEL],
+    );
+    assert.deepEqual(list[0].without, { ...filters, active: false });
+    assert.deepEqual(list[1].without, { ...filters, users: [NAMED] });
+    assert.deepEqual(list[3].without, { ...filters, noUser: false });
+  });
+
+  it("un login e un nome git che si leggono uguali hanno chiavi diverse", () => {
+    const keys = activeFilters(of(HOME, { name: "@octo-home", verified: false })).map((f) => f.key);
+    assert.equal(new Set(keys).size, 2);
+  });
+
+  it("il messaggio a elenco vuoto nomina gli utenti scelti", () => {
+    assert.equal(noShownWorkspace("x", of(HOME, NAMED), KNOWN), "Nessun workspace di @octo-home o Octo Cat per “x”.");
+    assert.equal(
+      noShownWorkspace("", { active: true, users: [HOME], noUser: true }, KNOWN),
+      "Nessun workspace al lavoro o finito da poco di @octo-home o senza utente.",
+    );
+  });
+
+  it("un utente scelto che non c'è più è spiegato, con il modo di rivedere gli altri", () => {
+    const gone = { name: "octo-old", verified: true };
+    assert.deepEqual(missingUsers(of(HOME, gone), KNOWN), [gone]);
+    assert.deepEqual(shown("", of(gone)), []);
+    assert.equal(
+      noShownWorkspace("", of(gone), KNOWN),
+      "Nessun workspace di @octo-old. @octo-old non compare più in nessun workspace: togli il filtro per rivedere gli altri.",
+    );
+    assert.match(noShownWorkspace("", of(gone, HOME), []), /@octo-old e @octo-home non compaiono più/);
   });
 });

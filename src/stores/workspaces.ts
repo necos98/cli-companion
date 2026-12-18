@@ -64,6 +64,17 @@ export function visibleIdsKey(s: WorkspacesState): string {
     .join("\n");
 }
 
+/** Dove sta un workspace (ambiente e cartella), come testo da confrontare. */
+export const folderKey = (ws: Workspace): string => [ws.kind, ws.distro ?? "", ws.path].join("\t");
+
+/** Come `visibleIdsKey`, ma cambia anche quando un workspace passa a un'altra cartella. */
+export function visibleFoldersKey(s: WorkspacesState): string {
+  return visibleWorkspaces(s)
+    .map((w) => `${w.id}\t${folderKey(w)}`)
+    .sort()
+    .join("\n");
+}
+
 export function workspaceById(s: WorkspacesState, id: string): Workspace | undefined {
   return s.list.find((w) => w.id === id);
 }

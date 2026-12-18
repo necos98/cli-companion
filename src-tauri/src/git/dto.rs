@@ -23,6 +23,32 @@ pub struct GitStatusSummary {
     pub changed: u32,
 }
 
+/// L'identita' git effettiva di un repository: l'utente con cui si lavora in quella cartella.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct GitIdentity {
+    /// Cartella del repository (`"."` = la root del workspace).
+    pub repo: String,
+    /// Login GitHub o, con `user_name`, il nome configurato in git.
+    pub name: String,
+    pub source: GitIdentitySource,
+}
+
+/// Da dove viene il nome di un'identita', nell'ordine di precedenza.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitIdentitySource {
+    /// `github.user` nella configurazione git.
+    GithubUser,
+    /// `user.email` e' un indirizzo noreply di GitHub, che contiene il login.
+    NoreplyEmail,
+    /// `user.name` e' il login di un account noto a GitHub CLI.
+    GhAccount,
+    /// `user.name` com'e': non e' un login verificato.
+    UserName,
+}
+
 /// Riferimento che punta a un commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]

@@ -1,6 +1,6 @@
 import { memo } from "react";
 import type { ReactNode } from "react";
-import { GitBranch, Settings } from "lucide-react";
+import { GitBranch, Settings, User } from "lucide-react";
 import { openSection } from "../../app/actions/view";
 import { openWorkspaceSettings } from "../../app/actions/settings";
 import { useWorkspaceInboxCount } from "../../hooks/useInbox";
@@ -9,8 +9,10 @@ import { branchLabelOf } from "../../lib/gitInfo";
 import type { Workspace } from "../../lib/tauri";
 import { cn } from "../../lib/utils";
 import WorkspaceFavicon from "../WorkspaceFavicon";
+import WorkspaceUserLabel from "../WorkspaceUserLabel";
 import { boardsStore, taskCountsOf } from "../../stores/boards";
 import { gitStatusOf, gitStore } from "../../stores/git";
+import { gitIdentitiesStore, usersOf } from "../../stores/gitIdentities";
 import { navStore } from "../../stores/nav";
 import type { WorkspaceSection } from "../../stores/nav";
 import { useRowSessions } from "../sidebar/useWorkspaceRow";
@@ -53,8 +55,8 @@ const Count = ({ children, wait = false }: { children: ReactNode; wait?: boolean
 
 /**
  * Intestazione del workspace: favicon del progetto (se c'è) e nome, branch del checkout principale (con i
- * commit da spingere) e WSL se serve; le sezioni Sessioni · Task · Codice con i loro contatori; a destra
- * "Nuova sessione", "Apri in" e le impostazioni del workspace.
+ * commit da spingere), utente git e WSL se serve; le sezioni Sessioni · Task · Codice con i loro
+ * contatori; a destra "Nuova sessione", "Apri in" e le impostazioni del workspace.
  */
 function WorkspaceHeader({ ws }: { ws: Workspace }) {
   const section = useStore(navStore, (s) => s.section);
@@ -62,6 +64,7 @@ function WorkspaceHeader({ ws }: { ws: Workspace }) {
   const waiting = useWorkspaceInboxCount(ws.id);
   const running = useStore(boardsStore, (s) => taskCountsOf(s.boards)[ws.id]?.running ?? 0);
   const git = useStore(gitStore, (s) => gitStatusOf(s, ws.id));
+  const hasUser = useStore(gitIdentitiesStore, (s) => usersOf(s, ws.id).length > 0);
   const branch = branchLabelOf(git);
   const ahead = git?.upstream ? git.ahead : 0;
   const changed = git?.is_repo ? git.changed : 0;
@@ -76,6 +79,12 @@ function WorkspaceHeader({ ws }: { ws: Workspace }) {
             <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
             {branch.name}
             {ahead > 0 && <span title={`${ahead} commit da spingere`}>↑{ahead}</span>}
+          </span>
+        )}
+        {hasUser && (
+          <span className={cn(CHIP, "max-w-[200px]")}>
+            <User className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+            <WorkspaceUserLabel workspaceId={ws.id} />
           </span>
         )}
         {ws.kind === "wsl" && <span className={CHIP}>WSL{ws.distro ? ` · ${ws.distro}` : ""}</span>}

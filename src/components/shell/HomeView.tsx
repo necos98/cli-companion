@@ -17,7 +17,6 @@ import type { Workspace } from "../../lib/tauri";
 import { cn } from "../../lib/utils";
 import { NO_ACTIVITY, workspaceActivity } from "../../lib/workspaceActivity";
 import type { ActivitySignal } from "../../lib/workspaceActivity";
-import { noShownWorkspace } from "../../lib/workspaceFilters";
 import { boardsStore } from "../../stores/boards";
 import type { SidebarTerminal } from "../../stores/selectors";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
@@ -26,6 +25,7 @@ import StatusDot from "../StatusDot";
 import StatusState from "../StatusState";
 import WorkspaceFavicon from "../WorkspaceFavicon";
 import WorkspaceSearchBar from "../WorkspaceSearchBar";
+import WorkspaceUserLabel from "../WorkspaceUserLabel";
 import { usePanelNow } from "../tasks/usePanelNow";
 import GlobalQueue from "./GlobalQueue";
 
@@ -33,8 +33,9 @@ const SECTION_TITLE = "mb-2.5 text-[11px] font-medium uppercase tracking-[0.07em
 
 /**
  * Scheda di un workspace: favicon del progetto (o la sua icona, se no le iniziali), nome e pallino di attività
- * con le sue parole (o quante cose aspettano l'utente), task in corso e cosa parte dopo. Un task al lavoro ha la
- * parola ma non il pallino: accanto a quello del workspace sarebbero due colori per lo stesso stato.
+ * con le sue parole (o quante cose aspettano l'utente), task in corso, cosa parte dopo e utente git. Un
+ * task al lavoro ha la parola ma non il pallino: accanto a quello del workspace sarebbero due colori per lo
+ * stesso stato.
  */
 function WorkspaceCard({
   ws,
@@ -100,7 +101,10 @@ function WorkspaceCard({
           <span className="text-faint">{board?.paused ? "Coda in pausa" : "Nessun worker al lavoro"}</span>
         )}
       </span>
-      <span className="truncate border-t pt-2 text-xs text-faint">{nextText(queued, held)}</span>
+      <span className="flex items-center gap-3 border-t pt-2 text-xs text-faint">
+        <span className="min-w-0 flex-1 truncate">{nextText(queued, held)}</span>
+        <WorkspaceUserLabel workspaceId={ws.id} className="max-w-[45%]" />
+      </span>
     </button>
   );
 }
@@ -148,7 +152,8 @@ function SessionsTable({ sessions, names }: { sessions: SidebarTerminal[]; names
 /**
  * Home, la vista con cui si apre l'app: in testa una frase ("3 cose aspettano te. 2 agenti al lavoro in 2
  * workspace."), poi i workspace con i task in corso e il prossimo in coda, e le sessioni aperte di tutti i
- * workspace (un clic porta alla sessione). I workspace si filtrano per nome o cartella e per attività.
+ * workspace (un clic porta alla sessione). I workspace si cercano per nome, cartella o utente git e si
+ * filtrano per attività e per utente.
  * Con la coda globale (App › Orari) anche la coda unica di tutti i workspace, da riordinare qui. Sostituisce
  * la vista Globale.
  */
@@ -156,7 +161,11 @@ function HomeView() {
   const workspaces = useStore(workspacesStore, visibleWorkspaces);
   const now = usePanelNow(true);
   const signals = useActivitySignals();
-  const { query, setQuery, filters, setFilters, shown } = useWorkspaceSearch(workspaces, signals, now);
+  const { query, setQuery, filters, setFilters, knownUsers, shown, emptyMessage } = useWorkspaceSearch(
+    workspaces,
+    signals,
+    now,
+  );
   const boards = useStore(boardsStore, (s) => s.boards);
   const sessions = useAllSessions();
   const counts = useInboxCounts();
@@ -196,6 +205,7 @@ function HomeView() {
               onQueryChange={setQuery}
               filters={filters}
               onFiltersChange={setFilters}
+              knownUsers={knownUsers}
               onSubmit={() => shown[0] && openWorkspace(shown[0].id, "tasks")}
               className="ml-auto w-full max-w-[280px]"
             />
@@ -204,7 +214,7 @@ function HomeView() {
         {workspaces.length === 0 ? (
           <p className="text-[13px] text-faint">Nessun workspace. Aggiungine uno con + nella sidebar.</p>
         ) : shown.length === 0 ? (
-          <p className="text-[13px] text-faint">{noShownWorkspace(query, filters)}</p>
+          <p className="text-[13px] text-faint">{emptyMessage}</p>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
             {shown.map((ws) => (

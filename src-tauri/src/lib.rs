@@ -168,6 +168,7 @@ pub fn run() {
             favicon::workspace_favicon,
             favicon::refresh_workspace_favicon,
             git::git_status_summary,
+            git::git_identities,
             git::git_log,
             git::git_branches,
             git::git_commit_detail,
