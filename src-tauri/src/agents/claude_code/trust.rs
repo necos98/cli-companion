@@ -4,7 +4,7 @@
 //! vale "non si sa".
 
 use super::config_dir::windows_state_dir;
-use crate::platform::{forward_slashes, is_windows_style_path, Target};
+use crate::platform::{folder_key, Target};
 use serde_json::Value;
 use std::fs::File;
 use std::io::Read;
@@ -53,15 +53,6 @@ pub(super) fn confirmed_in(raw: &str, dir: &str) -> Option<bool> {
     // Claude Code puo' tenere la stessa cartella due volte (`C:` e `c:`): basta una conferma.
     let accepted = |(folder, project): (&String, &Value)| folder_key(folder) == wanted && project[ACCEPTED_KEY] == true;
     Some(projects.as_object()?.iter().any(accepted))
-}
-
-/// La stessa cartella ha la stessa chiave: slash dritti, senza quello finale e, per un
-/// percorso di Windows, senza distinguere le maiuscole.
-pub(super) fn folder_key(dir: &str) -> String {
-    let dir = dir.trim();
-    let windows = is_windows_style_path(dir);
-    let key = if windows { forward_slashes(dir).to_lowercase() } else { dir.to_string() };
-    key.trim_end_matches('/').to_string()
 }
 
 #[cfg(test)]

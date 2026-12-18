@@ -12,11 +12,13 @@ import { useStore } from "../../hooks/useStore";
 import { uiStore } from "../../stores/ui";
 import { workspacesStore } from "../../stores/workspaces";
 import NewWorkspaceDefaults from "./NewWorkspaceDefaults";
+import SearchFoldersGroup from "./SearchFoldersGroup";
 import { SettingRow, SettingsGroup, workspaceWhere } from "./shared";
 
 /**
- * App › Workspace: in cima i predefiniti dei nuovi workspace, poi tutti i workspace nell'ordine della tendina
- * (`WorkspaceSelect`), archiviati compresi, con il collegamento alle loro impostazioni.
+ * App › Workspace: in cima i predefiniti dei nuovi workspace e le cartelle in cui si cercano i progetti, poi tutti i
+ * workspace nell'ordine della tendina (`WorkspaceSelect`), archiviati compresi, con il collegamento alle loro
+ * impostazioni.
  */
 export default function WorkspacesPage() {
   const list = useStore(workspacesStore, (s) => s.list);
@@ -61,6 +63,7 @@ export default function WorkspacesPage() {
   return (
     <div className="flex flex-col">
       <NewWorkspaceDefaults />
+      <SearchFoldersGroup />
 
       <SettingsGroup>I tuoi workspace</SettingsGroup>
       {active.length === 0 && archived.length === 0 && (

@@ -8,7 +8,7 @@ use super::model::Workspace;
 use super::store::{WorkspaceStore, WORKSPACE_NOT_FOUND};
 use crate::automation::AutomationState;
 use crate::board::{relocation_blockers, relocation_refusal, Task};
-use crate::platform::TargetKind;
+use crate::platform::{folder_key, TargetKind};
 use crate::store::data_dir;
 use tauri::{AppHandle, Manager};
 
@@ -56,9 +56,10 @@ impl Location {
         }
     }
 
-    /// Il workspace e' collegato a questa posizione.
+    /// Il workspace e' collegato a questa posizione, comunque sia scritto il percorso
+    /// (maiuscole su Windows, separatori, barra finale).
     fn is_of(&self, ws: &Workspace) -> bool {
-        ws.kind == self.kind && ws.path == self.path && ws.distro == self.distro
+        ws.kind == self.kind && ws.distro == self.distro && folder_key(&ws.path) == folder_key(&self.path)
     }
 
     /// Collega `ws` a questa posizione. Cambiando ambiente la shell torna
@@ -193,6 +194,26 @@ mod tests {
         // Stesso percorso su un'altra distro o in un altro ambiente: posizione diversa.
         assert_eq!(ensure_free(&list, &wsl("Debian", "/home/me/b"), None), Ok(()));
         assert_eq!(ensure_free(&list, &windows("/home/me/b"), None), Ok(()));
+    }
+
+    #[test]
+    fn the_same_folder_written_differently_is_taken() {
+        let list = list();
+        for same in [r"c:\A", r"C:\a\", "C:/a", r"C:\\a"] {
+            assert_eq!(ensure_free(&list, &windows(same), None).unwrap_err(), LOCATION_TAKEN, "{same}");
+        }
+        assert_eq!(ensure_free(&list, &wsl("Ubuntu", "/home/me/b/"), None).unwrap_err(), LOCATION_TAKEN);
+        // Linux distingue le maiuscole; un prefisso non e' la stessa cartella.
+        assert_eq!(ensure_free(&list, &wsl("Ubuntu", "/home/me/B"), None), Ok(()));
+        assert_eq!(ensure_free(&list, &windows(r"C:\ab"), None), Ok(()));
+    }
+
+    #[test]
+    fn the_saved_path_of_a_workspace_is_not_rewritten_by_an_equivalent_one() {
+        let mut list = list();
+        let before = list.clone();
+        relocate(&mut list, "a", windows(r"c:\A\"), &[]).unwrap();
+        assert_eq!(list, before);
     }
 
     #[test]

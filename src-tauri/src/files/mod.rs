@@ -31,7 +31,7 @@ mod path;
 mod root;
 mod status;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod text;
 mod viewable;
 mod write;

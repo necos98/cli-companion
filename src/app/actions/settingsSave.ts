@@ -19,6 +19,9 @@ export const BOTS_SAVE_KEY = "bots";
 /** Chiave di coda dei salvataggi dei predefiniti dei nuovi workspace. */
 export const WORKSPACE_DEFAULTS_SAVE_KEY = "workspace-defaults";
 
+/** Chiave di coda dei salvataggi delle cartelle di ricerca dei progetti. */
+export const SEARCH_FOLDERS_SAVE_KEY = "search-folders";
+
 /**
  * Esegue un salvataggio e ne mostra l'esito nella conferma unica ("Salvato" per un attimo, o l'errore).
  * Torna `true` se è riuscito. Con `queueKey` i salvataggi con la stessa chiave girano uno dopo l'altro e `op` parte

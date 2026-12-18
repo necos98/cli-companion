@@ -6,9 +6,10 @@
 //! titolo sparisce e il percorso, abbreviato, va sotto i tasti. Dopo un rifiuto il dialogo resta scritto sopra il
 //! messaggio di uscita: per questo e' aperto solo se e' l'ultima cosa sullo schermo.
 
-use super::trust::{folder_key, is_confirmed};
+use super::trust::is_confirmed;
 use super::ClaudeCode;
 use crate::agents::{StartupChoice, StartupContext, StartupDialog, StartupDialogs, StartupKeys, StartupScreen};
+use crate::platform::folder_key;
 
 const FOOTER: &str = "enter to confirm · esc to cancel";
 const TITLE: &str = "Accessing workspace:";

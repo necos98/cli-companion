@@ -21,7 +21,7 @@ on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
   `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
   one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
 - Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
-  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `telegram-actions.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `telegram-actions.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
   `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
   `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
   concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
@@ -188,7 +188,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    `AutomationState`).
 2. `setup`, in this order: `store::install_emitter` (from here a store warning becomes a
    `store-warning` event), `store::legacy::migrate_legacy_data` (copy of the old identifiers),
-   loading of `workspaces.json`, `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`
+   loading of `workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`
    (with the background cleanup of interrupted dictation installs), `bots.json`, the cleanup of the Agents HUB
    and connector data left by 0.31 (see "Agents HUB and connector data" in `store/`),
    `launch_migration::reconcile_at_startup` (after workspaces, launch settings, and bots: creates
@@ -510,6 +510,28 @@ Adding a workspace copies these values once; the default launch is independent. 
 change only through `apply_workspace_defaults` ("Applica a tutti i workspace",
 `settings/ApplyDefaultsRow.tsx`): after a confirmation it copies both values into every workspace,
 archived ones included, in a single save, and then reconciles the scheduler.
+
+`discovery/` finds the project folders that are not a workspace yet, for "Nuovo workspace":
+
+- **Search folders** (`folders.rs`, `search_folders.json`): the folders whose direct subfolders are
+  proposed. Until the user changes them the list is automatic: the folder that directly contains most
+  local workspaces, archived ones included (none if it can't be derived). Adding one keeps the automatic
+  folder in the list; removing the last one goes back to automatic. WSL shares are refused.
+- **Reading** (`disk.rs`): read-only, one level, no Git command. Left out: hidden and system folders,
+  links, Git worktrees (`.git` is a file pointing into `worktrees/<name>` of another repository) and
+  folders whose subfolders are all worktrees (loose files next to them don't count). A folder without Git
+  is proposed with `git: false`.
+- **Time limit** (`shared_read.rs`): each folder is read on its own thread, for at most 5 seconds. A read
+  that is still stuck is joined, not started again, by the next request for the same folder.
+- **Result** (`new_projects.rs`): folders already linked to a workspace are removed (a WSL workspace on
+  `/mnt/c/...` counts as `C:\...`); one that contains a workspace further down has `contains_workspace`.
+  Errors are data (`FolderScan.error`, `NewProject.error`), next to what could be read.
+- **Commands** (`commands.rs`): `get_search_folders`, `add_search_folder`, `remove_search_folder` and
+  `scan_search_folder`, which reads one search folder per call so a slow one doesn't hold the others.
+
+Paths are compared with `platform::folder_key` (separators, trailing slash and, for Windows paths, case
+don't count). The duplicate check of `add_workspace` and `set_workspace_location` uses the same rule;
+saved paths are never rewritten.
 
 A workspace is a work folder (Windows or WSL distro) with its settings. File:
 `<app_data>/workspaces.json` (on `store/`, schema version 1; the list is read entry by entry, so an
@@ -1385,7 +1407,7 @@ active the app blocks standby (Windows `SetThreadExecutionState`, a dedicated th
 
 ### `store/` — common JSON persistence
 
-A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `launch_settings.json`,
+A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `launch_settings.json`,
 `bots.json`, `schedule.json`, one board per workspace (`boards/<workspace_id>.json`), and a
 workspace's Project (`projects/<workspace_id>.json`, only if the Project was enabled and modified). A
 file is described by a static `JsonFile<T>` (name + migration chain, and optionally
@@ -2048,7 +2070,14 @@ src/
   `activity-live/activity-recent`), bundled Geist / Geist Mono fonts
   (offline), the "C" logo in `components/Logo.tsx` (icons in `src-tauri/icons`, sources in
   `icons/source`).
-- `components/AddWorkspaceDialog.tsx`: a modal with a Windows/WSL toggle. Windows: the native folder
+- `components/AddWorkspaceDialog.tsx`: a modal with a Windows/WSL toggle, empty at every opening. Local
+  environment: first the projects not added yet (`new-projects/NewProjectPicker.tsx`), one alphabetical
+  list for all the search folders with a filter; choosing one fills in folder and name, both editable. The
+  search restarts at every opening and with "Aggiorna", never in the background; each folder shows its own
+  progress or error. State in `stores/projectDiscovery.ts`, actions in `app/actions/projectDiscovery.ts`,
+  order and messages in `lib/newProjects.ts` (`tests/new-projects.test.mjs`). The search folders are edited
+  here and in App › Workspace (`settings/SearchFoldersGroup.tsx`) with the same
+  `new-projects/SearchFolderList.tsx`. Below, the native folder
   picker (`@tauri-apps/plugin-dialog`) or a manual path. WSL: a distro list with async loading, a path
   input with a "Verify" button and "Browse" (starting from `\\wsl$\<distro>`). The pasted, chosen, or
   typed path goes through `toWslPath` (`lib/wslPath.ts`, `tests/wsl-path.test.mjs`): backslash →
@@ -2059,7 +2088,7 @@ src/
   General (default launch, notifications with test, usage limits, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
-  (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, then all of them, archived ones too), Telegram (`settings/TelegramPage.tsx`), Updates. Workspace: General
+  (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, the folders searched for new projects, then all the workspaces, archived ones too), Telegram (`settings/TelegramPage.tsx`), Updates. Workspace: General
   (name, folder, shell, archive, remove), Sessions, Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
   and choices on change, text fields on field exit with `settings/SaveFields.tsx`) and goes through
   `trackSave` (`app/actions/settingsSave.ts`, state in `stores/settingsSave.ts`, rules in

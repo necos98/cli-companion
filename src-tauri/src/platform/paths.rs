@@ -78,6 +78,30 @@ pub fn forward_slashes(p: &str) -> String {
     p.replace('\\', "/").trim_start_matches("//?/").to_string()
 }
 
+/// Chiave di confronto di una cartella: la stessa cartella ha la stessa chiave comunque sia
+/// scritta. Slash dritti, senza ripetizioni ne' barra finale e, per un percorso di Windows,
+/// senza distinguere le maiuscole. Solo testo: non legge il disco e non segue i link.
+pub fn folder_key(dir: &str) -> String {
+    let dir = dir.trim();
+    let windows = is_windows_style_path(dir);
+    let slashed = if windows { forward_slashes(dir).to_lowercase() } else { dir.to_string() };
+    let root = if windows && slashed.starts_with("//") {
+        "//"
+    } else if slashed.starts_with('/') {
+        "/"
+    } else {
+        ""
+    };
+    let components: Vec<&str> = slashed.split('/').filter(|c| !c.is_empty()).collect();
+    format!("{root}{}", components.join("/"))
+}
+
+/// La cartella `key` sta dentro `parent`, a qualunque profondita' (nessuna cartella sta
+/// dentro se stessa). Entrambe sono chiavi di `folder_key`.
+pub fn is_inside_folder(key: &str, parent: &str) -> bool {
+    key.strip_prefix(parent).is_some_and(|rest| !rest.is_empty() && (parent.ends_with('/') || rest.starts_with('/')))
+}
+
 /// Lunghezza massima del nome di una distro.
 const MAX_DISTRO_NAME_LEN: usize = 64;
 
@@ -134,6 +158,39 @@ mod tests {
     #[test]
     fn forward_slashes_strips_the_verbatim_prefix() {
         assert_eq!(forward_slashes(r"\\?\C:\a\b.exe"), "C:/a/b.exe");
+    }
+
+    #[test]
+    fn the_same_folder_has_the_same_key_however_it_is_written() {
+        let same = [
+            r"C:\Projects\App",
+            r"c:\projects\app\",
+            "C:/Projects/App//",
+            r" C:\\Projects\\App ",
+            r"\\?\C:\Projects\App",
+        ];
+        for path in same {
+            assert_eq!(folder_key(path), "c:/projects/app", "{path}");
+        }
+        assert_eq!(folder_key(r"\\Server\Share\\App\"), "//server/share/app");
+        assert_ne!(folder_key(r"C:\Projects\App"), folder_key(r"C:\Projects\App2"));
+    }
+
+    #[test]
+    fn linux_keys_keep_the_case_and_the_root() {
+        assert_eq!(folder_key("/home/me/App/"), "/home/me/App");
+        assert_ne!(folder_key("/home/me/App"), folder_key("/home/me/app"));
+        assert_eq!(folder_key("/"), "/");
+        assert_eq!(folder_key(""), "");
+    }
+
+    #[test]
+    fn a_folder_is_inside_its_ancestors_only() {
+        assert!(is_inside_folder("c:/projects/app/web", "c:/projects"));
+        assert!(is_inside_folder("/home", "/"));
+        for (key, parent) in [("c:/projects", "c:/projects"), ("c:/projects2", "c:/projects"), ("c:", "c:/projects")] {
+            assert!(!is_inside_folder(key, parent), "{key} {parent}");
+        }
     }
 
     #[test]
