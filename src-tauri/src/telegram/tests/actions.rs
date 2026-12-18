@@ -71,8 +71,12 @@ impl<'a> Phone<'a> {
 
     /// Il pulsante non porta a nulla, e chi l'ha toccato lo legge.
     pub(super) fn assert_gone(&mut self, data: &str) {
+        self.assert_gone_saying(data, BUTTON_GONE);
+    }
+
+    pub(super) fn assert_gone_saying(&mut self, data: &str, notice: &str) {
         assert!(self.tap(data).is_empty());
-        assert_eq!(self.notices().pop(), Some(Some(BUTTON_GONE.to_string())));
+        assert_eq!(self.notices().pop(), Some(Some(notice.to_string())));
         assert!(self.bench.app.decided().is_empty());
     }
 

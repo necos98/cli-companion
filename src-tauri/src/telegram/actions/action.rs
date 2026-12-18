@@ -5,6 +5,15 @@ use crate::automation::QuestionRef;
 use crate::board::TaskRef;
 use crate::chat::RemoteDecision;
 
+/// A chi un pulsante manda il prossimo testo dell'utente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redirect {
+    /// Alla sessione scelta.
+    Session,
+    /// Al worker che ha fatto la domanda.
+    Worker,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Decide il permesso trattenuto `id` del tab.
@@ -69,9 +78,19 @@ impl Action {
         matches!(self, Self::ChooseSession(_) | Self::WriteToSession { .. } | Self::InterruptSession(_))
     }
 
-    /// Cambia a chi va il prossimo testo dell'utente. Legge soltanto lo stato dell'app.
-    pub fn redirects_texts(&self) -> bool {
-        matches!(self, Self::ChooseSession(_) | Self::WriteAnswer(_))
+    /// A chi va da qui in poi il prossimo testo dell'utente, se l'azione lo cambia. Queste
+    /// azioni leggono soltanto lo stato dell'app.
+    pub fn redirects_texts(&self) -> Option<Redirect> {
+        match self {
+            Self::ChooseSession(_) => Some(Redirect::Session),
+            Self::WriteAnswer(_) => Some(Redirect::Worker),
+            _ => None,
+        }
+    }
+
+    /// Ripeterla non decide nulla: il suo pulsante vale fino alla scadenza.
+    pub fn is_repeatable(&self) -> bool {
+        matches!(self, Self::ChooseSession(_))
     }
 
     /// Il tab della sessione a cui consegna qualcosa.

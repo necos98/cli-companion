@@ -14,6 +14,13 @@ use crate::chat::RemoteDecision;
 use crate::telegram::message::Message;
 use crate::telegram::port::{AppPort, WorkspaceBoard};
 
+/// Il prossimo testo dell'utente risponde a questa domanda.
+pub struct AnswerNext {
+    pub question: QuestionRef,
+    /// Era gia' chiusa, e l'utente lo legge.
+    pub closed: bool,
+}
+
 /// Cosa resta da fare dopo un'azione.
 #[derive(Default)]
 pub struct Performed {
@@ -21,8 +28,7 @@ pub struct Performed {
     pub reply: Option<Draft>,
     /// Cosa scrivere nel registro.
     pub record: Option<(ActionKind, ActionOutcome)>,
-    /// Il prossimo testo dell'utente risponde a questa domanda.
-    pub answer_next: Option<QuestionRef>,
+    pub answer_next: Option<AnswerNext>,
     /// Cosa cambia per la chat con le sessioni.
     pub session: Option<SessionStep>,
 }
@@ -100,13 +106,15 @@ pub fn find_question(app: &dyn AppPort, question: &QuestionRef) -> Option<(Works
 }
 
 fn write_answer(app: &dyn AppPort, question: QuestionRef) -> Performed {
-    let reply = match find_question(app, &question) {
+    let found = find_question(app, &question);
+    let closed = found.is_none();
+    let reply = match found {
         Some((_, task)) => texts::write_the_answer(&task.task.title),
         None => texts::question_closed(),
     };
     // Anche se la domanda e' chiusa: chi ha gia' scritto la risposta non lo sapeva, e quel
     // testo non e' per la sessione.
-    Performed { answer_next: Some(question), ..Performed::reply(reply) }
+    Performed { answer_next: Some(AnswerNext { question, closed }), ..Performed::reply(reply) }
 }
 
 fn answer(app: &dyn AppPort, question: &QuestionRef, text: &str) -> Performed {

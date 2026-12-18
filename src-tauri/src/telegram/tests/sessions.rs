@@ -6,6 +6,7 @@ use super::*;
 use crate::board::{TaskEvent, WorkerActivity};
 use crate::chat::{ChatCommand, ChatEvent, ChatItem, ChatOrigin, OpenSession, SessionActivity, TurnOutcome};
 use crate::telegram::actions::log::{ActionKind, ActionOutcome};
+use crate::telegram::actions::SESSION_BUTTON_GONE;
 use crate::telegram::alerts::About;
 use crate::telegram::message::Message;
 
@@ -53,14 +54,14 @@ impl Phone<'_> {
     }
 
     /// L'agente svolge il turno di `sent` e lo chiude con `reply`.
-    fn agent_replies(&self, sent: &str, reply: &str) {
+    pub(super) fn agent_replies(&self, sent: &str, reply: &str) {
         for item in turn(sent, reply) {
             self.bench.app.agent.0.chat.emit(ChatEvent::Upsert { item });
         }
     }
 
     /// Il prossimo messaggio, che parte da un altro thread.
-    fn next_reply(&self) -> Outgoing {
+    pub(super) fn next_reply(&self) -> Outgoing {
         self.listening.outbox.next_within(PATIENCE).expect("la risposta non e' arrivata")
     }
 }
@@ -400,7 +401,7 @@ fn switching_off_and_on_leaves_no_watcher_no_choice_and_no_late_reply() {
             assert!(text(&only(phone.write("ciao"))).starts_with("Nessuna sessione scelta"));
         }
         assert_eq!(phone.received().len(), 3);
-        phone.assert_gone(&button(&list, "Menu"));
+        phone.assert_gone_saying(&button(&list, "Menu"), SESSION_BUTTON_GONE);
         assert_eq!(phone.bench.app.agent.0.chat.open_count(), 1, "la chat dell'app resta aperta");
     });
 }
