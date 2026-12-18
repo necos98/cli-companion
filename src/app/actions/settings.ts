@@ -1,4 +1,4 @@
-// Dialoghi e impostazioni: apertura di Impostazioni, "Aggiungi workspace" e "Cambia cartella",
+// Dialoghi e impostazioni: apertura di Impostazioni, "Aggiungi workspace", "Cambia cartella" e "Nuovo gruppo",
 // e i valori che le Impostazioni riportano all'app.
 
 import { api } from "../../lib/tauri";
@@ -48,6 +48,15 @@ export function openWorkspaceLocation(ws: Workspace): void {
 
 export function closeWorkspaceLocation(): void {
   uiStore.setLocationWorkspace(null);
+}
+
+/** Dialogo "Nuovo gruppo", con quel workspace già incluso. */
+export function openNewGroup(ws: Pick<Workspace, "id">): void {
+  uiStore.setNewGroupWorkspace(ws.id);
+}
+
+export function closeNewGroup(): void {
+  uiStore.setNewGroupWorkspace(null);
 }
 
 export function setShowUsage(showUsage: boolean): void {

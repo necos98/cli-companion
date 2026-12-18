@@ -19,6 +19,7 @@ import {
   requestManager,
   setAddWorkspaceOpen,
   setLocationWorkspace,
+  setNewGroupWorkspace,
   setNotice,
   setOutdatedPlugins,
   setPaletteOpen,
@@ -64,8 +65,10 @@ describe("config: patchConfig", () => {
 });
 
 describe("ui: dialoghi", () => {
-  it("modalOpen vale per Impostazioni, dialogo di aggiunta e cambio di cartella", () => {
+  it("modalOpen vale per Impostazioni, dialogo di aggiunta, cambio di cartella e gruppo nuovo", () => {
     assert.ok(!modalOpen(INITIAL_UI));
+    assert.ok(modalOpen(setNewGroupWorkspace(INITIAL_UI, "w1")));
+    assert.ok(!modalOpen(setNewGroupWorkspace(setNewGroupWorkspace(INITIAL_UI, "w1"), null)));
     assert.ok(modalOpen(setAddWorkspaceOpen(INITIAL_UI, true)));
     assert.ok(modalOpen(setLocationWorkspace(INITIAL_UI, "w1")));
     assert.ok(!modalOpen(setLocationWorkspace(setLocationWorkspace(INITIAL_UI, "w1"), null)));
@@ -92,6 +95,10 @@ describe("ui: dialoghi", () => {
     const open = setLocationWorkspace(INITIAL_UI, "w1");
     assert.equal(open.locationWorkspaceId, "w1");
     assert.equal(setLocationWorkspace(open, "w1"), open);
+    assert.equal(setNewGroupWorkspace(INITIAL_UI, null), INITIAL_UI);
+    const grouping = setNewGroupWorkspace(INITIAL_UI, "w1");
+    assert.equal(grouping.newGroupWorkspaceId, "w1");
+    assert.equal(setNewGroupWorkspace(grouping, "w1"), grouping);
     assert.equal(setNotice(INITIAL_UI, null), INITIAL_UI);
     assert.equal(setUpdateAvailable(INITIAL_UI, false), INITIAL_UI);
     assert.equal(setSessionReady(INITIAL_UI, false), INITIAL_UI);

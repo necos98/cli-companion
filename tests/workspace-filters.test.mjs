@@ -5,12 +5,13 @@ import {
   NO_FILTERS,
   NO_USER_FILTER_LABEL,
   activeFilters,
+  isNarrowed,
   missingUsers,
   noShownWorkspace,
   shownWorkspaces,
   toggleUser,
 } from "../src/lib/workspaceFilters.ts";
-import { dropOrder } from "../src/lib/workspaceOrder.ts";
+import { groupRowId, planMove } from "../src/lib/workspaceOrder.ts";
 
 const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -75,10 +76,39 @@ describe("filtri dei workspace", () => {
   it("riordinare con il filtro attivo sposta solo la riga trascinata, non i workspace nascosti", () => {
     const all = WORKSPACES.map((w) => w.id);
     const visible = shown("", ACTIVE);
-    const next = dropOrder(all, "recente", "appena", "before");
+    const next = planMove(WORKSPACES, "recente", { id: "appena", pos: "before" }).ids;
     assert.deepEqual(next, ["recente", "appena", "fermo", "lavora", "vecchio", "ignoto"]);
     const hidden = (ids) => ids.filter((id) => !visible.includes(id));
     assert.deepEqual(hidden(next), hidden(all));
+  });
+
+  it("con il filtro attivo anche i membri nascosti di un gruppo tengono posto e gruppo", () => {
+    const grouped = WORKSPACES.map((w) => (["fermo", "lavora"].includes(w.id) ? { ...w, group: "Alfa" } : w));
+    const alfa = groupRowId("alfa");
+    // "fermo" è nascosto: si rilascia accanto a "lavora", l'unico membro visibile.
+    assert.deepEqual(planMove(grouped, "recente", { id: "lavora", pos: "before" }), {
+      ids: ["appena", "fermo", "recente", "lavora", "vecchio", "ignoto"],
+      regroup: { id: "recente", group: "Alfa" },
+    });
+    assert.deepEqual(planMove(grouped, alfa, { id: "recente", pos: "after" }), {
+      ids: ["appena", "vecchio", "recente", "fermo", "lavora", "ignoto"],
+      regroup: null,
+    });
+  });
+
+  it("la ricerca trova anche il nome del gruppo", () => {
+    const grouped = WORKSPACES.map((w) => (w.id === "recente" ? { ...w, group: "Città Alfa" } : w));
+    const found = (query) => shownWorkspaces(grouped, query, NO_FILTERS, data()).map((w) => w.id);
+    assert.deepEqual(found("citta"), ["recente"]);
+    assert.deepEqual(found("alfa gest"), ["recente"]);
+  });
+
+  it("l'elenco è ristretto con un testo cercato o un filtro qualsiasi", () => {
+    assert.equal(isNarrowed("  ", NO_FILTERS), false);
+    assert.equal(isNarrowed("x", NO_FILTERS), true);
+    for (const filters of [ACTIVE, of(HOME), { ...NO_FILTERS, noUser: true }]) {
+      assert.equal(isNarrowed("", filters), true);
+    }
   });
 });
 

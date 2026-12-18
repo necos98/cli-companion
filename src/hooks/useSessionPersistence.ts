@@ -4,6 +4,7 @@ import { appWindow } from "../lib/appWindow";
 import { report } from "../lib/errors";
 import { startSubscription } from "../lib/subscription";
 import { noticeStore } from "../lib/notices";
+import { groupKeys } from "../lib/workspaceGroups";
 import { parseSession, rawSessionNav, unavailableAgentsNotice } from "../lib/session";
 import { selectWorkspace } from "../app/actions/view";
 import { stageBotRestoreEnvs, stageBuiltinRestoreEnvs } from "../app/botRestore";
@@ -26,7 +27,8 @@ import { useStore } from "./useStore";
  */
 async function restoreSession(): Promise<void> {
   // Workspace al momento in cui parte il ripristino (gli archiviati non ripristinano nulla).
-  const workspaceIds = visibleWorkspaces(workspacesStore.getState()).map((w) => w.id);
+  const workspaces = visibleWorkspaces(workspacesStore.getState());
+  const workspaceIds = workspaces.map((w) => w.id);
   let raw: string | null = null;
   let loaded = true;
   try {
@@ -64,8 +66,8 @@ async function restoreSession(): Promise<void> {
     const restoredLayout = { groups: data.groups, activeWorkspaceId: data.activeWorkspaceId };
     layoutStore.apply((current) => mergeRestoredLayout(restoredLayout, current));
   }
-  // Navigazione (vista, sezione, workspace mostrato e aperti nella sidebar): vale anche senza tab.
-  const restoredNav = parseNav(rawSessionNav(raw), workspaceIds);
+  // Navigazione (vista, sezione, workspace mostrato, aperti e gruppi chiusi nella sidebar): vale anche senza tab.
+  const restoredNav = parseNav(rawSessionNav(raw), workspaceIds, groupKeys(workspaces));
   navStore.set(restoredNav.nav);
   if (restoredNav.workspaceId !== null) selectWorkspace(restoredNav.workspaceId);
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   INITIAL_SIDEBAR,
   askArchive,
+  askMerge,
   askRemove,
   beginBusy,
   cancelArchive,
@@ -54,6 +55,16 @@ describe("sidebarState: rinomina e conferme", () => {
     const t = setEditingName(s, "Alfa 2");
     assert.equal(t.editingName, "Alfa 2");
     assert.equal(t.editingId, "a");
+  });
+});
+
+describe("sidebarState: unione di due gruppi", () => {
+  it("la domanda vale per il nome scritto: cambiarlo, annullare o ripartire la toglie", () => {
+    const s = askMerge(startEdit(INITIAL_SIDEBAR, "group:alfa", "Beta"), "Beta");
+    assert.equal(s.mergeName, "Beta");
+    assert.equal(setEditingName(s, "Beta 2").mergeName, null);
+    assert.equal(stopEdit(s).mergeName, null);
+    assert.equal(startEdit(s, "group:gamma", "Gamma").mergeName, null);
   });
 });
 

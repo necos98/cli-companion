@@ -70,6 +70,11 @@ pub struct Workspace {
     /// i dati restano e si puo' riattivare.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// Gruppo con cui si raccolgono i workspace in sidebar e Home (`None` = nessuno):
+    /// solo visivo, esiste finche' un workspace lo nomina. Vedi `groups`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub group: Option<String>,
     /// Strato Progetto (roadmap, obiettivi, backlog, decisioni) acceso; spento, i
     /// dati gia' salvati restano su disco. Vedi docs/PROJECT.MD.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -96,6 +101,7 @@ impl Workspace {
             default_launch: None,
             repos: BTreeMap::new(),
             archived: false,
+            group: None,
             project_enabled: false,
         }
     }
@@ -118,7 +124,7 @@ mod tests {
     fn a_minimal_workspace_gets_the_historic_defaults() {
         let ws = minimal();
         assert!(ws.launches.is_empty() && ws.repos.is_empty() && !ws.archived && !ws.use_schedule);
-        assert!(!ws.project_enabled);
+        assert!(!ws.project_enabled && ws.group.is_none());
         assert_eq!(ws.worker, WorkerSettings::default());
         assert_eq!(ws.worker.permission, PermissionMode::AcceptEdits);
         assert!(ws.agent.is_none() && ws.worker.agents.is_empty());
@@ -195,14 +201,24 @@ mod tests {
         let mut ws = minimal();
         ws.archived = true;
         ws.project_enabled = true;
+        ws.group = Some("Alfa".into());
         let raw = serde_json::to_string(&ws).unwrap();
         assert!(raw.contains("\"archived\":true") && raw.contains("\"project_enabled\":true"));
         let read = serde_json::from_str::<Workspace>(&raw).unwrap();
         assert!(read.archived && read.project_enabled);
+        assert_eq!(read.group.as_deref(), Some("Alfa"));
         let plain = serde_json::to_string(&minimal()).unwrap();
-        for absent in
-            ["archived", "repos", "default_launch", "worker_rules", "\"agent\"", "distro", "shell", "project_enabled"]
-        {
+        for absent in [
+            "archived",
+            "repos",
+            "default_launch",
+            "worker_rules",
+            "\"agent\"",
+            "distro",
+            "shell",
+            "project_enabled",
+            "group",
+        ] {
             assert!(!plain.contains(absent), "{absent}");
         }
     }

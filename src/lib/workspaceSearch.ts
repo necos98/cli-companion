@@ -1,4 +1,4 @@
-// Ricerca dei workspace per nome, cartella o utente (barra di ricerca della sidebar e della Home). Pura.
+// Ricerca dei workspace per nome, cartella, utente o gruppo (barra di ricerca della sidebar e della Home). Pura.
 
 import { matchesWords, searchWords } from "./textSearch.ts";
 
@@ -11,7 +11,7 @@ export function folderName(path: string): string {
 /**
  * Workspace che corrispondono al testo cercato, nell'ordine scelto dall'utente. Si cerca nel nome e nel nome
  * della cartella, non nel percorso intero: altrimenti una parola come "projects" corrisponderebbe a tutti.
- * `extraText` aggiunge altro testo in cui cercare (l'utente git). Testo vuoto: lo stesso elenco (stesso riferimento).
+ * `extraText` aggiunge altro testo in cui cercare (utente git, gruppo). Testo vuoto: lo stesso elenco (stesso riferimento).
  */
 export function filterWorkspaces<T extends { name: string; path: string }>(
   workspaces: readonly T[],

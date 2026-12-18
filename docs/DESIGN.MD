@@ -493,15 +493,24 @@ unreadable workspace is excluded and reported without losing the others).
   exposes `shared_launch_ids()`). A pending proposal saved before the update with a `default_launch`
   `builtin:preset:*` is remapped on the fly (`launch_migration::current_launch_id`: onto the derived
   Bot if it exists, otherwise the preset's Bot).
-- Commands (`commands.rs`, `launches.rs`, `explorer.rs`, `location.rs`): `list_workspaces`,
-  `add_workspace`, `rename_workspace`, `set_workspace_location`, `reorder_workspaces`,
+- Commands (`commands.rs`, `groups.rs`, `launches.rs`, `explorer.rs`, `location.rs`): `list_workspaces`,
+  `add_workspace`, `rename_workspace`, `set_workspace_location`, `reorder_workspaces`, `move_workspace`,
+  `set_workspaces_group`, `rename_workspace_group`, `dissolve_workspace_group`,
   `set_workspace_archived`, `remove_workspace`, `set_worker_permission`, `set_workspace_agent`,
   `set_worker_permission_rules`, `set_worker_model`, `set_worker_rules`, `set_delivery`,
   `set_use_schedule`, `set_project_enabled`, `set_repo_config`, `add_launch`, `update_launch`,
   `remove_launch`, `set_default_launch`, `open_workspace_folder` (`explorer.exe`; for WSL the UNC
   path `\\wsl.localhost\<distro>\...`). The commands return the updated `Workspace`; those touching
   delivery, schedule, location, archiving, or removal then alert `AutomationState`, outside the
-  workspace lock (the scheduler re-reads them).
+  workspace lock (the scheduler re-reads them). Those on order and groups return the whole list.
+- **Groups** (`groups.rs`): a group is only a name in the optional `group` field of its workspaces
+  (`#[serde(default)]`, no migration), for the sidebar and the Home: queue, delivery, settings, and workers
+  never read it. It exists while it has members, and there are no subgroups. Names are cleaned (spaces at the
+  ends and repeated ones), at most 40 characters, and equal ignoring case; joining an existing group adopts the
+  name it already has. Assigning (`set_workspaces_group`), renaming, and dissolving change all the workspaces
+  involved, archived ones too, with one `WorkspaceStore::update`; `move_workspace` changes a workspace's group
+  and the order together, so a failed save leaves neither half done. Renaming onto another group is refused
+  (`GroupExists`) unless `merge` says the user confirmed. Dissolving never removes a workspace.
 - `set_workspace_shell(id, shell)` changes the shell after creation, with the `add_workspace` rules
   (`validate::normalize_shell`; empty = default): it applies to terminals opened from now on.
   `open_in_editor(workspace_id, path?)` and `open_in_terminal(workspace_id)` (`open_with.rs`) open
@@ -1583,7 +1592,7 @@ src/
 - `components/WorkspaceSearchField.tsx`: the "Cerca workspace…" field under the sidebar header and next to
   the "Workspace" title of the Home (`shell/HomeView.tsx`), each with its own search
   (`hooks/useWorkspaceSearch.ts`). It filters as you type by workspace name, folder name (the last path
-  segment, not the whole path: "projects" would match everything), or git user, ignoring case and accents
+  segment, not the whole path: "projects" would match everything), git user, or group, ignoring case and accents
   and keeping the user's order (`lib/workspaceSearch.ts`; words and normalisation in `lib/textSearch.ts`, shared with
   the command palette). Enter opens the first workspace shown, Esc or the × clears the field; without
   workspaces the field is not shown. `components/WorkspaceSearchBar.tsx` puts it next to the filter menu
@@ -1596,6 +1605,26 @@ src/
   user that no workspace has any more stays in the menu ("non più presente") and among the chips, and the
   empty list says so. Dragging a row with a filter on reorders the full list: only the dragged workspace
   moves, the hidden ones keep their order.
+- **Workspace groups** (`lib/workspaceGroups.ts`, `tests/workspace-groups.test.mjs`): `workspaceBlocks` turns the
+  list into blocks, each group standing where its first non-archived member is. A block keeps all its members (for
+  the dot and the counters) apart from those to list, which pass search and filters; a group without results
+  disappears. Archived workspaces keep their group but don't keep it visible.
+  - Sidebar (`sidebar/GroupSection.tsx`): the header opens and closes the group and has the "⋯" menu (Rename, with
+    a confirmation to merge when the name belongs to another group, and Dissolve); closed, it also shows how many
+    workspaces it has and how many things await the user, and is highlighted if it contains the workspace on
+    screen. The closed groups are in `stores/nav.ts` (`closedGroups`, saved with the session; a new group starts
+    open). While a search or a filter is on, every group is shown open and the header can't close it: the saved
+    state doesn't change. Opening a workspace from anywhere (`revealWorkspace` in `app/actions/view.ts`) opens its
+    group.
+  - A workspace changes group from "Gruppo" in its "⋯" menu (`sidebar/GroupSubmenu.tsx`). "Nuovo gruppo…" opens
+    `components/NewGroupDialog.tsx`, which preselects the workspaces whose name starts with the text typed; a manual
+    choice always wins.
+  - Dragging (`planMove` in `lib/workspaceOrder.ts`, `tests/workspace-order.test.mjs`; handlers in
+    `sidebar/useWorkspaceReorder.ts`): next to a workspace, the dragged one takes its group, or none; on a header it
+    goes before the group (upper third) or into it; below the last row it goes last, outside any group. A group is
+    dragged by its header, whole, and never enters another one.
+  - Home (`shell/WorkspaceSections.tsx`): one section per group, then "Altri workspace"; without groups, just the
+    grid.
 - **Workspace activity dot** (`lib/workspaceActivity.ts`, `tests/workspace-activity.test.mjs`): the same
   rule in the sidebar rows, the Home cards, and the filter. The first true condition wins:
   `just-finished` (something ended less than 5 minutes ago, even if other work is going on: green, ringed,
@@ -1614,6 +1643,12 @@ src/
   (`lib/status.ts`, `StatusDot.tsx`) are separate. In a Home card a running task shows its word without a
   dot, to avoid two dots of different colours for the same state. `sidebar/StatusLegend.tsx` explains both
   families.
+- **Group activity dot** (`lib/groupActivity.ts`, `tests/group-activity.test.mjs`): in the group's header, in the
+  sidebar (open or closed) and on the Home. It sums up the dots of all its non-archived workspaces, hidden ones
+  included, and the first state present wins in this order: `working`, `just-finished`, `recently-finished`. It is
+  deliberately not the order of the single workspace, where `just-finished` comes first: of a group, what matters
+  most is whether work is still going on. The tooltip and the accessible label count the workspaces in each state
+  ("2 workspace al lavoro, 1 appena finito").
 - **Git user of a workspace** (`components/WorkspaceUserLabel.tsx`): the identity git actually uses in that
   folder, `includeIf` included, under the name in the sidebar row, at the bottom of the Home card, and as a
   chip in the workspace header. A verified login is written `@login`; a `user.name` that matches no known
@@ -1643,7 +1678,7 @@ src/
   the list of its terminals (state, label, pin; click uses `focusTab`) and the split "+ Terminal"
   button (default launch) with a caret for the launches menu. The "⋯" menu: launches, "Manage
   launches…", Rename, "Change folder…" (`WorkspaceLocationDialog`, the location choice shared with the
-  add dialog in `components/workspace-location/`), Archive, Delete (`DropdownMenu modal={false}`; the
+  add dialog in `components/workspace-location/`), Group, Archive, Delete (`DropdownMenu modal={false}`; the
   Settings open with a `setTimeout` on menu close). Inline rename, delete with double confirmation.
   Footer: Settings (an accent dot if there's an update) and version (`getVersion()`). Until 0.31 there
   were also the "Office" button and, with the Agents HUB on, the worlds bar (Terminals and HUB,
