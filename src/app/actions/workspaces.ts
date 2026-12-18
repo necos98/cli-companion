@@ -7,6 +7,7 @@ import { report } from "../../lib/errors";
 import type { ChosenLocation } from "../../lib/workspaceLocation";
 import { hasGroup, layoutStore, viewWorkspaceId } from "../../stores/layout";
 import { tabsStore } from "../../stores/tabs";
+import { turnEndsStore } from "../../stores/turnEnds";
 import { workspacesStore } from "../../stores/workspaces";
 import { refreshFavicon } from "../favicons";
 import { closeTab } from "./tabs";
@@ -67,6 +68,7 @@ export async function removeWorkspace(id: string): Promise<void> {
   // TerminalView), scrollback, gruppo e selezione di un altro gruppo.
   closeTabsOf(id);
   workspacesStore.removed(id);
+  turnEndsStore.forget(id);
 }
 
 export async function reorderWorkspaces(ids: string[]): Promise<void> {

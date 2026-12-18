@@ -29,6 +29,9 @@
   --status-running: #5ec6f2; /* al lavoro */
   --status-attention: #f0b44c; /* aspetta te */
   --status-finished: #52cf9f; /* fatto */
+  /* Attività di un workspace: colori propri, separati da quelli di sessioni e task. */
+  --activity-live: #52cf9f; /* al lavoro o appena finito */
+  --activity-recent: #f2e34c; /* finito da poco: giallo, distinto dall'ambra di "aspetta te" */
   --graph-edge: #3a4857; /* arco del grafo delle dipendenze non ancora soddisfatto */
 
   /* Variabili shadcn */
@@ -198,8 +201,29 @@ body {
   background: transparent;
   border: 1.5px solid var(--faint);
 }
+/* Attività di un workspace (sidebar, Home): cerchiato e pulsante = appena finito, pieno = al lavoro, forato =
+   finito da poco. Il cerchio resta anche senza animazioni, così "appena finito" non si confonde con "al lavoro". */
+.activity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex: none;
+}
+.activity-dot[data-state="working"] {
+  background: var(--activity-live);
+}
+.activity-dot[data-state="just-finished"] {
+  background: var(--activity-live);
+  outline: 1.5px solid var(--activity-live);
+  outline-offset: 1.5px;
+  animation: status-pulse 1.8s ease-in-out infinite;
+}
+.activity-dot[data-state="recently-finished"] {
+  border: 3px solid var(--activity-recent);
+}
 @media (prefers-reduced-motion: reduce) {
-  .status-dot[data-tone="run"] {
+  .status-dot[data-tone="run"],
+  .activity-dot[data-state="just-finished"] {
     animation: none;
   }
 }

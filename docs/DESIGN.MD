@@ -1463,7 +1463,8 @@ src/
   `Object.is`). Each `stores/` file has the state, the **pure transitions** (`(state, args) => state`,
   returning the same state when nothing changes, so the store doesn't notify), and a factory that
   binds them to a store (`workspacesStore`, `tabsStore`, `runtimeStore`, `layoutStore`, `boardsStore`,
-  `projectsStore`, `configStore`, `uiStore`, `usageStore`, `paneDragStore`). The tabs' identity
+  `projectsStore`, `configStore`, `uiStore`, `usageStore`, `paneDragStore`,
+  `turnEndsStore`). The tabs' identity
   (`tabs.ts`) is separated from their volatile state (`tabRuntime.ts`: OSC title, agent state, worker
   metadata, busy), so a changing title doesn't redraw what depends only on the tab list.
   `selectors.ts` has the shared pure derivations (labels, aggregate states, title-bar tabs),
@@ -1582,8 +1583,32 @@ src/
   (`hooks/useWorkspaceSearch.ts`). It filters as you type by workspace name or folder name (the last path
   segment, not the whole path: "projects" would match everything), ignoring case and accents and keeping
   the user's order (`lib/workspaceSearch.ts`; words and normalisation in `lib/textSearch.ts`, shared with
-  the command palette). Enter opens the first match, Esc or the × clears the field; without workspaces
-  the field is not shown.
+  the command palette). Enter opens the first workspace shown, Esc or the × clears the field; without
+  workspaces the field is not shown. `components/WorkspaceSearchBar.tsx` puts it next to the filter menu
+  (`components/WorkspaceFilterMenu.tsx`, one group per kind of filter): "Al lavoro o finiti da poco" keeps
+  the workspaces with an activity dot, whatever its state. Filters (`lib/workspaceFilters.ts`,
+  `tests/workspace-filters.test.mjs`) combine with the text, are independent between sidebar and Home, and
+  are not saved; while one is on, the button is highlighted and a chip under the field removes it. Dragging
+  a row with a filter on reorders the full list: only the dragged workspace moves, the hidden ones keep
+  their order.
+- **Workspace activity dot** (`lib/workspaceActivity.ts`, `tests/workspace-activity.test.mjs`): the same
+  rule in the sidebar rows, the Home cards, and the filter. The first true condition wins:
+  `just-finished` (something ended less than 5 minutes ago, even if other work is going on: green, ringed,
+  pulsing), `working` (a `running` task, or a session with tone `run` or `wait`: solid green, never
+  pulsing), `recently-finished` (something ended less than 24 hours ago: yellow, hollow), otherwise no dot.
+  "Ended" means a `done` task or a coding agent's turn concluded in a manual session; failed tasks don't
+  count, and in a worker's tab only the task's outcome does. The end of a manual turn is recorded by
+  `app/events.ts` in `stores/turnEnds.ts`, per workspace and in memory only: it survives the closing of the
+  session, not a restart of the app. `activitySignals` derives from the stores what doesn't depend on the
+  time (`working`, `finishedAt`) and `activityState(signal, now)` applies the rule, so the dot also changes
+  when a threshold expires, at the next tick of `usePanelNow` (30 s). `hooks/useWorkspaceActivity.ts` shares
+  one computation among all the rows and gives each a stable signal. `components/ActivityDot.tsx` always
+  has a tooltip and an accessible label ("Al lavoro", "Finito 2 min fa"); the shapes differ as well as the
+  colours, and with `prefers-reduced-motion` the ring stays and the pulse stops. The colours
+  (`--activity-live`, `--activity-recent`) belong to the workspace dot only: those of sessions and tasks
+  (`lib/status.ts`, `StatusDot.tsx`) are separate. In a Home card a running task shows its word without a
+  dot, to avoid two dots of different colours for the same state. `sidebar/StatusLegend.tsx` explains both
+  families.
 - `components/sidebar/Sidebar.tsx` (260px; `AppSidebar.tsx` mounts it): a "WORKSPACE" header + "+"
   (add workspace) and the search field; a row = environment chip (`WIN`/`WSL`), name, mono path. The non-active rows are
   compact (on hover: "+" new terminal, folder, the "⋯" menu); the selected workspace is a card with
@@ -1608,7 +1633,8 @@ src/
   `enabledIntegrations`, `defaultIntegration`, and `enabledEnvs`, never the raw list.
 - **Theme and brand**: a single dark theme in `src/index.css` (palette `base`, `surface`,
   `surface-2`, `border-strong`, `text-secondary`, `faint` (decorative only), `pane-area`,
-  `pane-header`, states `status-running/attention/finished`), bundled Geist / Geist Mono fonts
+  `pane-header`, states `status-running/attention/finished`, workspace activity
+  `activity-live/activity-recent`), bundled Geist / Geist Mono fonts
   (offline), the "C" logo in `components/Logo.tsx` (icons in `src-tauri/icons`, sources in
   `icons/source`).
 - `components/AddWorkspaceDialog.tsx`: a modal with a Windows/WSL toggle. Windows: the native folder

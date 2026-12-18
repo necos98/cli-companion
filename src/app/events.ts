@@ -17,6 +17,7 @@ import { layoutStore } from "../stores/layout";
 import { tabLabel } from "../stores/selectors";
 import { runtimeStore } from "../stores/tabRuntime";
 import { tabsStore } from "../stores/tabs";
+import { endsManualTurn, turnEndsStore } from "../stores/turnEnds";
 import { workspacesStore } from "../stores/workspaces";
 import { closeTab } from "./actions/tabs";
 import { focusTerminal } from "./actions/view";
@@ -35,6 +36,7 @@ export function onAgentEvent(ev: AgentEvent): void {
   const tab = ev.tab_id ? tabsStore.get(ev.tab_id) : undefined;
   if (!tab) return;
   runtimeStore.agentEvent(tab.key, ev);
+  if (endsManualTurn(ev.event, tab.automated)) turnEndsStore.record(tab.workspaceId, Date.now());
   onAgentEventUsage(tab.key, ev.event, ev.transcript_path, ev.agent);
   const sound = soundForEvent(ev.event);
   if (sound === "attention") playAttention();

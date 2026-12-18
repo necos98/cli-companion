@@ -1,53 +1,58 @@
-import { memo, useCallback } from "react";
+import { memo } from "react";
 import { focusTerminal, goInbox, openWorkspace } from "../../app/actions/view";
 import { useInboxCounts } from "../../hooks/useInbox";
 import { useScheduleState } from "../../hooks/useScheduleState";
 import { useAllSessions } from "../../hooks/useSessions";
 import { useStore } from "../../hooks/useStore";
+import { useActivitySignals } from "../../hooks/useWorkspaceActivity";
 import { useWorkspaceSearch } from "../../hooks/useWorkspaceSearch";
 import { displayStatus, queuedTasks, runningTasks, standbyTasks } from "../../lib/board";
 import type { BoardView } from "../../lib/board";
 import { globalQueue } from "../../lib/globalQueue";
 import { homeLead, nextText, overviewStats, waitingText } from "../../lib/overview";
 import { isGlobalQueue } from "../../lib/schedule";
-import type { StatusTone } from "../../lib/status";
+import { statusWord } from "../../lib/status";
 import { runningElapsed } from "../../lib/taskPanel";
 import type { Workspace } from "../../lib/tauri";
 import { cn } from "../../lib/utils";
-import { noWorkspaceMatch } from "../../lib/workspaceSearch";
+import { NO_ACTIVITY, workspaceActivity } from "../../lib/workspaceActivity";
+import type { ActivitySignal } from "../../lib/workspaceActivity";
+import { noShownWorkspace } from "../../lib/workspaceFilters";
 import { boardsStore } from "../../stores/boards";
 import type { SidebarTerminal } from "../../stores/selectors";
 import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
+import ActivityDot from "../ActivityDot";
 import StatusDot from "../StatusDot";
 import StatusState from "../StatusState";
 import WorkspaceFavicon from "../WorkspaceFavicon";
-import WorkspaceSearchField from "../WorkspaceSearchField";
+import WorkspaceSearchBar from "../WorkspaceSearchBar";
 import { usePanelNow } from "../tasks/usePanelNow";
 import GlobalQueue from "./GlobalQueue";
 
 const SECTION_TITLE = "mb-2.5 text-[11px] font-medium uppercase tracking-[0.07em] text-faint";
 
 /**
- * Scheda di un workspace: favicon del progetto (o la sua icona, se no le iniziali) e nome, task in corso (con
- * chi aspetta l'utente) e cosa parte dopo.
+ * Scheda di un workspace: favicon del progetto (o la sua icona, se no le iniziali), nome e pallino di attività
+ * con le sue parole (o quante cose aspettano l'utente), task in corso e cosa parte dopo. Un task al lavoro ha la
+ * parola ma non il pallino: accanto a quello del workspace sarebbero due colori per lo stesso stato.
  */
 function WorkspaceCard({
   ws,
   board,
   waiting,
-  busySessions,
+  signal,
   now,
 }: {
   ws: Workspace;
   board: BoardView | undefined;
   waiting: number;
-  busySessions: boolean;
+  signal: ActivitySignal;
   now: number;
 }) {
   const running = board ? runningTasks(board) : [];
   const queued = board ? queuedTasks(board) : [];
   const held = board ? standbyTasks(board).length : 0;
-  const tone: StatusTone = waiting > 0 ? "wait" : running.length > 0 || busySessions ? "run" : "idle";
+  const activity = workspaceActivity(signal, now);
   return (
     <button
       type="button"
@@ -57,13 +62,19 @@ function WorkspaceCard({
       <span className="flex items-center gap-2 font-semibold">
         <WorkspaceFavicon workspaceId={ws.id} fallback="initials" name={ws.name} />
         <span className="min-w-0 truncate">{ws.name}</span>
+        {activity && <ActivityDot state={activity.state} label={activity.label} />}
         {waiting > 0 ? (
           <span className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-status-attention/15 px-2 py-0.5 text-[11.5px] font-normal text-status-attention">
             <StatusDot tone="wait" />
             {waitingText(waiting)}
           </span>
         ) : (
-          <StatusState tone={tone} className="ml-auto font-normal" />
+          activity && (
+            // Nascosto agli screen reader: le stesse parole sono già l'etichetta del pallino.
+            <span aria-hidden="true" className="ml-auto whitespace-nowrap text-[11px] font-normal text-faint">
+              {activity.label}
+            </span>
+          )
         )}
       </span>
       <span className="flex flex-col gap-1 text-[12.5px] text-text-secondary">
@@ -75,7 +86,13 @@ function WorkspaceCard({
                 <span className="min-w-0 flex-1 truncate">
                   #{t.id} {t.title}
                 </span>
-                <StatusState tone={waits ? "wait" : "run"} elapsed={waits ? null : runningElapsed(t, now)} />
+                {waits ? (
+                  <StatusState tone="wait" />
+                ) : (
+                  <span className="whitespace-nowrap text-[11px] text-status-running">
+                    {statusWord("run", runningElapsed(t, now))}
+                  </span>
+                )}
               </span>
             );
           })
@@ -131,22 +148,19 @@ function SessionsTable({ sessions, names }: { sessions: SidebarTerminal[]; names
 /**
  * Home, la vista con cui si apre l'app: in testa una frase ("3 cose aspettano te. 2 agenti al lavoro in 2
  * workspace."), poi i workspace con i task in corso e il prossimo in coda, e le sessioni aperte di tutti i
- * workspace (un clic porta alla sessione). I workspace si filtrano per nome o cartella dal campo di ricerca.
+ * workspace (un clic porta alla sessione). I workspace si filtrano per nome o cartella e per attività.
  * Con la coda globale (App › Orari) anche la coda unica di tutti i workspace, da riordinare qui. Sostituisce
  * la vista Globale.
  */
 function HomeView() {
   const workspaces = useStore(workspacesStore, visibleWorkspaces);
-  const { query, setQuery, shown } = useWorkspaceSearch(workspaces);
+  const now = usePanelNow(true);
+  const signals = useActivitySignals();
+  const { query, setQuery, filters, setFilters, shown } = useWorkspaceSearch(workspaces, signals, now);
   const boards = useStore(boardsStore, (s) => s.boards);
   const sessions = useAllSessions();
   const counts = useInboxCounts();
-  const now = usePanelNow(true);
   const schedule = useScheduleState();
-  const busyOf = useCallback(
-    (id: string) => sessions.some((s) => s.workspaceId === id && s.tone === "run"),
-    [sessions],
-  );
 
   const names = new Map(workspaces.map((w) => [w.id, w.name]));
   const workers = sessions.filter((s) => s.worker).length;
@@ -177,9 +191,11 @@ function HomeView() {
         <div className="mb-2.5 flex flex-wrap items-center gap-3">
           <h2 className={cn(SECTION_TITLE, "mb-0")}>Workspace</h2>
           {workspaces.length > 0 && (
-            <WorkspaceSearchField
-              value={query}
-              onChange={setQuery}
+            <WorkspaceSearchBar
+              query={query}
+              onQueryChange={setQuery}
+              filters={filters}
+              onFiltersChange={setFilters}
               onSubmit={() => shown[0] && openWorkspace(shown[0].id, "tasks")}
               className="ml-auto w-full max-w-[280px]"
             />
@@ -188,7 +204,7 @@ function HomeView() {
         {workspaces.length === 0 ? (
           <p className="text-[13px] text-faint">Nessun workspace. Aggiungine uno con + nella sidebar.</p>
         ) : shown.length === 0 ? (
-          <p className="text-[13px] text-faint">{noWorkspaceMatch(query)}</p>
+          <p className="text-[13px] text-faint">{noShownWorkspace(query, filters)}</p>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
             {shown.map((ws) => (
@@ -197,7 +213,7 @@ function HomeView() {
                 ws={ws}
                 board={boards[ws.id]}
                 waiting={counts.byWorkspace[ws.id] ?? 0}
-                busySessions={busyOf(ws.id)}
+                signal={signals[ws.id] ?? NO_ACTIVITY}
                 now={now}
               />
             ))}

@@ -6,7 +6,7 @@ import { cn } from "../lib/utils";
 interface WorkspaceSearchFieldProps {
   value: string;
   onChange: (value: string) => void;
-  /** Invio: apre il primo workspace trovato. */
+  /** Invio: apre il primo workspace mostrato. */
   onSubmit: () => void;
   className?: string;
 }
