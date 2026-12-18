@@ -20,6 +20,7 @@ mod bot_kinds;
 mod bot_settings;
 mod bot_tasks;
 mod bot_worker;
+mod config_import;
 mod e2e;
 mod e2e_cancel;
 mod e2e_manual;

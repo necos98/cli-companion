@@ -89,7 +89,7 @@ starting the GUI, dispatches the command-line branches: `--help`, `--version`, `
 
 ```text
  6  lib.rs · main.rs      composition: plugins, managed state, `setup`, commands, CLI branches
- 5  telegram              link with a personal Telegram bot, above `automation`
+ 5  telegram  transfer    link with a personal Telegram bot / export and import of the configuration
  4  automation   mcp      worker orchestration (registry, scheduler, git, E2E) / MCP shim to the app
  3  pty          ipc      channels with terminals and agents
  2  board  workspaces  project   domain: task queue (pure) / work folders / Project roadmap
@@ -111,7 +111,8 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `chat` (only the neutral question types of `chat/question.rs`), `platform` | `automation`, `board`, `workspaces` |
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
-| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` depends on `telegram` |
+| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` and `transfer` depend on `telegram` |
+| `transfer` | every module that owns a configuration file (`workspaces`, `bots`, `agents`, `schedule`, `launch_settings`, `notify_sounds`, `dictation`, `headroom`, `user_skills`, `telegram`), `git` (addresses and clones), `automation` (`change_configuration`, `reconcile`, `TauriHost`), `store`, `platform`, `wsl`, `validate` | `ipc`, `pty`, `mcp`, `chat`; only `lib.rs` depends on `transfer` |
 | `mcp` | `automation` (`Role`, `Gates`, `lock`, method names), `agents`, `workspaces`, `project` (operation names and limits, in the `propose_project_changes` schema), `ipc` (RPC client) | `tauri` |
 | `project` | `store`, `validate` (typed errors, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX`, and `id_from_title`: the task id rule; the `TaskStatus` of linked tasks), `workspaces` (`Workspace` for the switch, `WorkspaceStore` in the commands to know whether the workspace exists, `now_millis`, `de_double_option`); the tasks linked to the goals come from a `TaskSource` registered by `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; only `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` on workspace removal), `automation` (MCP tools and tasks' goal, `automation/project.rs`), and `mcp` (tool schema) depend on `project` |
 
@@ -174,6 +175,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. It holds the Telegram bot's token (`telegram/`) and deletes at startup the Agents HUB key and the old connectors' secrets (`legacy_cleanup`) |
 | `dictation/` | local voice dictation for the chat composer (Windows): consented download of whisper.cpp and its models, verification, transcription in a separate process, settings in `dictation.json` |
 | `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, commands, decisions taken from the phone and the chat with an open session (`actions/`), settings in `telegram.json`, log of the decisions in `telegram-actions.json`, token in the keychain |
+| `transfer/` | the configuration in one file, to find it again on another PC: export with a preview, import with a plan and all-or-nothing writing, workspaces waiting for their folder (`pending_workspaces.json`), backups in `config-backups/` |
 | `wav.rs` | the PCM WAV parser shared by `notify_sounds/` and `dictation/`; each module applies its own limits |
 | `user_skills.rs`, `user_skills/` | the user's global skills: store and synchronisation into the agents' folders |
 | `toast.rs`, `updater.rs`, `net.rs`, `ttl_cache.rs`, `logging.rs` | clickable toast (Windows), CLI update check, HTTP client via `curl` (`net/private_call.rs` for calls whose URL is secret), expiring cache, file logging |
@@ -188,7 +190,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    `AutomationState`).
 2. `setup`, in this order: `store::install_emitter` (from here a store warning becomes a
    `store-warning` event), `store::legacy::migrate_legacy_data` (copy of the old identifiers),
-   loading of `workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`
+   `transfer::recover_at_startup` (undoes an import interrupted halfway, before any file is read),
+   loading of `workspaces.json`, `pending_workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`
    (with the background cleanup of interrupted dictation installs), `bots.json`, the cleanup of the Agents HUB
    and connector data left by 0.31 (see "Agents HUB and connector data" in `store/`),
    `launch_migration::reconcile_at_startup` (after workspaces, launch settings, and bots: creates
@@ -506,6 +509,7 @@ Both components draw the same box, `NameIcon.tsx`.
 
 Used by "Nuovo workspace" and by Workspace › Repository: a folder is linked to an existing repository or to a
 new one on GitHub. `git/` writes only here and in `publish.rs` (commit, push, pull request from the session panel).
+`sources.rs` and `clone.rs`, which serve only the transfer to another PC, are described in "`transfer/`".
 
 - **Allowed writes**, all inside the repository of the folder: `.git` where there is none, `origin`, the local
   settings of the account, and the `origin/*` refs (`git fetch`). On GitHub: creating an empty repository. Never a
@@ -1835,6 +1839,59 @@ for a new token; a new token for the same bot keeps the account. 403: the page s
 `telegram::close` stops them on exit. Each status sent to the page (`telegram-status` event and command
 results) has a `revision`, and `stores/telegram.ts` keeps the highest.
 
+### `transfer/` — moving the configuration to another PC
+
+Settings → App → "Backup e trasferimento" writes the configuration to one file and reads it back on another PC.
+The import writes configuration only: it runs no command and starts no task, agent, or terminal.
+
+**What is in it** (`data_files.rs`). Every file and folder of the data folder is declared there as included or
+excluded; a test scans the sources for `JsonFile`s and fails if one is missing from the table.
+
+| Included | Excluded |
+|---|---|
+| workspaces with groups, archived state, rules, launches, repositories; the workspaces still waiting for a folder | tokens and passwords (keychain) |
+| defaults of new workspaces, default launch, roles (`bots.json`), active agents, hours, search folders | the Telegram link (`telegram.json`): only the chosen alerts are exported |
+| notification sounds (with the WAV files), dictation settings, Headroom settings without the path of its executable | the dictation engine and models |
+| the user's skills | open sessions, scrollback, boards, Project data, attachments, logs, caches |
+| per repository: the address of `origin` and the default branch | the projects' code; the configuration of Claude Code, Git, and `gh` |
+
+**Format** (`bundle.rs`). A JSON file, `cli-companion-<date>.json`, at most 32 MiB:
+
+| Field | Content |
+|---|---|
+| `format`, `version` | `cli-companion-config`, 1. A higher version is refused |
+| `app_version`, `created_at`, `platform` | where it comes from |
+| `files` | for each configuration file its `store/` envelope (`schema_version`, `data`): an old export goes through the migrations of that file, and a file newer than the app is refused |
+| `telegram_alerts`, `sounds`, `skills` | the chosen alerts, the WAV files in base64, the skills with their files |
+| `repositories` | by workspace id, the `repositories` to clone (`repo`, `address`, `branch`) and the reasons why something must be copied by hand (`manual`) |
+
+- **Export** (`export.rs`, `git/link/sources.rs`, `suspects.rs`). The addresses are read at that moment, without
+  credentials; one that still looks like it holds a token is left out, and the project is marked as to be copied by
+  hand. Free text (rules, launches, commands, skills) is exported as written: what looks like a secret is listed by
+  place, never by content. The file is read back before it is offered, and what is saved is what was shown.
+- **Reading** is strict: size, counts, and lengths are capped, unknown files are refused, and every value goes
+  through the same checks as the interface. One refused value refuses the file, and the error never quotes it. File
+  paths never come from the frontend: the dialogs open in Rust (`commands.rs`).
+- **Places** (`places.rs`, `plan.rs`). A root, a drive, or a distro can be changed for all its projects (the most
+  specific root wins), or a single folder can be chosen. Each workspace then gets an outcome: folder found, to
+  clone, to choose, already here. "Already here" means the same folder, or the same id and creation date. What
+  can't exist on this system (WSL on Linux, a drive letter, a Windows shell) is reported and not applied.
+- **Merge** (`merge.rs`, pure). With "merge", a general setting is taken only if here it is still the factory
+  one, and roles, skills, and sounds already here stay; with "replace" the file wins. A workspace already here is
+  kept unless the user asks to update it. An id used by something else is regenerated, and the launches that refer
+  to a role follow it. Importing the same file again changes nothing.
+- **Applying** (`apply.rs`, `backup.rs`). `AutomationState::change_configuration` holds the registry: with a running
+  task it refuses, and afterwards the queues with ready tasks are paused, because their commands and permissions
+  may have changed. The included files are first copied to `config-backups/<date>/` (the last 5 are kept) and
+  `config-backups/in-progress` marks the import as unfinished. An error restores the copy, on disk and in memory; if
+  the app closes halfway, `recover_at_startup` does it before any file is read.
+- **Workspaces without a folder** (`pending.rs`, `pending_workspaces.json`) are not in the workspace list. They wait
+  on the same page until the user clones the project, points at its folder, or removes them.
+- **Cloning** (`git/link/clone.rs`) is asked for project by project and runs one at a time, with the `gh` account that
+  can access each address. It writes only to a missing or empty folder: the clone is prepared in
+  `.cli-companion-clone-<name>` next to it and takes its place with a single move, so an interrupted one never looks
+  complete. No submodule is downloaded and no setup command runs. A failure leaves the workspace waiting.
+
 ## Frontend (`src/`)
 
 ### Structure and conventions
@@ -2129,13 +2186,20 @@ src/
   General (default launch, notifications with test, usage limits, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
-  (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, the folders searched for new projects, then all the workspaces, archived ones too), Telegram (`settings/TelegramPage.tsx`), Updates. Workspace: General
+  (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, the folders searched for new projects, then all the workspaces, archived ones too), Telegram (`settings/TelegramPage.tsx`),
+  Backup and transfer (`settings/TransferPage.tsx`), Updates. Workspace: General
   (name, folder, shell, archive, remove), Sessions, Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
   and choices on change, text fields on field exit with `settings/SaveFields.tsx`) and goes through
   `trackSave` (`app/actions/settingsSave.ts`, state in `stores/settingsSave.ts`, rules in
   `lib/settingsSave.ts`, test `tests/settings-save.test.mjs`): a single "Saved" confirmation
   (`settings/SaveStatus.tsx`) at the top of the page, which also shows the error. No page has a Save
   button; the switches are `ui/switch.tsx`.
+  - Backup and transfer (`settings/transfer/`, also reachable from the palette): the preview of an export, the one of
+    an import (folders, outcome of each workspace, commands and permissions), the summary, and the workspaces to
+    complete. Choices and texts in `lib/transfer.ts`, state in `stores/transfer.ts` (`tests/transfer.test.mjs`),
+    actions in `app/actions/transfer.ts`. Every choice asks the backend for a new plan, and the answer to a
+    superseded choice is discarded. Clones are queued in the store, so they go on with the Settings closed. Nothing
+    here goes through `trackSave`: an import is confirmed, not saved as you type.
   - Workspace order (`settingsWorkspaces` in `lib/settingsWorkspaces.ts`, `tests/settings-workspaces.test.mjs`): the
     drop-down of the Workspace scope (`settings/WorkspaceSelect.tsx`) and the App › Workspace page list the workspaces
     alphabetically, not in the user's order. A group counts with its name, in one sequence with the workspaces

@@ -27,4 +27,5 @@ mod verify;
 mod testing;
 
 pub use commands::{clean_up_in_background, stop_on_exit, DictationState};
-pub use settings::{load_from_disk, new_store};
+pub(crate) use settings::file;
+pub use settings::{load_from_disk, new_store, DictationSettings, DictationStore};

@@ -43,6 +43,14 @@ import type { HeadroomStatus } from "../bindings/HeadroomStatus.ts";
 import type { OpenSession } from "../bindings/OpenSession.ts";
 import type { TelegramAlerts } from "../bindings/TelegramAlerts.ts";
 import type { TelegramStatus } from "../bindings/TelegramStatus.ts";
+import type { TransferCloneProgress } from "../bindings/TransferCloneProgress.ts";
+import type { TransferExportPreview } from "../bindings/TransferExportPreview.ts";
+import type { TransferImportPreview } from "../bindings/TransferImportPreview.ts";
+import type { TransferImportRequest } from "../bindings/TransferImportRequest.ts";
+import type { TransferImportSummary } from "../bindings/TransferImportSummary.ts";
+import type { TransferPending } from "../bindings/TransferPending.ts";
+import type { TransferPlace } from "../bindings/TransferPlace.ts";
+import type { TransferPlannedWorkspace } from "../bindings/TransferPlannedWorkspace.ts";
 import type { ChatEvent } from "../bindings/ChatEvent.ts";
 // fase 4a: chat
 import type { Attachment } from "../bindings/Attachment.ts";
@@ -482,6 +490,24 @@ export const api = {
   /** Trascrive sul PC una registrazione (WAV a 16 kHz mono); testo vuoto se non ci sono parole. */
   dictationTranscribe: (wav: Uint8Array) => invoke<string>("dictation_transcribe", wav),
   dictationTranscribeCancel: () => invoke<void>("dictation_transcribe_cancel"),
+
+  /** Configurazione da portare su un altro PC. I file li scelgono le finestre aperte dal backend; `null` = annullato. */
+  transferExportPrepare: () => invoke<TransferExportPreview>("transfer_export_prepare"),
+  transferExportSave: (id: string) => invoke<string | null>("transfer_export_save", { id }),
+  transferImportOpen: () => invoke<TransferImportPreview | null>("transfer_import_open"),
+  /** L'esito di ogni workspace con le scelte fatte finora; non cambia nulla. */
+  transferImportPlan: (id: string, request: TransferImportRequest) =>
+    invoke<TransferPlannedWorkspace[]>("transfer_import_plan", { id, request }),
+  transferImportApply: (id: string, request: TransferImportRequest) =>
+    invoke<TransferImportSummary>("transfer_import_apply", { id, request }),
+  transferPendingList: () => invoke<TransferPending[]>("transfer_pending_list"),
+  /** `false`: la cartella scelta è vuota e sarà la destinazione del clone. */
+  transferPendingLocate: (id: string, { kind, path, distro }: TransferPlace) =>
+    invoke<boolean>("transfer_pending_locate", { id, kind, path, distro }),
+  transferPendingClone: (id: string, onProgress: Channel<TransferCloneProgress>) =>
+    invoke<void>("transfer_pending_clone", { id, onProgress }),
+  transferPendingCloneCancel: (id: string) => invoke<void>("transfer_pending_clone_cancel", { id }),
+  transferPendingRemove: (id: string) => invoke<void>("transfer_pending_remove", { id }),
 
   /** Collegamento con Telegram: ogni comando restituisce lo stato aggiornato, mai il token. */
   telegramStatus: () => invoke<TelegramStatus>("telegram_status"),

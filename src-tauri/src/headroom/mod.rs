@@ -22,3 +22,6 @@ pub use commands::start_if_auto;
 pub use launch::{launch_env, merge_env, Patience};
 pub use process::stop_owned;
 pub use settings::load_from_disk;
+#[cfg(test)]
+pub(crate) use settings::new_store;
+pub(crate) use settings::{global as json_store, HeadroomSettings};

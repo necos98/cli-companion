@@ -14,6 +14,8 @@ use std::time::Duration;
 pub(super) const QUICK: Duration = WRITE_TIMEOUT;
 /// Tetto del primo scaricamento di una storia.
 pub(super) const TRANSFER: Duration = Duration::from_secs(15 * 60);
+/// Tetto del clone di un repository con i suoi file: uno grande dura, e si puo' sempre annullare.
+pub(super) const CLONE: Duration = Duration::from_secs(60 * 60);
 /// Radice di una distro: una cartella che non sta in un repository.
 const WSL_ROOT: &str = "/";
 /// Nessuna finestra di richiesta di credenziali, oltre a nessuna domanda nel terminale.
@@ -24,6 +26,18 @@ const GIT_OPTIONS: [&str; 6] = ["-c", "core.fsmonitor=false", "-c", "gc.auto=0",
 /// `$1` diventa `$2` solo se `$2` non esiste, nemmeno come collegamento simbolico rotto.
 const WSL_MOVE_SCRIPT: &str =
     "if [ -e \"$2\" ] || [ -L \"$2\" ]; then echo \"$2 exists\" >&2; exit 1; fi; mv -T \"$1\" \"$2\"";
+
+/// `full`, `empty` o `missing`: `$1` e' una cartella con qualcosa, vuota, o non c'e'. Altro (un file) e' un errore.
+const WSL_STATE_SCRIPT: &str = "if [ ! -e \"$1\" ] && [ ! -L \"$1\" ]; then echo missing; exit 0; fi; \
+cd -- \"$1\" || exit 1; if [ -n \"$(ls -A | head -n 1)\" ]; then echo full; else echo empty; fi";
+
+/// Una cartella prima di usarla per un progetto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FolderState {
+    Missing,
+    Empty,
+    Full,
+}
 
 pub(super) trait LinkEnv {
     /// Letture git in `dir`.
@@ -37,6 +51,12 @@ pub(super) trait LinkEnv {
     /// Una cartella fuori da ogni repository.
     fn neutral_dir(&self) -> String;
     fn exists(&self, path: &str) -> bool;
+    /// `Err` se non si puo' sapere, o se `path` non e' una cartella.
+    fn folder_state(&self, path: &str) -> Result<FolderState, String>;
+    /// Crea la cartella e quelle che la contengono, se mancano.
+    fn create_dirs(&self, path: &str) -> Result<(), String>;
+    /// Elimina una cartella solo se e' vuota.
+    fn remove_empty_dir(&self, path: &str) -> Result<(), String>;
     /// Sposta la cartella `from` in `to`, che non deve esistere.
     fn move_new(&self, from: &str, to: &str) -> Result<(), String>;
     /// Elimina una cartella dell'app. Vale anche dopo un annullamento.
@@ -102,6 +122,37 @@ impl LinkEnv for WorkspaceEnv {
 
     fn exists(&self, path: &str) -> bool {
         crate::automation::path_exists_real(&self.ws, path)
+    }
+
+    fn folder_state(&self, path: &str) -> Result<FolderState, String> {
+        if self.ws.kind == TargetKind::Wsl {
+            let out = self.runner(WSL_ROOT).run_write("sh", &["-c", WSL_STATE_SCRIPT, "sh", path])?;
+            return match out.stdout.trim() {
+                "missing" if out.ok => Ok(FolderState::Missing),
+                "empty" if out.ok => Ok(FolderState::Empty),
+                "full" if out.ok => Ok(FolderState::Full),
+                _ => Err(failure("cartella non letta", &out)),
+            };
+        }
+        match std::fs::read_dir(path) {
+            Ok(mut entries) => Ok(if entries.next().is_some() { FolderState::Full } else { FolderState::Empty }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FolderState::Missing),
+            Err(e) => Err(format!("{path}: cartella non letta ({e})")),
+        }
+    }
+
+    fn create_dirs(&self, path: &str) -> Result<(), String> {
+        if self.ws.kind == TargetKind::Wsl {
+            return self.wsl_files("mkdir", "mkdir", &["-p", "--", path]);
+        }
+        std::fs::create_dir_all(path).map_err(|e| format!("{path} non creata: {e}"))
+    }
+
+    fn remove_empty_dir(&self, path: &str) -> Result<(), String> {
+        if self.ws.kind == TargetKind::Wsl {
+            return self.wsl_files("rmdir", "rmdir", &["--", path]);
+        }
+        std::fs::remove_dir(path).map_err(|e| format!("{path} non è vuota o non si può usare: {e}"))
     }
 
     fn move_new(&self, from: &str, to: &str) -> Result<(), String> {

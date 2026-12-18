@@ -17,7 +17,7 @@ const MAX_FOLDER_LEN: usize = 4096;
 /// Radici (in forma di `folder_key`) con cui Windows mostra i file delle distro WSL.
 const WSL_SHARES: [&str; 2] = ["//wsl$/", "//wsl.localhost/"];
 
-pub(super) static SEARCH_FOLDERS_FILE: JsonFile<SavedFolders> = JsonFile::new("search_folders.json", &[adopt_envelope]);
+pub(crate) static SEARCH_FOLDERS_FILE: JsonFile<SavedFolders> = JsonFile::new("search_folders.json", &[adopt_envelope]);
 
 /// Le cartelle scelte dall'utente; nessuna = quella automatica.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +66,36 @@ impl SavedFolders {
         current.folders.push(path);
         self.folders = current.folders;
         Ok(())
+    }
+
+    /// Le cartelle di un export, che possono essere di un altro PC: chi le applica qui usa `extend_with`.
+    pub(crate) fn exported(folders: Vec<String>) -> Result<Self, String> {
+        if folders.len() > MAX_SEARCH_FOLDERS {
+            return Err(format!("troppe cartelle di ricerca: al massimo {MAX_SEARCH_FOLDERS}"));
+        }
+        Ok(Self { folders })
+    }
+
+    /// Le cartelle scelte; vuoto = quella automatica.
+    pub(crate) fn chosen(&self) -> &[String] {
+        &self.folders
+    }
+
+    /// Aggiunge le cartelle di un altro PC, con le regole di `add`. Risponde con il motivo di
+    /// quelle scartate; una gia' presente non e' un problema.
+    pub(crate) fn extend_with(&mut self, folders: &[String]) -> Vec<String> {
+        let mut refused = Vec::new();
+        for folder in folders {
+            match normalize_folder(folder) {
+                Err(e) => refused.push(e),
+                Ok(path) if self.folders.iter().any(|f| folder_key(f) == folder_key(&path)) => {}
+                Ok(_) if self.folders.len() >= MAX_SEARCH_FOLDERS => {
+                    refused.push(format!("{folder}: al massimo {MAX_SEARCH_FOLDERS} cartelle"));
+                }
+                Ok(path) => self.folders.push(path),
+            }
+        }
+        refused
     }
 
     /// Toglie `path` (se c'e'); tolta l'ultima torna quella automatica.

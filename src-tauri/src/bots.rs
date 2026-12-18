@@ -17,6 +17,7 @@
 //! - `engineering_standard`: lo standard di ingegneria dei Bot `work` avviati in un tab;
 //! - `skills`: le skill selezionabili per l'interfaccia;
 //! - `derived`: i Bot derivati da un predefinito con un agente fissato;
+//! - `imported`: i Bot arrivati dall'export di un altro PC;
 //! - `launch_refs`: gli avvii predefiniti da azzerare quando un Bot viene eliminato.
 
 mod agent;
@@ -25,6 +26,7 @@ mod catalog;
 pub mod commands;
 mod derived;
 mod engineering_standard;
+mod imported;
 mod launch_refs;
 mod launches;
 mod migrations;
@@ -36,6 +38,7 @@ mod validate;
 pub use agent::{AgentBot, SkillRef};
 pub use catalog::AgentCatalog;
 pub(crate) use derived::derived_bot;
+pub(crate) use imported::{checked_bots, merge_bots};
 pub use launches::{bot_launch_id, BOT_LAUNCH_PREFIX};
 #[cfg(test)]
 pub(crate) use presets::default_bots as default_agent_bots;
@@ -111,6 +114,11 @@ fn decode_settings(data: Value) -> Result<Decoded<BotsFile>, String> {
     let mut value: BotsFile = serde_json::from_value(data).map_err(|e| format!("dati non validi: {e}"))?;
     presets::ensure_general(&mut value.agents);
     Ok(Decoded { value, dropped: Vec::new() })
+}
+
+/// Il formato su disco, per `transfer`.
+pub(crate) fn file() -> &'static JsonFile<BotsFile> {
+    &SETTINGS_FILE
 }
 
 pub type BotSettingsStore = JsonStore<BotsFile>;

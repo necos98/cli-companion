@@ -9,6 +9,7 @@
 //! - `commands`, `launches`, `explorer`: comandi Tauri;
 //! - `open_with`: "Apri in" VS Code e nel terminale (Windows, WSL, Linux);
 //! - `groups`: gruppi di workspace (assegna, rinomina, sciogli, sposta);
+//! - `imported`: workspace arrivati dall'export di un altro PC (validazione, aggiornamento);
 //! - `location`: posizione del workspace (verifica, duplicati, cambio di cartella);
 //! - `discovery`: cartelle di progetto non ancora collegate, per "Nuovo workspace";
 //! - `settings_patch`: modifiche proposte dagli agenti;
@@ -21,6 +22,7 @@ mod discovery;
 mod e2e;
 mod explorer;
 mod groups;
+mod imported;
 mod launches;
 mod location;
 mod migrations;
@@ -40,6 +42,7 @@ pub use discovery::*;
 pub use e2e::{E2eConfig, MAX_E2E_TIMEOUT_MIN, MIN_E2E_TIMEOUT_MIN};
 pub use explorer::*;
 pub use groups::*;
+pub(crate) use imported::{checked_workspace, copy_settings};
 pub use launches::*;
 pub use location::*;
 pub(crate) use migrations::take_legacy_worker_fields;
@@ -50,7 +53,7 @@ pub use repo_config::RepoConfig;
 pub(crate) use settings_patch::de_double_option;
 pub use settings_patch::{apply_settings_patch, SettingsPatch, MAX_PATCH_AGENTS, MAX_PATCH_LAUNCHES, MAX_PATCH_REPOS};
 pub use store::{load_from_disk, WorkspaceStore};
-pub(crate) use store::{now_millis, WORKSPACE_NOT_FOUND};
+pub(crate) use store::{now_millis, WORKSPACES_FILE, WORKSPACE_ID_PREFIX, WORKSPACE_NOT_FOUND};
 pub use validate::{
     MAX_COMMAND_LEN, MAX_LAUNCH_NAME_LEN, MAX_REPO_COMMANDS, MAX_REPO_COMMAND_LEN, MAX_REPO_PATH_LEN, MAX_RULES_LEN,
 };

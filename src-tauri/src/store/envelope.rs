@@ -17,6 +17,11 @@ pub(crate) fn to_pretty<T: Serialize>(schema_version: u32, data: &T) -> serde_js
     serde_json::to_string_pretty(&EnvelopeRef { schema_version, data })
 }
 
+/// Il dato dentro la busta, come valore JSON.
+pub(crate) fn to_value<T: Serialize>(schema_version: u32, data: &T) -> serde_json::Result<Value> {
+    serde_json::to_value(EnvelopeRef { schema_version, data })
+}
+
 /// Versione dichiarata da un oggetto che ha ESATTAMENTE le chiavi della busta.
 fn envelope_version(map: &Map<String, Value>) -> Option<u32> {
     if map.len() != 2 || !map.contains_key(KEY_DATA) {

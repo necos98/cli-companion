@@ -39,6 +39,15 @@ fn resolve_group(list: &[Workspace], group: Option<&str>) -> Result<Option<Strin
     Ok(Some(current_name(list, &group_key(&name)).unwrap_or(name)))
 }
 
+/// I workspace di uno stesso gruppo ne scrivono il nome come il primo dell'elenco: serve quando
+/// arrivano da un altro PC, dove il gruppo poteva essere scritto in un altro modo.
+pub(crate) fn unify_group_names(list: &mut [Workspace]) {
+    for index in 0..list.len() {
+        let Some(key) = list[index].group.as_deref().map(group_key) else { continue };
+        list[index].group = current_name(list, &key);
+    }
+}
+
 /// Mette i workspace `ids` nel gruppo, o li toglie dal loro con `None`.
 fn assign(list: &mut [Workspace], ids: &[String], group: Option<&str>) -> Result<(), String> {
     let group = resolve_group(list, group)?;

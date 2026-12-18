@@ -1,17 +1,17 @@
-//! I collegamenti in corso: uno alla volta per repository, annullabili.
+//! I collegamenti e i cloni in corso: uno alla volta per repository, annullabili.
 
 use crate::automation::{lock, CancelFlag};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// Workspace e repository (`"."` = root).
-pub(super) type LinkKey = (String, String);
+pub(crate) type LinkKey = (String, String);
 
 #[derive(Default)]
 pub struct LinkOperations(Mutex<HashMap<LinkKey, CancelFlag>>);
 
 /// Un collegamento in corso: finisce quando il valore viene rilasciato.
-pub(super) struct Running<'a> {
+pub(crate) struct Running<'a> {
     operations: &'a LinkOperations,
     key: LinkKey,
     pub cancel: CancelFlag,
@@ -19,10 +19,10 @@ pub(super) struct Running<'a> {
 
 impl LinkOperations {
     /// Errore se lo stesso repository si sta gia' collegando (per esempio per un doppio clic).
-    pub(super) fn begin(&self, key: LinkKey) -> Result<Running<'_>, String> {
+    pub(crate) fn begin(&self, key: LinkKey) -> Result<Running<'_>, String> {
         let mut running = lock(&self.0);
         if running.contains_key(&key) {
-            return Err("il collegamento di questo repository è già in corso".to_string());
+            return Err("un'operazione su questo repository è già in corso".to_string());
         }
         let cancel = CancelFlag::default();
         running.insert(key.clone(), cancel.clone());
@@ -30,7 +30,7 @@ impl LinkOperations {
     }
 
     /// Chiede di fermare un collegamento; niente da fare se e' gia' finito.
-    pub(super) fn cancel(&self, key: &LinkKey) {
+    pub(crate) fn cancel(&self, key: &LinkKey) {
         if let Some(flag) = lock(&self.0).get(key) {
             flag.cancel();
         }

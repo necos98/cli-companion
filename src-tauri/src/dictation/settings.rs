@@ -41,6 +41,11 @@ pub struct DictationSettings {
 
 static SETTINGS_FILE: JsonFile<DictationSettings> = JsonFile::new("dictation.json", &[adopt_envelope]);
 
+/// Il formato su disco, per `transfer`.
+pub(crate) fn file() -> &'static JsonFile<DictationSettings> {
+    &SETTINGS_FILE
+}
+
 pub type DictationStore = JsonStore<DictationSettings>;
 
 pub fn new_store() -> DictationStore {

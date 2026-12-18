@@ -109,9 +109,14 @@ fn validate_loaded(settings: &HeadroomSettings) -> Result<(), String> {
     settings.validate()
 }
 
-fn global() -> &'static JsonStore<HeadroomSettings> {
+pub(crate) fn new_store() -> JsonStore<HeadroomSettings> {
+    JsonStore::new(&FILE)
+}
+
+/// Lo stato di processo, per chi scambia l'intera configurazione (`transfer`).
+pub(crate) fn global() -> &'static JsonStore<HeadroomSettings> {
     static STORE: OnceLock<JsonStore<HeadroomSettings>> = OnceLock::new();
-    STORE.get_or_init(|| JsonStore::new(&FILE))
+    STORE.get_or_init(new_store)
 }
 
 /// Le impostazioni correnti; prima del caricamento e nei test sono quelle predefinite.

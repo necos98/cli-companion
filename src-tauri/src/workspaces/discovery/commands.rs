@@ -27,6 +27,13 @@ impl Default for ProjectDiscovery {
     }
 }
 
+impl ProjectDiscovery {
+    /// Le cartelle scelte com'e' salvato il loro elenco, per `transfer`.
+    pub(crate) fn json(&self) -> &JsonStore<SavedFolders> {
+        &self.saved
+    }
+}
+
 pub fn load_search_folders_from_disk(app: &tauri::App) {
     match data_dir(app.handle()) {
         Ok(dir) => app.state::<ProjectDiscovery>().saved.load(&dir),

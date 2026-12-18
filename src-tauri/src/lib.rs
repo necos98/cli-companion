@@ -29,6 +29,7 @@ mod startup;
 pub mod store;
 mod telegram;
 mod toast;
+mod transfer;
 mod ttl_cache;
 pub mod updater;
 pub mod user_skills;
@@ -87,16 +88,20 @@ pub fn run() {
         .manage(project::ProjectTasks::default())
         .manage(AutomationState::default())
         .manage(automation::ObserverSlot::default())
+        .manage(transfer::TransferState::default())
         .setup(|app| {
             startup::mark("setup started");
             store::install_emitter(app.handle());
             startup::timed("legacy data migrated", || store::legacy::migrate_legacy_data(app));
             startup::timed("removed features cleaned up", || legacy_cleanup::run_at_startup(app));
+            // Prima di leggere qualunque file: un import interrotto si annulla.
+            startup::timed("interrupted import undone", || transfer::recover_at_startup(app));
             startup::timed("integrations loaded", || agents::load_integrations(app));
             startup::timed("headroom settings loaded", || headroom::load_from_disk(app));
             headroom::start_if_auto();
             startup::timed("workspaces loaded", || workspaces::load_from_disk(app));
             startup::timed("workspace defaults loaded", || workspaces::load_defaults_from_disk(app));
+            startup::timed("pending workspaces loaded", || transfer::load_pending_from_disk(app));
             startup::timed("search folders loaded", || workspaces::load_search_folders_from_disk(app));
             startup::timed("launch settings loaded", || launch_settings::load_from_disk(app));
             startup::timed("notify sounds loaded", || notify_sounds::load_from_disk(app));
@@ -304,6 +309,16 @@ pub fn run() {
             workspaces::open_with::open_in_editor,
             workspaces::open_with::open_in_terminal,
             workspaces::set_workspace_shell,
+            transfer::commands::transfer_export_prepare,
+            transfer::commands::transfer_export_save,
+            transfer::commands::transfer_import_open,
+            transfer::commands::transfer_import_plan,
+            transfer::commands::transfer_import_apply,
+            transfer::commands::transfer_pending_list,
+            transfer::commands::transfer_pending_locate,
+            transfer::commands::transfer_pending_clone,
+            transfer::commands::transfer_pending_clone_cancel,
+            transfer::commands::transfer_pending_remove,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

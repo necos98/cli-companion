@@ -17,11 +17,12 @@ use std::sync::OnceLock;
 
 static FILE: JsonFile<IntegrationsState> = JsonFile::new("integrations.json", &[adopt_envelope]);
 
-fn new_store() -> JsonStore<IntegrationsState> {
+pub(crate) fn new_store() -> JsonStore<IntegrationsState> {
     JsonStore::new(&FILE)
 }
 
-fn global() -> &'static JsonStore<IntegrationsState> {
+/// Lo stato di processo, per chi scambia l'intera configurazione (`transfer`).
+pub(crate) fn global() -> &'static JsonStore<IntegrationsState> {
     static STORE: OnceLock<JsonStore<IntegrationsState>> = OnceLock::new();
     STORE.get_or_init(new_store)
 }
@@ -34,6 +35,11 @@ pub(super) fn current() -> IntegrationsState {
         return view(&state, registry::all());
     }
     view(&global().get(), registry::all())
+}
+
+/// `state` con i soli agenti che questa versione conosce, alle invarianti di `view`.
+pub(crate) fn known_integrations(state: &IntegrationsState) -> IntegrationsState {
+    view(state, registry::all())
 }
 
 /// Carica `integrations.json` da `dir` in `store`. Se il file manca o non ha
