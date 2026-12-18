@@ -1,13 +1,16 @@
 //! Cio' che si decide da Telegram: domande, permessi, proposte, task e code. Il banco
 //! (`ActionDesk`) consegna i messaggi con i pulsanti, riconosce il pulsante toccato ed
-//! esegue l'azione fuori dal thread che ascolta.
+//! esegue l'azione fuori dal thread che ascolta, salvo quelle che cambiano a chi va il
+//! prossimo testo.
 //!
 //! - `action`: cosa puo' fare un pulsante; `refs`: i riferimenti opachi e monouso;
 //! - `offers`: quali scelte si offrono; `texts`: i testi; `permissions`: i permessi;
 //! - `sessions`, `session_actions`, `session_texts`: la chat con una sessione aperta;
-//! - `perform`: l'esecuzione, dopo aver riletto lo stato; `log`: il registro locale.
+//! - `perform`: l'esecuzione, dopo aver riletto lo stato; `lanes`: le consegne a una
+//!   sessione, una alla volta; `log`: il registro locale.
 
 mod action;
+mod lanes;
 pub(super) mod log;
 mod offers;
 mod perform;
@@ -27,6 +30,7 @@ use super::updates::ButtonTap;
 use crate::automation::QuestionRef;
 use crate::chat::{HeldOutcome, HeldPermission};
 use action::Action;
+use lanes::{Job, Lanes};
 pub use offers::Draft;
 use perform::{perform, Performed};
 use permissions::Announced;
@@ -75,13 +79,14 @@ pub struct ActionDesk {
     app: Arc<dyn AppPort>,
     clock: SharedClock,
     log: ActionLog,
+    lanes: Lanes,
     /// Mai preso mentre si chiama l'app: gli avvisi arrivano qui sotto i suoi lock.
     state: Mutex<State>,
 }
 
 impl ActionDesk {
     pub fn new(app: Arc<dyn AppPort>, clock: SharedClock, dir: PathBuf) -> Self {
-        Self { app, clock, log: ActionLog::load(dir), state: Mutex::default() }
+        Self { app, clock, log: ActionLog::load(dir), lanes: Lanes::default(), state: Mutex::default() }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -171,7 +176,7 @@ impl ActionDesk {
     // --- pulsanti e risposte ---
 
     /// L'utente collegato ha toccato un pulsante. Restituisce cosa dirgli subito, se il
-    /// pulsante non porta a nulla; l'azione gira per conto suo e risponde nella chat.
+    /// pulsante non porta a nulla; l'azione risponde nella chat, di solito piu' tardi.
     pub fn tapped(self: &Arc<Self>, tap: &ButtonTap) -> Option<&'static str> {
         let taken = self.state().refs.take(&tap.data, (self.clock)());
         let Some(taken) = taken else { return Some(BUTTON_GONE) };
@@ -191,22 +196,42 @@ impl ActionDesk {
         true
     }
 
-    /// Esegue `action` altrove: puo' durare quanto git. L'esito prende il posto del
-    /// messaggio `replaces`, o ne diventa uno nuovo.
+    /// Esegue `action`. L'esito prende il posto del messaggio `replaces`, o ne diventa uno
+    /// nuovo.
     fn execute(self: &Arc<Self>, chat_id: i64, replaces: Option<i64>, action: Action) {
-        let desk = self.clone();
         let generation = {
             let mut guard = self.state();
             let state = &mut *guard;
             sessions::settle_doubt(&mut state.chat, &mut state.answering, &action);
             state.chat.generation()
         };
-        self.app.run(Box::new(move || {
-            // La chat con le sessioni puo' essere stata spenta mentre l'azione aspettava il suo turno.
-            let withdrawn = action.is_session_chat() && desk.state().chat.generation() != generation;
-            let performed = if withdrawn { Performed::reply(chat_off()) } else { perform(&*desk.app, action) };
-            desk.conclude(chat_id, replaces, generation, performed);
-        }));
+        if action.redirects_texts() {
+            // Subito: il prossimo testo puo' essere gia' arrivato.
+            return self.carry_out(chat_id, replaces, generation, action);
+        }
+        let lane = action.delivers_to().map(str::to_string);
+        let desk = self.clone();
+        let job: Job = Box::new(move || desk.carry_out(chat_id, replaces, generation, action));
+        match lane {
+            Some(tab_id) => self.run_in_lane(tab_id, job),
+            None => self.app.run(job),
+        }
+    }
+
+    /// Esegue `job` altrove, dopo cio' che era gia' diretto alla stessa sessione.
+    fn run_in_lane(self: &Arc<Self>, tab_id: String, job: Job) {
+        if self.lanes.join(&tab_id, job) {
+            let desk = self.clone();
+            self.app.run(Box::new(move || desk.lanes.work(&tab_id)));
+        }
+    }
+
+    /// Puo' durare quanto git o quanto una sessione che non e' ancora pronta.
+    fn carry_out(self: &Arc<Self>, chat_id: i64, replaces: Option<i64>, generation: u64, action: Action) {
+        // La chat con le sessioni puo' essere stata spenta mentre l'azione aspettava il suo turno.
+        let withdrawn = action.is_session_chat() && self.state().chat.generation() != generation;
+        let performed = if withdrawn { Performed::reply(chat_off()) } else { perform(&*self.app, action) };
+        self.conclude(chat_id, replaces, generation, performed);
     }
 
     fn conclude(self: &Arc<Self>, chat_id: i64, replaces: Option<i64>, generation: u64, performed: Performed) {

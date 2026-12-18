@@ -1,6 +1,8 @@
 //! Finti per i test: token di fantasia, trasporto in memoria, orologio fermo.
 //! Nessun test di questo modulo usa la rete o il portachiavi vero.
 
+mod workers;
+
 use super::overview::WorkspaceOverview;
 use super::port::{AppPort, Origin, RemoteSession, WorkspaceBoard};
 use super::status::TelegramStatus;
@@ -21,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+use workers::Workers;
 
 pub const FAKE_TOKEN: &str = "123456:FINTO-token_di-fantasia-per-i-test";
 pub const USER_ID: i64 = 1001;
@@ -203,6 +206,8 @@ pub struct FakeApp {
     pub sessions: Mutex<Vec<OpenSession>>,
     /// I tab il cui agente ha ricevuto un messaggio: l'interfaccia li mostra al lavoro.
     pub replied: Mutex<Vec<String>>,
+    /// Dove girano le azioni.
+    pub workers: Workers,
 }
 
 pub struct FakeAgent(pub FakeIntegration);
@@ -276,7 +281,7 @@ impl AppPort for Arc<FakeApp> {
     }
 
     fn run(&self, job: Box<dyn FnOnce() + Send>) {
-        job();
+        self.workers.run(job);
     }
 
     fn set_paused(&self, workspace_id: &str, paused: bool) -> Result<(), String> {

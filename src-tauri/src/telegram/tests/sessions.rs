@@ -23,7 +23,7 @@ fn session(tab_id: &str, title: &str) -> OpenSession {
 }
 
 /// Un telefono con la chat accesa e due sessioni aperte: "Menu" e "Carrello".
-fn with_sessions(name: &str, test: impl FnOnce(&mut Phone)) {
+pub(super) fn with_sessions(name: &str, test: impl FnOnce(&mut Phone)) {
     with_phone(name, |phone| {
         phone.listening.link.settings.set_remote_chat(true).unwrap();
         *phone.bench.app.sessions.lock().unwrap() = vec![session("tab-m", "Menu"), session("tab-c", "Carrello")];
@@ -32,7 +32,7 @@ fn with_sessions(name: &str, test: impl FnOnce(&mut Phone)) {
 }
 
 impl Phone<'_> {
-    fn choose(&mut self, title: &str) -> Outgoing {
+    pub(super) fn choose(&mut self, title: &str) -> Outgoing {
         let list = only(self.write("/sessioni"));
         only(self.tap(&button(&list, title)))
     }
@@ -44,7 +44,7 @@ impl Phone<'_> {
     }
 
     /// I messaggi arrivati all'agente.
-    fn received(&self) -> Vec<String> {
+    pub(super) fn received(&self) -> Vec<String> {
         let written = |command| match command {
             ChatCommand::Send { text } => Some(text),
             _ => None,
@@ -261,7 +261,7 @@ fn an_agent_without_interrupt_says_so() {
 
 // --- domande dei worker ---
 
-fn show_question(phone: &Phone) {
+pub(super) fn show_question(phone: &Phone) {
     phone.bench.app.show("Alfa", board_view(&asking()));
 }
 

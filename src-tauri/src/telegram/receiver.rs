@@ -3,12 +3,16 @@
 //! Al primo contatto si saltano i messaggi scritti ad app spenta. In ogni giro
 //! l'offset si salva prima di eseguire i comandi: se l'app si chiude a meta' un
 //! comando puo' andare perso, mai ripetuto.
+//!
+//! Testi e pulsanti si elaborano uno alla volta nell'ordine di Telegram, e un pulsante che
+//! cambia a chi va il prossimo testo ha effetto prima di passare oltre: un testo va a chi
+//! era scelto quando e' stato scritto.
 
 use super::api::{ApiError, BotApi};
 use super::backoff::Backoff;
 use super::link::Link;
 use super::status::TelegramHealth;
-use super::updates::{self, Batch};
+use super::updates::{self, Batch, ButtonTap, Update};
 use serde_json::Value;
 use std::time::Duration;
 
@@ -61,14 +65,20 @@ impl<'a> Receiver<'a> {
         let batch = read(&self.api.poll(self.link.settings.get().offset)?)?;
         self.save_offset(&batch)?;
         self.link.set_health(TelegramHealth::Online);
-        // Prima i tocchi: "Scrivi la risposta" vale gia' per un testo dello stesso giro.
-        for tap in &batch.taps {
-            if let Some(notice) = self.link.tapped(tap) {
-                self.acknowledge(&tap.id, notice);
+        let mut stale_told = false;
+        for update in &batch.updates {
+            match update {
+                Update::Tap(tap) => self.tapped(tap),
+                Update::Message(message) => self.link.receive(message, &mut stale_told),
             }
         }
-        self.link.receive(&batch.messages);
         Ok(())
+    }
+
+    fn tapped(&self, tap: &ButtonTap) {
+        if let Some(notice) = self.link.tapped(tap) {
+            self.acknowledge(&tap.id, notice);
+        }
     }
 
     /// Ferma l'attesa sul pulsante. Se non arriva il telefono la smette da solo: non si riprova.

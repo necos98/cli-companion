@@ -18,7 +18,9 @@ fn gone(tab_id: &str, text: Option<&str>) -> Performed {
 }
 
 pub fn choose(app: &dyn AppPort, tab_id: &str) -> Performed {
-    let Some(session) = find(app, tab_id) else { return gone(tab_id, None) };
+    let Some(session) = find(app, tab_id) else {
+        return Performed { session: Some(SessionStep::ChoiceFailed), ..Performed::reply(texts::gone(None)) };
+    };
     let step = SessionStep::Chosen { tab_id: tab_id.to_string(), label: (&session).into() };
     Performed { session: Some(step), ..Performed::reply(texts::chosen(&session)) }
 }
