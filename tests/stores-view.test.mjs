@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { overlayShown, shownView } from "../src/stores/view.ts";
+import { dashboardShown, overlayShown, shownView } from "../src/stores/view.ts";
 import { INITIAL_LAYOUT_STATE } from "../src/stores/layout.ts";
 import { INITIAL_NAV } from "../src/stores/nav.ts";
 
@@ -14,6 +14,12 @@ describe("view: shownView", () => {
   it("Home e In attesa di te valgono sempre", () => {
     assert.equal(shownView(layoutOf("a"), nav("home")), "home");
     assert.equal(shownView(layoutOf(null), nav("inbox")), "inbox");
+  });
+
+  it("la dashboard dei terminali vale anche senza un workspace mostrato", () => {
+    assert.equal(shownView(layoutOf(null), nav("terminals")), "terminals");
+    assert.equal(dashboardShown(nav("terminals")), true);
+    assert.equal(dashboardShown(nav("workspace")), false);
   });
 
   it("il workspace mostrato, anche senza gruppo (a fuoco)", () => {
@@ -37,6 +43,13 @@ describe("view: overlayShown", () => {
   it("Home e In attesa di te coprono i terminali", () => {
     assert.equal(overlayShown(layoutOf("a"), nav("home")), true);
     assert.equal(overlayShown(layoutOf("a"), nav("inbox")), true);
+  });
+
+  it("nella dashboard i terminali sono in vista, qualunque sezione abbia aperta il workspace", () => {
+    for (const section of ["sessions", "tasks", "code"]) {
+      assert.equal(overlayShown(layoutOf("a"), nav("terminals", section)), false, section);
+    }
+    assert.equal(overlayShown(layoutOf(null), nav("terminals")), false);
   });
 
   it("senza workspace mostrato non c'è nulla da mettere a fuoco", () => {

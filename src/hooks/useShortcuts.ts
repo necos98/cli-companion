@@ -1,7 +1,10 @@
 import { useEffect } from "react";
+import { stepDashboardPane } from "../app/actions/dashboard";
 import { toggleMaximizeActivePane, toggleManager } from "../app/actions/view";
 import { layoutStore, viewWorkspaceId } from "../stores/layout";
+import { navStore } from "../stores/nav";
 import { modalOpen, uiStore } from "../stores/ui";
+import { dashboardShown } from "../stores/view";
 
 /** Ctrl+Maiusc+<key> senza altri modificatori. */
 function isChord(e: KeyboardEvent, key: string): boolean {
@@ -35,8 +38,22 @@ function onToggleMaximizeKey(e: KeyboardEvent): void {
   toggleMaximizeActivePane();
 }
 
-/** Scorciatoie globali di sempre: Ctrl+Maiusc+B (sezione Task) e +M (massimizza). */
+/**
+ * Ctrl+Maiusc+PagGiù e +PagSu, solo nella dashboard: il terminale dopo o prima. Altrove il tasto resta al terminale,
+ * che qui scorre comunque con Maiusc+PagSu e Maiusc+PagGiù.
+ */
+function onStepPaneKey(e: KeyboardEvent): void {
+  const next = isChord(e, "pagedown");
+  if (!next && !isChord(e, "pageup")) return;
+  if (!dashboardShown(navStore.getState()) || modalOpen(uiStore.getState())) return;
+  e.preventDefault();
+  e.stopPropagation();
+  stepDashboardPane(next ? 1 : -1);
+}
+
+/** Scorciatoie globali: Ctrl+Maiusc+B (sezione Task), +M (massimizza), +PagGiù e +PagSu (dashboard dei terminali). */
 export function useShortcuts(): void {
   useCaptureShortcut(onToggleManagerKey);
   useCaptureShortcut(onToggleMaximizeKey);
+  useCaptureShortcut(onStepPaneKey);
 }

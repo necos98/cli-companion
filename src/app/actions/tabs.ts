@@ -14,6 +14,7 @@ import { noticeStore } from "../../lib/notices";
 import { workspaceEnvKey } from "../../lib/usage";
 import { closeTabIn, openTab } from "../../lib/layout";
 import { botLaunchesFor, configStore, defaultLaunchFor, sharedLaunchesFor } from "../../stores/config";
+import { dashboardStore } from "../../stores/dashboard";
 import { layoutStore } from "../../stores/layout";
 import { paneDragStore } from "../../stores/paneDrag";
 import { paneViewStore } from "../../stores/paneView";
@@ -250,6 +251,7 @@ export function closeTab(key: string): void {
   layoutStore.apply((l) => closeTabIn(l, key));
   runtimeStore.remove(key);
   paneViewStore.forget(key);
+  dashboardStore.forget(key);
   terminalPeekStore.forget(key);
   questionDraftsStore.forgetScope(key);
   startupMonitor.forget(key);

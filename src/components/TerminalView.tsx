@@ -8,7 +8,10 @@ import "@xterm/xterm/css/xterm.css";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Channel } from "@tauri-apps/api/core";
 import { api } from "../lib/tauri";
+import { fitBatch } from "../app/fitBatch";
 import { ptyKeeper } from "../app/ptyKeeper";
+import { sessionDot } from "../lib/chatSession";
+import type { FitTarget } from "../lib/fitBatch";
 import type { SessionLease } from "../lib/ptyKeeper";
 import { ignoreError, report } from "../lib/errors";
 import { isTerminalReply } from "../lib/agents";
@@ -17,6 +20,7 @@ import type { Rect } from "../lib/layout";
 import { RESTORE_SEPARATOR, SCROLLBACK_LINES, SCROLLBACK_SAVE_MS } from "../lib/session";
 import { cn } from "../lib/utils";
 import PaneHeader from "./PaneHeader";
+import type { PaneProject } from "./PaneHeader";
 import ChatView from "./chat/ChatView";
 import { settleChatLaunch } from "../app/actions/chatLaunch";
 import type { ChatPaneInfo } from "./chat/ChatView";
@@ -57,8 +61,10 @@ interface Props {
   /** Riceve la tastiera (pannello attivo del gruppo attivo). */
   focused: boolean;
   label: string;
-  /** Prefisso "workspace /" mostrato nella vista globale. */
+  /** Nome del ruolo (Bot) da cui è nata la sessione. */
   labelPrefix?: string;
+  /** Il pannello è nella dashboard dei terminali: il suo progetto, in testa all'intestazione. */
+  project?: PaneProject;
   status: TabStatus;
   maximized: boolean;
   /** Evidenzia il pannello come bersaglio di un trascinamento. */
@@ -137,6 +143,7 @@ function TerminalView({
   focused,
   label,
   labelPrefix,
+  project,
   status: paneStatus,
   maximized,
   dropTarget,
@@ -194,15 +201,17 @@ function TerminalView({
   activeRef.current = active;
   const sessionRef = useRef(0);
   const termRef = useRef<Terminal | null>(null);
-  const fitRef = useRef<FitAddon | null>(null);
   // Ultima dimensione inviata al pty (per sessione): evita ptyResize ridondanti.
   const lastSizeRef = useRef({ session: 0, cols: 0, rows: 0 });
-  const syncSizeRef = useRef<((fit: FitAddon, term: Terminal) => void) | null>(null);
+  const fitTargetRef = useRef<FitTarget | null>(null);
   // Catturato al mount: modifiche successive agli avvii valgono
   // solo per i terminali aperti dopo.
   const pendingCommandRef = useRef(initialCommand);
   pendingCommandRef.current = initialCommand;
   const terminalEnabled = !pendingLaunch || starting === true;
+  const inDashboard = project !== undefined;
+  // Nella dashboard chi aspetta l'utente risalta anche dal bordo.
+  const waiting = inDashboard && sessionDot(paneStatus.tone, automation?.status) === "wait";
   const cwdRef = useRef(cwd);
   // I tab automatici non si ripristinano: niente salvataggio dello scrollback.
   const skipScrollbackRef = useRef(automation !== undefined);
@@ -211,19 +220,6 @@ function TerminalView({
     if (!terminalEnabled) return;
     const el = containerRef.current;
     if (!el) return;
-
-    // fit + ptyResize solo se righe/colonne sono cambiate rispetto all'ultimo
-    // invio per la sessione corrente (nuova sessione = dimensione azzerata).
-    const syncSize = (fit: FitAddon, term: Terminal) => {
-      const s = sessionRef.current;
-      if (s === 0) return;
-      fit.fit();
-      const last = lastSizeRef.current;
-      if (last.session === s && last.cols === term.cols && last.rows === term.rows) return;
-      lastSizeRef.current = { session: s, cols: term.cols, rows: term.rows };
-      void api.ptyResize(s, term.cols, term.rows).catch((e) => report("ridimensionamento del terminale", e));
-    };
-    syncSizeRef.current = syncSize;
 
     const term = new Terminal({
       fontSize: 13,
@@ -238,9 +234,27 @@ function TerminalView({
     term.open(el);
     fit.fit();
     termRef.current = term;
-    fitRef.current = fit;
 
     let disposed = false;
+    // Adattamento al riquadro, insieme a quello degli altri terminali (`fitBatch`). ptyResize solo se
+    // righe/colonne sono cambiate rispetto all'ultimo invio per la sessione corrente (nuova sessione =
+    // dimensione azzerata).
+    const fitTarget: FitTarget = {
+      measure: () => {
+        if (disposed || !activeRef.current || sessionRef.current === 0) return null;
+        const size = fit.proposeDimensions();
+        return size && Number.isFinite(size.cols) && Number.isFinite(size.rows) ? size : null;
+      },
+      apply: ({ cols, rows }) => {
+        if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
+        const s = sessionRef.current;
+        const last = lastSizeRef.current;
+        if (last.session === s && last.cols === cols && last.rows === rows) return;
+        lastSizeRef.current = { session: s, cols, rows };
+        void api.ptyResize(s, cols, rows).catch((e) => report("ridimensionamento del terminale", e));
+      },
+    };
+    fitTargetRef.current = fitTarget;
     // Aggancio alla sessione del tab: sopravvive a un rimontaggio rapido.
     let lease: SessionLease | null = null;
 
@@ -302,6 +316,7 @@ function TerminalView({
         return screenLines(buffer, buffer.type === "normal" ? (launchMarker?.line ?? null) : null);
       },
       focusTerminal: () => term.focus(),
+      reveal: () => el.closest("[data-pane]")?.scrollIntoView({ block: "nearest" }),
     });
     // Input prodotto prima di conoscere l'id di sessione (soprattutto la
     // risposta di xterm all'ESC[6n iniziale di ConPTY, che blocca la console
@@ -417,15 +432,7 @@ function TerminalView({
     // xterm e PTY; se scatta prima dello spawn viene saltato e ci pensa il
     // refit post-spawn qui sotto (i due coprono entrambi gli ordini).
     document.fonts.ready
-      .then(() => {
-        if (disposed) return;
-        if (!activeRef.current || sessionRef.current === 0) return;
-        try {
-          syncSize(fit, term);
-        } catch {
-          // ignora: succede durante lo smontaggio
-        }
-      })
+      .then(() => fitBatch.schedule(fitTarget))
       .catch((e) => report("riallineamento del terminale al font", e));
 
     void (async () => {
@@ -495,13 +502,7 @@ function TerminalView({
         // Recupera eventuali resize avvenuti prima dello spawn (il
         // ResizeObserver li ignora finché la sessione è 0): riadatta xterm
         // al contenitore reale e risincronizza il PTY.
-        if (activeRef.current) {
-          try {
-            syncSize(fit, term);
-          } catch {
-            // ignora: succede durante lo smontaggio
-          }
-        }
+        fitBatch.schedule(fitTarget);
       } catch (err) {
         if (disposed) return;
         settleChatLaunch(tabId, err);
@@ -509,20 +510,7 @@ function TerminalView({
       }
     })();
 
-    // Le notifiche vengono coalizzate in un solo fit per frame.
-    let roFrame: number | undefined;
-    const ro = new ResizeObserver(() => {
-      if (roFrame !== undefined) return;
-      roFrame = requestAnimationFrame(() => {
-        roFrame = undefined;
-        if (disposed || !activeRef.current || sessionRef.current === 0) return;
-        try {
-          syncSize(fit, term);
-        } catch {
-          // ignora: succede durante lo smontaggio
-        }
-      });
-    });
+    const ro = new ResizeObserver(() => fitBatch.schedule(fitTarget));
     ro.observe(el);
 
     return () => {
@@ -530,8 +518,8 @@ function TerminalView({
       registerFlushRef.current?.(tabId, null);
       if (saveTimer !== undefined) clearTimeout(saveTimer);
       ro.disconnect();
-      if (roFrame !== undefined) cancelAnimationFrame(roFrame);
-      syncSizeRef.current = null;
+      fitBatch.cancel(fitTarget);
+      fitTargetRef.current = null;
       if (injectTimer !== undefined) clearTimeout(injectTimer);
       if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
       unregisterHandles();
@@ -541,7 +529,6 @@ function TerminalView({
       lease?.release();
       term.dispose();
       termRef.current = null;
-      fitRef.current = null;
     };
     // `tabId` e' la chiave React del componente e il workspace di un tab non cambia
     // mai: finche' il terminale e' montato le dipendenze sono costanti, quindi
@@ -550,18 +537,7 @@ function TerminalView({
 
   // Quando il pannello torna visibile, riadatta il terminale alla dimensione reale.
   useEffect(() => {
-    if (!active) return;
-    const term = termRef.current;
-    const fit = fitRef.current;
-    const s = sessionRef.current;
-    if (!term || !fit || s === 0) return;
-    requestAnimationFrame(() => {
-      try {
-        syncSizeRef.current?.(fit, term);
-      } catch {
-        // ignora
-      }
-    });
+    if (active && fitTargetRef.current) fitBatch.schedule(fitTargetRef.current);
   }, [active]);
 
   // Con la chat mostrata la tastiera e' del composer: xterm resta montato ma inerte, a meno che
@@ -576,13 +552,13 @@ function TerminalView({
     [chatAgentId, pendingLaunch, paneView, onPaneViewChange, tabId],
   );
 
-  // La tastiera va solo al pannello attivo del gruppo attivo; tornando al
-  // terminale (chatShown cambia) xterm la riprende.
+  // La tastiera va solo al pannello attivo della vista aperta; tornando al terminale (chatShown
+  // cambia), o passando fra dashboard e workspace con lo stesso pannello attivo, xterm la riprende.
   useEffect(() => {
     if (!focused || !active || chatShown) return;
     const id = requestAnimationFrame(() => termRef.current?.focus());
     return () => cancelAnimationFrame(id);
-  }, [focused, active, chatShown]);
+  }, [focused, active, chatShown, inDashboard]);
 
   const style: React.CSSProperties =
     active && rect
@@ -598,6 +574,9 @@ function TerminalView({
   return (
     <div
       className="absolute p-[3px]"
+      data-pane={tabId}
+      role={project && "group"}
+      aria-label={project && `${project.name}, ${label}`}
       style={style}
       onDragOver={(e) => {
         e.preventDefault();
@@ -615,7 +594,9 @@ function TerminalView({
       <div
         className={cn(
           "terminal-pane @container relative flex h-full w-full flex-col overflow-hidden rounded-lg border bg-base",
-          focused ? "border-primary" : "border-border",
+          focused ? "border-primary" : waiting ? "border-status-attention" : "border-border",
+          // Fra tanti terminali un bordo sottile non basta a dire chi riceve i tasti.
+          inDashboard && focused && "ring-1 ring-primary",
           dropTarget && "border-dashed border-primary",
         )}
         data-focused={focused}
@@ -630,6 +611,7 @@ function TerminalView({
           tabId={tabId}
           label={label}
           prefix={labelPrefix}
+          project={project}
           focused={focused}
           status={paneStatus}
           automation={automation}

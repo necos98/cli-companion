@@ -1,5 +1,6 @@
 // Cosa è mostrato nell'area principale: i terminali del workspace mostrato sono in vista solo con la
-// sezione Sessioni aperta; Home, In attesa di te, Task e Codice li coprono (restano montati sotto).
+// sezione Sessioni aperta, quelli di tutti i workspace nella dashboard Terminali; Home, In attesa di te,
+// Task e Codice li coprono (restano montati sotto).
 // Funzioni pure sullo stato degli archivi, condivise da hook (`hooks/useView.ts`) e azioni.
 
 import { viewWorkspaceId } from "./layout.ts";
@@ -12,7 +13,12 @@ export function shownView(layout: LayoutStoreState, nav: Pick<NavState, "view">)
   return nav.view === "workspace" && viewWorkspaceId(layout) === null ? "home" : nav.view;
 }
 
+/** La dashboard dei terminali: li dispone lei, non il workspace mostrato. */
+export function dashboardShown(nav: Pick<NavState, "view">): boolean {
+  return nav.view === "terminals";
+}
+
 /** Una pagina copre i terminali: nessuno deve tenere il focus della tastiera né essere raggiungibile con Tab. */
 export function overlayShown(layout: LayoutStoreState, nav: Pick<NavState, "view" | "section">): boolean {
-  return viewWorkspaceId(layout) === null || !sessionsInView(nav);
+  return !dashboardShown(nav) && (viewWorkspaceId(layout) === null || !sessionsInView(nav));
 }

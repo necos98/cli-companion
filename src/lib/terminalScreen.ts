@@ -35,6 +35,8 @@ export interface PaneHandles {
   screen: () => string[];
   focusTerminal: () => void;
   focusComposer: () => void;
+  /** Scorre la pagina quanto basta a vedere il pannello. */
+  reveal: () => void;
 }
 
 /** I pannelli montati, per tab: ogni parte registra cio' che sa fare. */

@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { useStore } from "../../hooks/useStore";
 import { useTerminalBranch } from "../../hooks/useTerminalBranch";
+import { useDashboardShown, useShownPane } from "../../hooks/useDashboard";
 import { useOverlayShown } from "../../hooks/useView";
 import {
   activatePane,
@@ -9,9 +10,9 @@ import {
   paneDragOver,
   paneDragStart,
   paneDrop,
+  switchPaneView,
   toggleMaximizePane,
 } from "../../app/actions/panes";
-import { choosePaneView } from "../../app/actions/chat";
 import { onLaunched } from "../../app/startupMonitor";
 import { closeTab, handleExit, handleInput, handleStatus, handleTitle } from "../../app/actions/tabs";
 import { registerFlush } from "../../app/lifecycle";
@@ -20,7 +21,7 @@ import { awaitsTerminalAnswer, chatAvailable } from "../../lib/chat";
 import { automationTooltip, isIntakeLaunch } from "../../lib/automation";
 import { usageText, usageTooltip } from "../../lib/usage";
 import { configStore } from "../../stores/config";
-import { layoutStore, samePaneLayout, shownPaneLayouts } from "../../stores/layout";
+import { dashboardPaneView, dashboardStore } from "../../stores/dashboard";
 import { paneDragStore } from "../../stores/paneDrag";
 import { paneViewOf, paneViewStore } from "../../stores/paneView";
 import { launchNameOf } from "../../stores/selectors";
@@ -32,6 +33,7 @@ import { findTab, tabsStore } from "../../stores/tabs";
 import { usageStore } from "../../stores/usage";
 import { workspaceById, workspacesStore } from "../../stores/workspaces";
 import TerminalView from "../TerminalView";
+import { useChatInView } from "../chat/useChatInView";
 import { useChatSummary } from "../chat/useChatSummary";
 import ReviewPanel from "../review/ReviewPanel";
 
@@ -60,7 +62,8 @@ function sessionStart(tabId: string): number {
 function TerminalPane({ tabId }: Props) {
   const tab = useStore(tabsStore, (s) => findTab(s, tabId));
   const rt = useStore(runtimeStore, (s) => s[tabId]);
-  const pane = useStore(layoutStore, (s) => shownPaneLayouts(s)[tabId], samePaneLayout);
+  const pane = useShownPane(tabId);
+  const inDashboard = useDashboardShown();
   const workspace = useStore(workspacesStore, (s) => (tab ? workspaceById(s, tab.workspaceId) : undefined));
   const dropTarget = useStore(paneDragStore, (s) => s.over === tabId);
   const overlayShown = useOverlayShown();
@@ -69,7 +72,8 @@ function TerminalPane({ tabId }: Props) {
   const bots = useStore(configStore, (s) => s.botSettings.agents);
   const builtins = useStore(configStore, (s) => s.builtinLaunches);
   const profiles = useStore(configStore, (s) => s.agentProfiles);
-  const storedView = useStore(paneViewStore, (s) => paneViewOf(s, tabId));
+  const workspaceView = useStore(paneViewStore, (s) => paneViewOf(s, tabId));
+  const dashboardView = useStore(dashboardStore, (s) => dashboardPaneView(s, tabId));
   const branch = useTerminalBranch(tabId, tab?.workspaceId ?? "");
 
   const agent = rt?.agent;
@@ -110,6 +114,10 @@ function TerminalPane({ tabId }: Props) {
     : tabAgentId({ agent, startCommand: tab?.startCommand }, profiles);
   // Senza la capability (o senza agente riconosciuto) la vista e' sempre il terminale.
   const chatAgentId = chatAvailable(profiles, agentId) ? agentId : null;
+  const chosenView = inDashboard ? dashboardView : workspaceView;
+  const paneView = chatAgentId === null ? "terminal" : chosenView;
+  // Una bozza non ha ancora un agente che chieda permessi: la chat la annuncia il suo avvio.
+  useChatInView(tabId, chatAgentId === null || tab?.pendingLaunch ? null : paneView === "chat");
   const agentName = profiles.find((p) => p.agent_id === agentId)?.agent_name ?? null;
   const changes = chatAgentId !== null ? summary.files.length : 0;
   const panelOpen = panel !== null;
@@ -149,6 +157,15 @@ function TerminalPane({ tabId }: Props) {
     terminalTitle: rt?.title,
     workspaceName: workspace?.name,
   });
+  const projectId = workspace?.id;
+  const projectName = workspace?.name;
+  const project = useMemo(
+    () =>
+      inDashboard && projectId !== undefined && projectName !== undefined
+        ? { id: projectId, name: projectName }
+        : undefined,
+    [inDashboard, projectId, projectName],
+  );
   const cwd = tab?.cwd ?? null;
   const files = summary.files;
   const sidePanel = useMemo(
@@ -193,6 +210,7 @@ function TerminalPane({ tabId }: Props) {
             ? bots.find((b) => "bot:" + b.id === tab.launchId)?.name
             : undefined
         }
+        project={project}
         status={status}
         cwd={tab.cwd}
         intake={isIntakeLaunch(tab.launchId, bots)}
@@ -200,8 +218,8 @@ function TerminalPane({ tabId }: Props) {
         branch={branch}
         chatAgentId={chatAgentId}
         awaitingAnswer={awaitingAnswer}
-        paneView={chatAgentId === null ? "terminal" : storedView}
-        onPaneViewChange={choosePaneView}
+        paneView={paneView}
+        onPaneViewChange={switchPaneView}
         automation={automationInfo}
         maximized={pane?.maximized ?? false}
         dropTarget={dropTarget}

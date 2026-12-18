@@ -1,4 +1,4 @@
-// Navigazione della shell: quale vista occupa l'area principale (Home, In attesa di te o un
+// Navigazione della shell: quale vista occupa l'area principale (Home, In attesa di te, Terminali o un
 // workspace), quale sezione del workspace è aperta (Sessioni, Task, Codice), quali workspace sono
 // aperti (e quali gruppi chiusi) nell'albero della sidebar e il filtro di "In attesa di te". Il workspace mostrato resta
 // in `layout.ts` (`viewWorkspaceId`): qui c'è solo ciò che si sceglie dalla sidebar e dalle sezioni.
@@ -8,12 +8,12 @@
 import { createStore } from "../lib/store.ts";
 import type { SessionNav } from "../lib/session.ts";
 
-export type NavView = "home" | "inbox" | "workspace";
+export type NavView = "home" | "inbox" | "terminals" | "workspace";
 export type WorkspaceSection = "sessions" | "tasks" | "code";
 /** Vista della sezione Codice. */
 export type CodeTab = "git" | "files";
 
-export const NAV_VIEWS: readonly NavView[] = ["home", "inbox", "workspace"];
+export const NAV_VIEWS: readonly NavView[] = ["home", "inbox", "terminals", "workspace"];
 export const WORKSPACE_SECTIONS: readonly WorkspaceSection[] = ["sessions", "tasks", "code"];
 export const CODE_TABS: readonly CodeTab[] = ["git", "files"];
 
@@ -52,6 +52,11 @@ export function goHome(s: NavState): NavState {
 /** "In attesa di te", con il filtro di un workspace se dato (senza: resta quello scelto). */
 export function goInbox(s: NavState, filter?: string | null): NavState {
   return patch(s, filter === undefined ? { view: "inbox" } : { view: "inbox", inboxFilter: filter });
+}
+
+/** La dashboard con i terminali di tutti i workspace. */
+export function goTerminals(s: NavState): NavState {
+  return patch(s, { view: "terminals" });
 }
 
 /** La vista del workspace mostrato, sulla sezione data (senza: quella aperta l'ultima volta). */
@@ -191,6 +196,7 @@ export function createNavStore() {
     ...store,
     goHome: () => store.update(goHome),
     goInbox: (filter?: string | null) => store.update((s) => goInbox(s, filter)),
+    goTerminals: () => store.update(goTerminals),
     showWorkspace: (section?: WorkspaceSection) => store.update((s) => showWorkspace(s, section)),
     setCodeTab: (tab: CodeTab) => store.update((s) => setCodeTab(s, tab)),
     expand: (id: string) => store.update((s) => expand(s, id)),

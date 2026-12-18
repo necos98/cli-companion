@@ -9,7 +9,8 @@ function apply(id: string, n: number, sizes?: GridSizes) {
     groups: l.groups.map((g) => (g.workspaceId === id && g.order.length === n ? { ...g, sizes } : g)),
   }));
 }
-export default function GridDividers() {
+/** Divisori della griglia del workspace mostrato; `hidden` = la griglia è di un'altra vista, i divisori restano montati. */
+export default function GridDividers({ hidden }: { hidden: boolean }) {
   const group = useStore(layoutStore, (s) => {
     const l = shownLayout(s);
     return l.groups.find((g) => g.workspaceId === l.activeWorkspaceId);
@@ -33,7 +34,7 @@ export default function GridDividers() {
       drag.current = null;
     };
   }, [id, n, key]);
-  if (!id || !group || group.maximizedTabId || n < 2) return null;
+  if (hidden || !id || !group || group.maximizedTabId || n < 2) return null;
   const sizes = group.sizes?.widths.flat().length === n ? group.sizes : initialSizes(n);
   function save(value?: GridSizes) {
     try {

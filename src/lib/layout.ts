@@ -21,13 +21,13 @@ export function gridDims(n: number): { cols: number; rows: number } {
 }
 
 /**
- * Griglia automatica: cols = ceil(sqrt(n)), rows = ceil(n / cols). I pannelli
- * dell'ultima riga, se incompleta, si allargano a riempire tutta la larghezza.
- * Ordine dei rettangoli: righe dall'alto, da sinistra a destra.
+ * Griglia automatica: cols = ceil(sqrt(n)) se non date, rows = ceil(n / cols).
+ * I pannelli dell'ultima riga, se incompleta, si allargano a riempire tutta la
+ * larghezza. Ordine dei rettangoli: righe dall'alto, da sinistra a destra.
  */
-export function gridRects(n: number): Rect[] {
-  const { cols, rows } = gridDims(n);
+export function gridRects(n: number, cols: number = gridDims(n).cols): Rect[] {
   const count = cols === 0 ? 0 : Math.floor(n);
+  const rows = cols === 0 ? 0 : Math.ceil(count / cols);
   const rects: Rect[] = [];
   for (let i = 0; i < count; i++) {
     const row = Math.floor(i / cols);

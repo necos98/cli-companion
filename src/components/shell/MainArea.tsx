@@ -13,9 +13,10 @@ import WorkspaceHeader from "./WorkspaceHeader";
 
 /**
  * Area principale, a destra della sidebar: in cima la riga del percorso e di "Adesso"; sotto Home, In attesa
- * di te o il workspace mostrato (intestazione e sezioni Sessioni · Task · Codice). Le sessioni restano sempre
- * montate: Task e Codice le coprono sotto l'intestazione, Home e In attesa di te coprono tutta l'area sotto
- * la riga in cima. Nessun overlay di navigazione oltre a questo.
+ * di te, Terminali o il workspace mostrato (intestazione e sezioni Sessioni · Task · Codice). Le sessioni restano
+ * sempre montate: Task e Codice le coprono sotto l'intestazione, Home e In attesa di te coprono tutta l'area sotto
+ * la riga in cima, e Terminali le mostra tutte insieme nella stessa area, senza l'intestazione del workspace.
+ * Nessun overlay di navigazione oltre a questo.
  */
 function MainArea() {
   const view = useShownView();
@@ -29,7 +30,7 @@ function MainArea() {
     <main className="flex min-w-0 flex-1 flex-col bg-pane-area">
       <TopLine view={page} ws={ws} />
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {ws && <WorkspaceHeader ws={ws} />}
+        {ws && page !== "terminals" && <WorkspaceHeader ws={ws} />}
         <div className="relative flex min-h-0 flex-1">
           <Workbench />
           {ws && page === "workspace" && section === "tasks" && (
@@ -43,7 +44,7 @@ function MainArea() {
             </div>
           )}
         </div>
-        {page !== "workspace" && (
+        {(page === "home" || page === "inbox") && (
           <div className="absolute inset-0 z-30 overflow-y-auto bg-pane-area">
             {page === "home" ? <HomeView /> : <InboxView />}
           </div>

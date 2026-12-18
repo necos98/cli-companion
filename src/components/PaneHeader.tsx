@@ -1,10 +1,5 @@
-import { spawnTab } from "../app/actions/tabs";
-import { hideTerminalPeek, showTerminalPeek } from "../app/actions/terminalPeek";
-import { tabsStore } from "../stores/tabs";
-import { workspacesStore } from "../stores/workspaces";
-import { configStore } from "../stores/config";
-import { useEffect, useRef, useState } from "react";
-import { Code2, Ellipsis, GitBranch, Maximize2, MessageSquare, Minimize2, SquareTerminal, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Code2, GitBranch, MessageSquare, SquareTerminal } from "lucide-react";
 import type { TabStatus } from "../lib/agents";
 import { tabBadge } from "../lib/automation";
 import { elapsedPrecise, elapsedShort, sessionDot } from "../lib/chatSession";
@@ -12,22 +7,24 @@ import type { BranchLabel } from "../lib/gitInfo";
 import type { StatusTone } from "../lib/status";
 import { cn } from "../lib/utils";
 import type { PaneView } from "../stores/paneView";
+import PaneMenu from "./PaneMenu";
 import StatusState from "./StatusState";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "./ui/dropdown-menu";
+import WorkspaceFavicon from "./WorkspaceFavicon";
+
+/** Il progetto di un pannello, mostrato per primo quando i pannelli sono di progetti diversi. */
+export interface PaneProject {
+  id: string;
+  name: string;
+}
 
 interface Props {
   tabId: string;
   /** Titolo automatico della sessione (chat, task o avvio + terminale). */
   label: string;
-  /** Nome del workspace, mostrato come prefisso "workspace / label" nella vista globale. */
+  /** Nome del ruolo (Bot) da cui è nata la sessione, prima del titolo. */
   prefix?: string;
+  /** Dashboard dei terminali: icona e nome del progetto aprono l'intestazione, che non si trascina. */
+  project?: PaneProject;
   status: TabStatus;
   /** Sessione automatica (worker): stato e tooltip; assente = tab normale. */
   automation?: { status: string; tooltip: string };
@@ -66,8 +63,34 @@ const VIEWS: { id: PaneView; label: string; icon: typeof MessageSquare }[] = [
   { id: "terminal", label: "Terminale", icon: SquareTerminal },
 ];
 
+/** Sotto quale larghezza del pannello cede il posto ciò che è secondario: dettagli, branch e parole dei pulsanti. */
+interface Yields {
+  details: string;
+  branch: string;
+  buttonText: string;
+}
+
+const YIELDS: Yields = {
+  details: "@max-[560px]:hidden",
+  branch: "@max-[800px]:hidden",
+  buttonText: "@max-[720px]:sr-only",
+};
+
+/** Nella dashboard c'è anche il progetto: il resto cede prima, così progetto e task restano leggibili. */
+const DASHBOARD_YIELDS: Yields = {
+  details: "@max-[960px]:hidden",
+  branch: "@max-[1100px]:hidden",
+  buttonText: "@max-[960px]:sr-only",
+};
+
+interface ViewSwitchProps {
+  current: PaneView;
+  onChange: (view: PaneView) => void;
+  textClass: string;
+}
+
 /** Chat · Terminale: cosa mostra il pannello. */
-function ViewSwitch({ current, onChange }: { current: PaneView; onChange: (view: PaneView) => void }) {
+function ViewSwitch({ current, onChange, textClass }: ViewSwitchProps) {
   return (
     <div
       role="group"
@@ -87,7 +110,7 @@ function ViewSwitch({ current, onChange }: { current: PaneView; onChange: (view:
           )}
         >
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="@max-[720px]:sr-only">{label}</span>
+          <span className={textClass}>{label}</span>
         </button>
       ))}
     </div>
@@ -110,7 +133,15 @@ function useElapsed(startedAt: number | undefined, everyMs: number): number | nu
  * Pillola grande dello stato: pallino e parola, con il tempo mentre lavora ("Al lavoro · 1m 12s"). Ha un
  * orologio suo, così a ogni secondo si ridisegna solo lei e non l'intestazione.
  */
-function StatePill({ tone, startedAt }: { tone: StatusTone; startedAt: number | undefined }) {
+function StatePill({
+  tone,
+  startedAt,
+  className,
+}: {
+  tone: StatusTone;
+  startedAt: number | undefined;
+  className?: string;
+}) {
   const running = tone === "run";
   const ms = useElapsed(running ? startedAt : undefined, 1000);
   return (
@@ -118,22 +149,22 @@ function StatePill({ tone, startedAt }: { tone: StatusTone; startedAt: number | 
       tone={tone}
       variant="pill"
       elapsed={ms === null ? null : elapsedPrecise(ms)}
-      className="flex-shrink-0"
+      className={cn("flex-shrink-0", className)}
     />
   );
 }
-
-const ICON_BTN =
-  "grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-text-secondary transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 /**
  * Intestazione di una sessione, come nel prototipo: stato, titolo, agente,
  * branch e tempo trascorso; a destra Chat · Terminale, "Modifiche N" e il menu ⋯
  * con le azioni del pannello. Trascinabile per riordinare i pannelli.
+ * Nella dashboard dei terminali (`project`) vengono prima icona e nome del progetto e
+ * il titolo, che nei riquadri stretti restano quando il resto cede il posto.
  */
 export default function PaneHeader({
   label,
   prefix,
+  project,
   tabId,
   status,
   automation,
@@ -154,24 +185,40 @@ export default function PaneHeader({
   panelOpen = false,
   onTogglePanel,
 }: Props) {
-  const peekChosen = useRef(false);
   const dot = sessionDot(status.tone, automation?.status);
   const badge = tabBadge({ automation, intake });
   // Da fermo si mostra da quanto è aperta (ogni 30 secondi); mentre lavora il tempo sta nella pillola.
   const sinceOpen = useElapsed(dot === "run" ? undefined : startedAt, 30_000);
   const elapsed = sinceOpen === null ? null : elapsedShort(sinceOpen);
-  const title = prefix ? `${prefix} / ${label}` : label;
+  const yields = project ? DASHBOARD_YIELDS : YIELDS;
+  const title = [project?.name, prefix, label].filter(Boolean).join(" / ");
   return (
     <div
-      draggable
+      draggable={!project}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onDoubleClick={onToggleMaximize}
       title={automation ? `${title}\n${automation.tooltip}` : title}
-      className="flex h-[38px] flex-shrink-0 cursor-grab select-none items-center gap-1 @[500px]:gap-2.5 border-b bg-pane-header pl-3 pr-1.5 active:cursor-grabbing"
+      className={cn(
+        "flex h-[38px] flex-shrink-0 select-none items-center gap-1 @[500px]:gap-2.5 border-b bg-pane-header pl-3 pr-1.5",
+        !project && "cursor-grab active:cursor-grabbing",
+        project && dot === "wait" && "bg-status-attention/15",
+      )}
     >
-      <StatePill tone={dot} startedAt={startedAt} />
-      {prefix && (
+      {project ? (
+        <>
+          <WorkspaceFavicon workspaceId={project.id} name={project.name} />
+          <span className="max-w-[45%] flex-shrink-0 truncate text-[13.5px] @max-[760px]:max-w-[30%] font-semibold text-foreground">
+            {project.name}
+          </span>
+          <span className="text-faint" aria-hidden="true">
+            /
+          </span>
+        </>
+      ) : (
+        <StatePill tone={dot} startedAt={startedAt} />
+      )}
+      {prefix && !project && (
         <>
           <span className="max-w-[30%] flex-shrink truncate text-xs text-faint">{prefix}</span>
           <span className="text-faint" aria-hidden="true">
@@ -184,15 +231,16 @@ export default function PaneHeader({
       >
         {label}
       </span>
+      {project && <StatePill tone={dot} startedAt={startedAt} className="h-[22px] px-2 text-xs" />}
       {agentName && (
-        <span className="flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint @max-[560px]:hidden">
+        <span className={cn("flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint", yields.details)}>
           {agentName}
         </span>
       )}
       {badge && (
         <span
           title={badge.title}
-          className="flex-shrink-0 font-mono text-[9.5px] uppercase tracking-wide text-faint @max-[560px]:hidden"
+          className={cn("flex-shrink-0 font-mono text-[9.5px] uppercase tracking-wide text-faint", yields.details)}
         >
           {badge.text}
         </span>
@@ -200,7 +248,10 @@ export default function PaneHeader({
       {branch && (
         <span
           title={`${branch.title}\n${branch.name}`}
-          className="inline-flex h-[22px] min-w-0 flex-shrink items-center gap-[5px] rounded-[5px] border px-[7px] font-mono text-[11.5px] text-text-secondary @max-[800px]:hidden"
+          className={cn(
+            "inline-flex h-[22px] min-w-0 flex-shrink items-center gap-[5px] rounded-[5px] border px-[7px] font-mono text-[11.5px] text-text-secondary",
+            yields.branch,
+          )}
         >
           <GitBranch className="h-3 w-3 flex-none" aria-hidden="true" />
           <span className="truncate">{branch.name}</span>
@@ -208,14 +259,14 @@ export default function PaneHeader({
       )}
       {elapsed && (
         <span
-          className="flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint @max-[560px]:hidden"
+          className={cn("flex-shrink-0 whitespace-nowrap font-mono text-[11.5px] text-faint", yields.details)}
           title="Tempo trascorso"
         >
           {elapsed}
         </span>
       )}
       <span className="flex-1" />
-      {view && <ViewSwitch current={view.current} onChange={view.onChange} />}
+      {view && <ViewSwitch current={view.current} onChange={view.onChange} textClass={yields.buttonText} />}
       {onTogglePanel && (
         <button
           type="button"
@@ -229,83 +280,21 @@ export default function PaneHeader({
           )}
         >
           <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="@max-[720px]:sr-only">{changes > 0 ? "Modifiche" : "File"}</span>
+          <span className={yields.buttonText}>{changes > 0 ? "Modifiche" : "File"}</span>
           {changes > 0 && <span className="font-mono">{changes}</span>}
         </button>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            onDoubleClick={(e) => e.stopPropagation()}
-            className={ICON_BTN}
-            title="Altre azioni"
-            aria-label={`Altre azioni per ${label}`}
-          >
-            <Ellipsis className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="w-64"
-          onCloseAutoFocus={(e) => {
-            if (!peekChosen.current) return;
-            // Il fuoco va dove porta la scelta, non al pulsante del menu.
-            e.preventDefault();
-            peekChosen.current = false;
-            if (peekOpen) hideTerminalPeek(tabId);
-            else showTerminalPeek(tabId);
-          }}
-        >
-          {usage && (
-            <>
-              <DropdownMenuLabel className="font-mono text-[11px] font-normal text-faint" title={usage.title}>
-                {usage.text}
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-            </>
-          )}
-          {view && !automation && (
-            <DropdownMenuItem
-              className="flex items-center gap-2"
-              onSelect={() => {
-                const tab = tabsStore.get(tabId);
-                if (!tab) return;
-                const ws = workspacesStore.get(tab.workspaceId);
-                const launch = configStore.getState().builtinLaunches.find((x) => x.agent_id === tab.agentId);
-                if (ws) spawnTab(ws, launch);
-              }}
-            >
-              <MessageSquare className="size-3.5" /> Nuova chat con altro ruolo
-            </DropdownMenuItem>
-          )}
-          {peekOpen !== undefined && (
-            <DropdownMenuItem
-              className="flex items-center gap-2"
-              onSelect={() => {
-                peekChosen.current = true;
-              }}
-            >
-              <SquareTerminal className="h-3.5 w-3.5" aria-hidden="true" />
-              {peekOpen ? "Nascondi il terminale sotto la chat" : "Mostra il terminale sotto la chat"}
-              <small className="ml-auto font-mono text-[11px] text-faint">F6</small>
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem className="flex items-center gap-2" onSelect={onToggleMaximize}>
-            {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            {maximized ? "Ripristina" : "Massimizza"}
-            <small className="ml-auto font-mono text-[11px] text-faint">Ctrl+Maiusc+M</small>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            className="flex items-center gap-2 text-destructive focus:text-destructive"
-            onSelect={onClose}
-          >
-            <X className="h-3.5 w-3.5" />
-            Chiudi la sessione
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <PaneMenu
+        tabId={tabId}
+        name={project ? `${project.name} / ${label}` : label}
+        usage={usage}
+        canStartChat={view !== undefined && !automation}
+        peekOpen={peekOpen}
+        maximized={maximized}
+        inDashboard={project !== undefined}
+        onToggleMaximize={onToggleMaximize}
+        onClose={onClose}
+      />
     </div>
   );
 }

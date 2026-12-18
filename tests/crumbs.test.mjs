@@ -17,6 +17,8 @@ describe("percorso in cima", () => {
     assert.deepEqual(breadcrumbs({ ...base, view: "home" }), [{ label: "Home", target: null }]);
     assert.deepEqual(breadcrumbs({ ...base, view: "inbox" }), [{ label: "In attesa di te", target: null }]);
     assert.deepEqual(labels({ workspaceName: null }), ["Home"]);
+    assert.deepEqual(breadcrumbs({ ...base, view: "terminals" }), [{ label: "Terminali", target: null }]);
+    assert.deepEqual(labels({ view: "terminals", workspaceName: null }), ["Terminali"]);
   });
 
   it("sessioni: workspace › Sessioni › titolo, solo l'ultimo non è cliccabile", () => {
