@@ -27,6 +27,7 @@ function rustCommands() {
     "workspaces/location.rs",
     "wsl.rs",
     "git/commands.rs",
+    "git/link/commands.rs",
     "git/publish.rs",
     "files/commands.rs",
     "favicon/commands.rs",

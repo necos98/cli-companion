@@ -39,6 +39,11 @@ async function loadIdentities(id: string): Promise<void> {
 const limit = createConcurrencyLimit(IDENTITIES_CONCURRENCY);
 const requestIdentities = createCoalescedRunner((id) => limit(() => loadIdentities(id)));
 
+/** Rilegge subito gli utenti di un workspace (es. dopo averne collegato il repository). Archiviato o rimosso: niente. */
+export function refreshIdentities(id: string): void {
+  void requestIdentities(id);
+}
+
 /**
  * Legge gli utenti dei workspace visibili mai letti, spostati in un'altra cartella o letti da troppo tempo.
  * Toglie dallo store quelli non più visibili e quelli spostati: il loro utente era dell'altra cartella.

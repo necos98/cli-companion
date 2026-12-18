@@ -3,6 +3,7 @@
 //! L'email serve solo a ricavare il login: non esce da qui, nemmeno negli errori.
 
 use super::dto::GitIdentitySource;
+use super::gh_login::{is_account, ACCOUNT_KEY};
 use super::runner::{failure, GitRunner, NOT_A_REPO_MARKER};
 use crate::automation::OutputCap;
 use crate::validate::clip_chars;
@@ -10,20 +11,21 @@ use crate::validate::clip_chars;
 const GITHUB_USER_KEY: &str = "github.user";
 const USER_NAME_KEY: &str = "user.name";
 const USER_EMAIL_KEY: &str = "user.email";
-/// Solo le tre chiavi dell'identita': l'intera configurazione puo' contenere credenziali.
-const IDENTITY_KEYS: &str = r"^(github\.user|user\.(name|email))$";
-/// Tre valori brevi, ripetuti al piu' per ogni file di configurazione.
+/// Solo le chiavi dell'identita': l'intera configurazione puo' contenere credenziali.
+const IDENTITY_KEYS: &str = r"^(cli-companion\.account|github\.user|user\.(name|email))$";
+/// Pochi valori brevi, ripetuti al piu' per ogni file di configurazione.
 const IDENTITY_OUTPUT_BYTES: usize = 64 * 1024;
 /// Dominio delle email con cui GitHub nasconde quella vera.
 const NOREPLY_DOMAIN: &str = "users.noreply.github.com";
 const MAX_LOGIN_CHARS: usize = 39;
 /// Suffisso dei login delle GitHub App (`dependabot[bot]`).
-const BOT_SUFFIX: &str = "[bot]";
+pub(super) const BOT_SUFFIX: &str = "[bot]";
 const MAX_NAME_CHARS: usize = 100;
 
 /// I valori effettivi della configurazione di un repository (senza `Debug`: contiene l'email).
 #[derive(Default)]
 pub(super) struct ConfiguredIdentity {
+    linked_account: Option<String>,
     github_user: Option<String>,
     name: Option<String>,
     email: Option<String>,
@@ -65,6 +67,7 @@ fn parse_config(out: &str) -> ConfiguredIdentity {
     for (key, value) in out.split('\0').filter_map(|record| record.split_once('\n')) {
         let value = Some(value.trim()).filter(|v| !v.is_empty()).map(str::to_string);
         match key {
+            ACCOUNT_KEY => identity.linked_account = value,
             GITHUB_USER_KEY => identity.github_user = value,
             USER_NAME_KEY => identity.name = value,
             USER_EMAIL_KEY => identity.email = value,
@@ -74,13 +77,16 @@ fn parse_config(out: &str) -> ConfiguredIdentity {
     identity
 }
 
-/// Nome da mostrare e da dove viene, nell'ordine: `github.user`, email noreply di GitHub, `user.name`
-/// uguale a un account noto a `gh`; altrimenti `user.name` com'e', che non e' un login verificato.
-/// `gh_accounts` si chiede solo se serve.
+/// Nome da mostrare e da dove viene, nell'ordine: account scelto collegando il repository,
+/// `github.user`, email noreply di GitHub, `user.name` uguale a un account noto a `gh`; altrimenti
+/// `user.name` com'e', che non e' un login verificato. `gh_accounts` si chiede solo se serve.
 pub(super) fn resolve<A: AsRef<[String]>>(
     identity: &ConfiguredIdentity,
     gh_accounts: impl FnOnce() -> A,
 ) -> Option<(String, GitIdentitySource)> {
+    if let Some(login) = identity.linked_account.as_deref().filter(|a| is_account(a)) {
+        return Some((login.to_string(), GitIdentitySource::LinkedAccount));
+    }
     if let Some(login) = identity.github_user.as_deref().filter(|u| is_login(u)) {
         return Some((login.to_string(), GitIdentitySource::GithubUser));
     }
@@ -143,6 +149,14 @@ mod tests {
 
     fn found(name: &str, source: GitIdentitySource) -> Option<(String, GitIdentitySource)> {
         Some((name.to_string(), source))
+    }
+
+    #[test]
+    fn the_account_chosen_when_linking_wins_over_the_rest() {
+        let entries = [("github.user", "octo-home"), (ACCOUNT_KEY, "octo-work"), ("user.name", "Octo")];
+        assert_eq!(resolved(&entries, &[]), found("octo-work", GitIdentitySource::LinkedAccount));
+        let unusable = [("github.user", "octo-home"), (ACCOUNT_KEY, "--not-a-login")];
+        assert_eq!(resolved(&unusable, &[]), found("octo-home", GitIdentitySource::GithubUser));
     }
 
     #[test]

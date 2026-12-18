@@ -156,7 +156,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `store/` | common JSON persistence: versioned envelope, migrations, backups, warnings (`StoreWarning`), `write_atomic` |
 | `workspaces/` | the `Workspace` (target, launches, worker settings, delivery, repositories, archiving), its in-memory store and `workspaces.json`, the Tauri commands, the agent-proposed settings patches |
 | `files/` | explores resources (File tab) with the editor save on a repository's checkout or a task's worktree: a repository is the root (`.`) or a configured/detected one of the workspace, never `.git`/`.worktrees`, and its real folder must be inside the workspace's (`root.rs`); `files_list`, `files_read`, `files_git_status`, `files_open` (Explorer, without widening capabilities). Paths validated (`path.rs`: no `..`, absolute, backslash, control characters; `.git` and `.worktrees` unreachable) then resolved with symlinks and verified inside the root (`root.rs`). Disk goes through the `FileSystem` trait (`fs.rs`): `std::fs` on Windows, constant `sh` scripts with paths as arguments in a WSL distro (`wsl.rs`); listing sorted and capped at 10,000 entries, ignored according to `git ls-files` or, outside a repository, hidden folders and `node_modules` (`list.rs`, `ignored.rs`), read up to 1 MiB classified text/binary (`content.rs`), `git status --porcelain=v1 -z` (`status.rs`), only the viewable types of an allowlist are opened with the default app (text, images, PDF, documents without macros, audio and video: `viewable.rs`), any other file can only be shown in its folder (`open.rs`). `files_write` (`write.rs`, `text.rs`) is the only one that writes: path resolved inside the root like reading (escaping or broken links refused), replacement only if the file still has the SHA-256 fingerprint read at open (`FilesContent.hash`; otherwise it answers `conflict` with the current state, and the check is repeated right before writing), line endings and BOM preserved, 1 MiB cap, new file only with `create`; atomic write (`store::write_atomic_bytes` locally, an `sh` script with the content on `wsl.exe`'s stdin in WSL) |
-| `git/` | the Git commands of the UI behind the `GitRunner` and `GhRunner` traits (real process, WSL included, or a fake in tests): status, history, branches, and commits, pull requests through GitHub CLI, delivery from the session panel (`publish.rs`, the only one that writes), and the git user of each repository (`identity.rs`, `gh_accounts.rs`, `workspace_identities.rs`; see "Git user of a workspace") |
+| `git/` | the Git commands of the UI behind the `GitRunner` and `GhRunner` traits (real process, WSL included, or a fake in tests): status, history, branches, and commits, pull requests through GitHub CLI, delivery from the session panel (`publish.rs`), linking a folder to a remote repository (`link/`; see "Linking a folder to a remote repository"), and the git user of each repository (`identity.rs`, `gh_accounts.rs`, `workspace_identities.rs`; see "Git user of a workspace") |
 | `agents/` | contracts (`contracts/`), registry, detection, packages/plugins, presets, worker rules; `claude_code/` is one integration |
 | `headroom/` | the Headroom context-compression proxy: global settings (`headroom.json`), `/health` check with a short cache, `process` (the app-started proxy with `auto_start`: a single shared child (lock never held while waiting for `/health`, up to 120 s for workers; interactive terminals don't wait), log in `logs/headroom-proxy.log`, stopped on exit or deactivation, never someone else's proxy), `launch_env` (the decision that, on Windows, adds to the launches the variables of the agent's `ProxyRouting` contract without knowing any of them; the `openai_upstream` setting becomes the proxy's `--openai-api-url`) and the Tauri commands |
 | `board/` | a workspace's task queue: model, lifecycle, scheduler, view, on-disk format, recovery, archive (pure) |
@@ -501,6 +501,39 @@ A workspace group (`GroupFavicon.tsx`, sidebar and Home) takes the icon of its f
 one, in the user's order (`firstFaviconSrcOf`), otherwise the initials of the group's name. Members
 hidden by search and filters count too, so the icon doesn't change while searching; nothing is saved.
 Both components draw the same box, `NameIcon.tsx`.
+
+### `git/link/` — linking a folder to a remote repository
+
+Used by "Nuovo workspace" and by Workspace › Repository: a folder is linked to an existing repository or to a
+new one on GitHub. `git/` writes only here and in `publish.rs` (commit, push, pull request from the session panel).
+
+- **Allowed writes**, all inside the repository of the folder: `.git` where there is none, `origin`, the local
+  settings of the account, and the `origin/*` refs (`git fetch`). On GitHub: creating an empty repository. Never a
+  checkout, reset, commit, or push; never the user's files, the global Git configuration, or the active `gh`
+  account.
+- **State** (`inspect.rs`, `state.rs`, command `git_folder_links`): the root or, if it has no Git, the repositories
+  it contains (the first 30), each with `origin` and Git user. `locked` says why one can't be linked from here (an
+  unreadable `.git`, a folder inside another repository). A root that contains repositories is never initialised.
+- **Order** (`connect.rs`): validate, inspect the folder, check the confirmation, create the repository if asked,
+  verify the access with `git ls-remote`, and only then write. `replace` carries the `origin` the user confirmed
+  replacing: if the current one is different, nothing changes.
+- **Folder without Git** (`staging.rs`): the repository is prepared in `.cli-companion-git-link/` inside the folder
+  and becomes `.git` with a single move, so an error or a cancellation leaves the folder as it was. With a remote
+  history, the default branch is selected with `read-tree` (index only): the files stay as they are and the
+  differences show up as changes. In a folder that already has commits the two histories are not joined.
+- **Account** (`credentials.rs`, `git/gh_login.rs`): chosen among those of `gh` and saved only in the repository, as
+  `cli-companion.account=<login>` plus, for HTTPS on github.com, a credential helper that asks
+  `gh auth token --user <login>` at every use. `gh auth git-credential` would answer only for the active account. No
+  token is ever written, logged, or passed as an argument. The app's pushes and pull requests run `gh` with the same
+  account; on WSL the token is read inside the distro. With SSH, Git uses the user's key.
+- **Creation** (`github.rs`): `gh repo create` without `--source` or `--push`, so nothing is published. The
+  repository is looked up first, and again after an error or a timeout: one that already exists is used only if it
+  is empty and has the requested visibility. One operation at a time per repository (`operations.rs`), cancellable
+  with `git_link_cancel`.
+- **Addresses** (`address.rs`): HTTPS and SSH only; credentials in the address, options, and other transports are
+  refused, and an `origin` that contains credentials is shown without them.
+- **Tests** (`link/tests/`): real Git on temporary repositories, with `https://github.com/` redirected to a folder
+  and a fake `gh`.
 
 ### `workspaces/` — the workspaces
 
@@ -2022,11 +2055,12 @@ src/
   account is in italics without the at sign ("identità git" in the filter menu). Several users: the first one
   and "+N". The tooltip says where each comes from and, with several repositories, in which ones
   (`lib/workspaceUsers.ts`, `tests/workspace-users.test.mjs`).
-  - Rule (`src-tauri/src/git/identity.rs`): `github.user`; then the login in an
+  - Rule (`src-tauri/src/git/identity.rs`): the account chosen when linking the repository
+    (`cli-companion.account`); then `github.user`; then the login in an
     `...@users.noreply.github.com` email; then `user.name` if it equals, ignoring case, an account known to
     `gh auth status --json hosts`; otherwise `user.name` as an unverified identity. The active `gh` account is
     never used: it is global and says nothing about the project. Nor is the remote's host: it may be an SSH
-    alias. Only those three keys are read, never the whole configuration. The email doesn't leave the module,
+    alias. Only those four keys are read, never the whole configuration. The email doesn't leave the module,
     not even in an error, and a `user.name` containing an address is not shown.
   - Repositories (`git/workspace_identities.rs`, command `git_identities`): the root or, if it isn't inside a
     repository, the detected ones (`Host::list_repos`), so a workspace can have several users. `git rev-parse`
@@ -2037,7 +2071,7 @@ src/
     `gh` missing, old, or logged out means no accounts, not an error. Everything is read-only.
   - Reads (`app/gitIdentities.ts`, `hooks/useGitIdentitySync.ts`, `stores/gitIdentities.ts`): at startup, when
     the list or a workspace's folder changes (`visibleFoldersKey`: only the new or moved ones), and on focus
-    for data older than 10 minutes; at most 4 workspaces at a time (`createConcurrencyLimit` in
+    for data older than 10 minutes, and right after linking a repository (`refreshIdentities`); at most 4 workspaces at a time (`createConcurrencyLimit` in
     `lib/gitRefresh.ts`, where `planFolderReads` decides what to read).
 - `components/sidebar/Sidebar.tsx` (260px; `AppSidebar.tsx` mounts it): a "WORKSPACE" header + "+"
   (add workspace) and the search field; a row = environment chip (`WIN`/`WSL`), name, mono path. The non-active rows are
@@ -2082,6 +2116,13 @@ src/
   input with a "Verify" button and "Browse" (starting from `\\wsl$\<distro>`). The pasted, chosen, or
   typed path goes through `toWslPath` (`lib/wslPath.ts`, `tests/wsl-path.test.mjs`): backslash →
   slash, `\\wsl.localhost\<distro>\...` → Linux path and selected distro, `C:\...` → `/mnt/c/...`.
+  "Repository Git (opzionale)" shows what the folder is linked to and can link it. Adding and linking are two
+  steps: if the second fails, the workspace stays and the dialog offers only to retry the link or close.
+- `components/git-link/`: the link of a folder, shared by the add dialog and Workspace › Repository
+  (`settings/RepoLinkSection.tsx`). `FolderLinks.tsx` lists the repositories with address and user; `LinkForm.tsx`
+  has the three ways (address, choice from GitHub, creation) and the confirmation with the old and the new address.
+  `useFolderLinkChoice.ts` reads the folder and holds the draft, `useConnectRepository.ts` runs and cancels. Rules
+  and texts in `lib/gitLink.ts` (`tests/git-link.test.mjs`), actions in `app/actions/gitLink.ts`.
 - `components/SettingsDialog.tsx`: a dialog with the App · Workspace switch and the pages of the
   chosen scope (defined in `lib/settingsPages.ts`, tested by `tests/settings-pages.test.mjs`). The
   requested page and workspace are in `uiStore.settings` (`openSettings(tab, workspaceId)`). App:

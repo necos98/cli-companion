@@ -97,6 +97,21 @@ impl OutputCap {
     }
 }
 
+/// Limiti di un'esecuzione: durata, output tenuto ed eventuale annullamento.
+#[derive(Debug, Clone, Copy)]
+pub struct RunLimits<'a> {
+    pub timeout: Duration,
+    pub cap: OutputCap,
+    pub cancel: Option<&'a CancelFlag>,
+}
+
+impl RunLimits<'_> {
+    /// Senza annullamento.
+    pub const fn new(timeout: Duration, cap: OutputCap) -> Self {
+        Self { timeout, cap, cancel: None }
+    }
+}
+
 /// Byte letti da uno stream e se se ne sono scartati.
 #[derive(Default)]
 struct Captured {
@@ -292,20 +307,15 @@ pub(super) fn run_command_capped(
 /// (`env CLI_COMPANION_RUN=...`): a timeout si uccidono anche loro, non solo
 /// `wsl.exe`.
 pub(super) fn run_wsl(distro: &str, dir: &str, argv: &[&str], timeout: Duration) -> Result<GitOut, String> {
-    run_wsl_capped(distro, dir, argv, timeout, OutputCap::DEFAULT)
+    run_wsl_limited(distro, dir, argv, RunLimits::new(timeout, OutputCap::DEFAULT))
 }
 
-/// Come `run_wsl` con un tetto d'output scelto dal chiamante.
-pub(super) fn run_wsl_capped(
-    distro: &str,
-    dir: &str,
-    argv: &[&str],
-    timeout: Duration,
-    cap: OutputCap,
-) -> Result<GitOut, String> {
+/// Come `run_wsl` con i limiti scelti dal chiamante.
+pub(super) fn run_wsl_limited(distro: &str, dir: &str, argv: &[&str], limits: RunLimits) -> Result<GitOut, String> {
     let marker = new_run_marker();
     let cmd = marked_wsl_command(distro, dir, argv, &marker);
-    run_command_capped(cmd, timeout, None, &KillTree::Wsl { distro: distro.to_string(), marker }, cap)
+    let how = KillTree::Wsl { distro: distro.to_string(), marker };
+    run_command_capped(cmd, limits.timeout, limits.cancel, &how, limits.cap)
 }
 
 fn marked_wsl_command(distro: &str, dir: &str, argv: &[&str], marker: &str) -> Command {

@@ -22,11 +22,18 @@ import type { FilesListing } from "../bindings/FilesListing.ts";
 import type { FilesOpenAction } from "../bindings/FilesOpenAction.ts";
 import type { FilesRoot } from "../bindings/FilesRoot.ts";
 import type { FilesWriteOutcome } from "../bindings/FilesWriteOutcome.ts";
+import type { GhAccountList } from "../bindings/GhAccountList.ts";
+import type { GitAddressCheck } from "../bindings/GitAddressCheck.ts";
 import type { GitBranchList } from "../bindings/GitBranchList.ts";
 import type { GitCommit } from "../bindings/GitCommit.ts";
 import type { GitCommitDetail } from "../bindings/GitCommitDetail.ts";
 import type { GitFileDiff } from "../bindings/GitFileDiff.ts";
+import type { GitFolder } from "../bindings/GitFolder.ts";
+import type { GitFolderLinks } from "../bindings/GitFolderLinks.ts";
+import type { GitHubRepositories } from "../bindings/GitHubRepositories.ts";
 import type { GitIdentity } from "../bindings/GitIdentity.ts";
+import type { GitLinkOutcome } from "../bindings/GitLinkOutcome.ts";
+import type { GitLinkRequest } from "../bindings/GitLinkRequest.ts";
 import type { GitLogFilter } from "../bindings/GitLogFilter.ts";
 import type { GitPullRequestFilter } from "../bindings/GitPullRequestFilter.ts";
 import type { GitPullRequestsResult } from "../bindings/GitPullRequestsResult.ts";
@@ -310,6 +317,19 @@ export const api = {
   // Pull request via GitHub CLI; in cache ~60 s, `refresh` forza la rilettura.
   gitPullRequests: (workspaceId: string, repo: string, state: GitPullRequestFilter, refresh: boolean = false) =>
     invoke<GitPullRequestsResult>("git_pull_requests", { workspaceId, repo, state, refresh }),
+
+  // Collegamento a un repository remoto (backend: src-tauri/src/git/link). Le letture prendono una cartella, anche non
+  // ancora aggiunta; il collegamento un workspace.
+  gitFolderLinks: (folder: GitFolder) => invoke<GitFolderLinks>("git_folder_links", { folder }),
+  gitLinkAccounts: (folder: GitFolder) => invoke<GhAccountList>("git_link_accounts", { folder }),
+  gitLinkRepositories: (folder: GitFolder, account: string) =>
+    invoke<GitHubRepositories>("git_link_repositories", { folder, account }),
+  gitLinkOwners: (folder: GitFolder, account: string) => invoke<string[]>("git_link_owners", { folder, account }),
+  gitLinkCheckAddress: (folder: GitFolder, address: string) =>
+    invoke<GitAddressCheck>("git_link_check_address", { folder, address }),
+  gitLinkConnect: (workspaceId: string, repo: string, request: GitLinkRequest) =>
+    invoke<GitLinkOutcome>("git_link_connect", { workspaceId, repo, request }),
+  gitLinkCancel: (workspaceId: string, repo: string) => invoke<void>("git_link_cancel", { workspaceId, repo }),
 
   // Esplora risorse di sola lettura (backend: src-tauri/src/files). `relDir`/`relPath`: relativi alla radice, con "/".
   filesList: (workspaceId: string, root: FilesRoot, relDir: string, showIgnored: boolean) =>

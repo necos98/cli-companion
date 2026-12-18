@@ -17,6 +17,7 @@ import {
 import type { RepoDraft } from "../../lib/repoConfig";
 import { reconcileDraft, shouldPersist } from "../../lib/settingsSave";
 import RepoE2eRun from "./RepoE2eRun";
+import RepoLinkSection from "./RepoLinkSection";
 import { Advanced, Section, SettingRow, useWorkspaceOp } from "./shared";
 
 const areaClass =
@@ -213,11 +214,16 @@ interface Props {
   workspace: Workspace;
 }
 
-/** Workspace › Repository: setup e pulizia dei worktree, eseguiti dall'app, e test E2E, per ogni repository. */
+/**
+ * Workspace › Repository: collegamento al repository remoto, setup e pulizia dei worktree, eseguiti dall'app, e test
+ * E2E, per ogni repository.
+ */
 export default function RepoPage({ workspace }: Props) {
   const [detected, setDetected] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [detectError, setDetectError] = useState<string | null>(null);
+  // Cresce dopo un collegamento: una cartella senza Git ora può essere un repository.
+  const [linkCount, setLinkCount] = useState(0);
 
   // Rilevamento in background: la pagina si apre subito.
   useEffect(() => {
@@ -233,13 +239,14 @@ export default function RepoPage({ workspace }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [workspace.id]);
+  }, [workspace.id, linkCount]);
 
   const repos = workspace.repos ?? EMPTY;
   const rows = useMemo(() => repoRows(detected, Object.keys(repos)), [detected, repos]);
 
   return (
     <div className="flex flex-col gap-3 pt-3.5">
+      <RepoLinkSection key={workspace.id} workspace={workspace} onLinked={() => setLinkCount((n) => n + 1)} />
       {loading && (
         <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" /> Ricerca dei repository…

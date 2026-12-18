@@ -1,7 +1,7 @@
 //! Esecuzione di `git` in sola lettura. `GitRunner` e' il confine con il
 //! processo: il codice di ogni query lo usa, i test mettono un runner finto.
 
-use crate::automation::{repo_dir, run_program_env, GitOut, OutputCap};
+use crate::automation::{repo_dir, run_program_env, GitOut, OutputCap, RunLimits};
 use crate::platform::TargetKind;
 use crate::workspaces::Workspace;
 use std::time::Duration;
@@ -18,14 +18,16 @@ pub const NOT_A_REPO_MARKER: &str = "not a git repository";
 const ENGLISH_MESSAGES: [(&str, &str); 2] = [("LC_ALL", "C"), ("LANGUAGE", "C")];
 /// Ambiente delle scritture (commit, push, pull request): messaggi in inglese, e nessuna richiesta
 /// interattiva di credenziali (un processo senza terminale resterebbe appeso fino al timeout).
-const WRITE_ENV: [(&str, &str); 4] =
+pub const WRITE_ENV: [(&str, &str); 4] =
     [("LC_ALL", "C"), ("LANGUAGE", "C"), ("GIT_TERMINAL_PROMPT", "0"), ("GH_PROMPT_DISABLED", "1")];
 /// Tetto di una scrittura: un push o un hook di commit possono durare piu' di una lettura.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Tetto dell'output di una scrittura.
 const WRITE_OUTPUT_BYTES: usize = 64 * 1024;
-/// Programma delle letture.
-const GIT_PROGRAM: &str = "git";
+/// Limiti di una scrittura.
+pub const WRITE_LIMITS: RunLimits<'static> = RunLimits::new(WRITE_TIMEOUT, OutputCap::head(WRITE_OUTPUT_BYTES));
+/// Il programma `git`.
+pub const GIT_PROGRAM: &str = "git";
 /// Tetto dell'output delle query a elenco (storia, branch, file di un commit).
 pub const LIST_OUTPUT_BYTES: usize = 1024 * 1024;
 
@@ -79,7 +81,7 @@ impl RepoRunner {
 impl RepoRunner {
     /// Esegue `program <args>` nel repository (stesso timeout e stesso ambiente delle letture git).
     pub fn run_program(&self, program: &str, args: &[&str], cap: OutputCap) -> Result<GitOut, String> {
-        run_program_env(&self.ws, &self.dir, program, args, &ENGLISH_MESSAGES, READ_TIMEOUT, cap)
+        self.run_env(program, args, &ENGLISH_MESSAGES, RunLimits::new(READ_TIMEOUT, cap))
     }
 }
 
@@ -87,15 +89,23 @@ impl RepoRunner {
     /// Esegue `program <args>` per una scrittura (commit, push, `gh pr create`): senza le opzioni di
     /// sola lettura, con un timeout piu' largo e senza domande interattive.
     pub fn run_write(&self, program: &str, args: &[&str]) -> Result<GitOut, String> {
-        run_program_env(
-            &self.ws,
-            &self.dir,
-            program,
-            args,
-            &WRITE_ENV,
-            WRITE_TIMEOUT,
-            OutputCap::head(WRITE_OUTPUT_BYTES),
-        )
+        self.run_env(program, args, &WRITE_ENV, WRITE_LIMITS)
+    }
+
+    /// Esegue `program <args>` con l'ambiente e i limiti scelti dal chiamante.
+    pub fn run_env(
+        &self,
+        program: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        limits: RunLimits,
+    ) -> Result<GitOut, String> {
+        run_program_env(&self.ws, &self.dir, program, args, env, limits)
+    }
+
+    /// L'ambiente (Windows o WSL) in cui girano i programmi.
+    pub fn kind(&self) -> TargetKind {
+        self.ws.kind
     }
 }
 

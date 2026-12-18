@@ -18,6 +18,14 @@ pub(super) fn shared_cache() -> &'static PrCache {
     CACHE.get_or_init(|| TtlCache::new(PR_CACHE_TTL))
 }
 
+/// Dimentica gli elenchi di un repository: il suo `origin` o il suo account sono cambiati.
+pub(super) fn forget_repository(cache: &PrCache, workspace_id: &str, repo: &str) {
+    use GitPullRequestFilter::{All, Closed, Merged, Open};
+    for state in [Open, Merged, Closed, All] {
+        cache.remove(&(workspace_id.to_string(), repo.to_string(), state));
+    }
+}
+
 /// L'elenco in cache per `key`, o quello letto da `fetch`. Con `refresh` si
 /// rilegge sempre. Gli errori non si memorizzano: la richiesta dopo riprova.
 pub(super) fn cached_or_fetch(
@@ -102,6 +110,18 @@ mod tests {
         let other_ws = ("other".to_string(), ".".to_string(), GitPullRequestFilter::Open);
         cached_or_fetch(&cache, other_ws, false, counting(&calls, result())).unwrap();
         assert_eq!(calls.get(), 3);
+    }
+
+    #[test]
+    fn forgetting_a_repository_rereads_its_lists_and_keeps_the_others() {
+        let cache = cache(Duration::from_secs(60));
+        let other = ("ws".to_string(), "api".to_string(), GitPullRequestFilter::Open);
+        let all = [key(GitPullRequestFilter::Open), key(GitPullRequestFilter::Merged), other.clone()];
+        for k in all.clone() {
+            cache.put(k, GitPullRequestsResult::NoGithubRemote);
+        }
+        forget_repository(&cache, "ws", ".");
+        assert_eq!(all.map(|k| cache.get(&k).is_some()), [false, false, true]);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use super::dto::{
     GitPullRequestsResult, GitStatusSummary,
 };
 use super::gh_accounts::GhAccounts;
+use super::gh_login::LinkedGh;
 use super::pr_cache::{cached_or_fetch, shared_cache};
 use super::pull_requests::{link_tasks, TaskPrLink};
 use super::runner::RepoRunner;
@@ -140,7 +141,8 @@ pub async fn git_pull_requests(
     crate::blocking(move || {
         let target = Target::resolve(&app, &workspace_id, repo.as_deref())?;
         let key = (target.ws.id.clone(), crate::board::repo_key(target.repo.as_deref()), state);
-        let listed = cached_or_fetch(shared_cache(), key, refresh, || gh::pull_requests(&target.runner(), state))?;
+        let listed =
+            cached_or_fetch(shared_cache(), key, refresh, || gh::pull_requests(&LinkedGh(target.runner()), state))?;
         Ok(with_task_links(&app, &workspace_id, listed))
     })
     .await

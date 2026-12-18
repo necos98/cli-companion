@@ -75,6 +75,7 @@ pub fn run() {
         .manage(chat::ChatHub::default())
         .manage(workspaces::new_defaults_store())
         .manage(workspaces::ProjectDiscovery::default())
+        .manage(git::LinkOperations::default())
         .manage(launch_settings::new_store())
         .manage(notify_sounds::new_store())
         .manage(notify_sounds::completions::new_store())
@@ -208,6 +209,13 @@ pub fn run() {
             git::git_commit,
             git::git_push,
             git::git_pr_create,
+            git::git_folder_links,
+            git::git_link_accounts,
+            git::git_link_repositories,
+            git::git_link_owners,
+            git::git_link_check_address,
+            git::git_link_connect,
+            git::git_link_cancel,
             wsl::list_wsl_distros,
             wsl::check_wsl_path,
             pty::pty_spawn,
