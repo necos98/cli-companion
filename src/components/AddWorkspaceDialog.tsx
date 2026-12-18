@@ -13,6 +13,9 @@ import {
 import { Input } from "./ui/input";
 import { api } from "../lib/tauri";
 import type { Workspace } from "../lib/tauri";
+import type { NewProject } from "../bindings/NewProject";
+import { EMPTY_LOCATION } from "../lib/workspaceLocation";
+import NewProjectPicker from "./new-projects/NewProjectPicker";
 import { LocationKindToggle, LocationPathFields } from "./workspace-location/LocationFields";
 import { useWorkspaceLocation } from "./workspace-location/useWorkspaceLocation";
 
@@ -28,10 +31,22 @@ export default function AddWorkspaceDialog({ isOpen, onClose, onAdded }: Props) 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loc = useWorkspaceLocation(isOpen, setError);
+  const { reset } = loc;
 
+  // Ogni apertura riparte da un modulo vuoto: il progetto appena aggiunto non si ripropone.
   useEffect(() => {
-    if (!isOpen) setError(null);
-  }, [isOpen]);
+    if (!isOpen) return;
+    setName("");
+    setShell("");
+    setError(null);
+    reset(EMPTY_LOCATION);
+  }, [isOpen, reset]);
+
+  const pickProject = (project: NewProject) => {
+    setError(null);
+    setName(project.name);
+    loc.setWinPath(project.path);
+  };
 
   const save = async () => {
     setError(null);
@@ -66,6 +81,10 @@ export default function AddWorkspaceDialog({ isOpen, onClose, onAdded }: Props) 
 
         <DialogBody className="gap-3">
           <LocationKindToggle loc={loc} />
+
+          {loc.fields.kind === "windows" && (
+            <NewProjectPicker selectedPath={loc.fields.winPath} onPick={pickProject} onError={setError} />
+          )}
 
           <div>
             <p className="mb-1 text-xs font-semibold">Nome (opzionale)</p>

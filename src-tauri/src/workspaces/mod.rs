@@ -10,12 +10,14 @@
 //! - `open_with`: "Apri in" VS Code e nel terminale (Windows, WSL, Linux);
 //! - `groups`: gruppi di workspace (assegna, rinomina, sciogli, sposta);
 //! - `location`: posizione del workspace (verifica, duplicati, cambio di cartella);
+//! - `discovery`: cartelle di progetto non ancora collegate, per "Nuovo workspace";
 //! - `settings_patch`: modifiche proposte dagli agenti;
 //! - `target`: dove girano i comandi del workspace.
 
 mod commands;
 mod defaults;
 mod delivery;
+mod discovery;
 mod e2e;
 mod explorer;
 mod groups;
@@ -34,6 +36,7 @@ mod worker_settings;
 pub use commands::*;
 pub use defaults::*;
 pub use delivery::{Delivery, DeliveryMode, MergeMethod};
+pub use discovery::*;
 pub use e2e::{E2eConfig, MAX_E2E_TIMEOUT_MIN, MIN_E2E_TIMEOUT_MIN};
 pub use explorer::*;
 pub use groups::*;

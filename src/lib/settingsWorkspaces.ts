@@ -1,6 +1,7 @@
 // Ordine dei workspace nelle impostazioni (tendina e pagina App › Workspace): alfabetico, con gruppi e workspace
 // mescolati e gli archiviati in coda. È solo di visualizzazione: sidebar e Home seguono l'ordine dell'utente. Pura.
 
+import { compareKeys, compareNames } from "./nameOrder.ts";
 import { workspaceBlocks } from "./workspaceGroups.ts";
 import type { Groupable, WorkspaceBlock } from "./workspaceGroups.ts";
 
@@ -17,23 +18,18 @@ export interface SettingsWorkspaces<T> {
   archived: T[];
 }
 
-/** Ordine italiano, senza badare a maiuscole e accenti e con i numeri in ordine naturale ("sito 2" < "sito 10"). */
-const names = new Intl.Collator("it", { sensitivity: "base", numeric: true });
-
-const compareKeys = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** A parità di nome decide l'id: l'ordine scelto in sidebar non deve contare. */
 const compareWorkspaces = (a: SortableWorkspace, b: SortableWorkspace): number =>
-  names.compare(a.name, b.name) || compareKeys(a.id, b.id);
+  compareNames(a.name, b.name) || compareKeys(a.id, b.id);
 
 /** A parità di nome un gruppo precede un workspace. */
 function compareBlocks<T extends SortableWorkspace>(a: WorkspaceBlock<T>, b: WorkspaceBlock<T>): number {
   if (a.kind === "group") {
     return b.kind === "group"
-      ? names.compare(a.name, b.name) || compareKeys(a.key, b.key)
-      : names.compare(a.name, b.ws.name) || -1;
+      ? compareNames(a.name, b.name) || compareKeys(a.key, b.key)
+      : compareNames(a.name, b.ws.name) || -1;
   }
-  return b.kind === "group" ? names.compare(a.ws.name, b.name) || 1 : compareWorkspaces(a.ws, b.ws);
+  return b.kind === "group" ? compareNames(a.ws.name, b.name) || 1 : compareWorkspaces(a.ws, b.ws);
 }
 
 /** I workspace come li elencano le impostazioni. L'elenco di partenza non cambia. */

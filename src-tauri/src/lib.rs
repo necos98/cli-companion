@@ -74,6 +74,7 @@ pub fn run() {
         .manage(PtyState::default())
         .manage(chat::ChatHub::default())
         .manage(workspaces::new_defaults_store())
+        .manage(workspaces::ProjectDiscovery::default())
         .manage(launch_settings::new_store())
         .manage(notify_sounds::new_store())
         .manage(notify_sounds::completions::new_store())
@@ -95,6 +96,7 @@ pub fn run() {
             headroom::start_if_auto();
             startup::timed("workspaces loaded", || workspaces::load_from_disk(app));
             startup::timed("workspace defaults loaded", || workspaces::load_defaults_from_disk(app));
+            startup::timed("search folders loaded", || workspaces::load_search_folders_from_disk(app));
             startup::timed("launch settings loaded", || launch_settings::load_from_disk(app));
             startup::timed("notify sounds loaded", || notify_sounds::load_from_disk(app));
             startup::timed("completion notices loaded", || notify_sounds::completions::load_from_disk(app));
@@ -124,6 +126,10 @@ pub fn run() {
             workspaces::set_default_worker_permission,
             workspaces::set_default_delivery,
             workspaces::apply_workspace_defaults,
+            workspaces::get_search_folders,
+            workspaces::add_search_folder,
+            workspaces::remove_search_folder,
+            workspaces::scan_search_folder,
             workspaces::rename_workspace,
             workspaces::set_workspace_location,
             workspaces::set_worker_permission,

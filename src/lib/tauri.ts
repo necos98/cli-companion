@@ -63,6 +63,7 @@ import type { TurnOutcome } from "../bindings/TurnOutcome.ts";
 import type { BuiltinLaunch } from "../bindings/BuiltinLaunch.ts";
 import type { Delivery } from "../bindings/Delivery.ts";
 import type { E2eEvent as E2eUpdateEvent } from "../bindings/E2eEvent.ts";
+import type { FolderScan } from "../bindings/FolderScan.ts";
 import type { IntegrationEnv } from "../bindings/IntegrationEnv.ts";
 import type { IntegrationInfo } from "../bindings/IntegrationInfo.ts";
 import type { IntegrationsState } from "../bindings/IntegrationsState.ts";
@@ -80,6 +81,7 @@ import type { PtyEvent } from "../bindings/PtyEvent.ts";
 import type { RepoConfig } from "../bindings/RepoConfig.ts";
 import type { Schedule } from "../bindings/Schedule.ts";
 import type { ScheduleState } from "../bindings/ScheduleState.ts";
+import type { SearchFolders } from "../bindings/SearchFolders.ts";
 import type { SessionUsage } from "../bindings/SessionUsage.ts";
 import type { SettingsDecision } from "../bindings/SettingsDecision.ts";
 import type { StoreWarning } from "../bindings/StoreWarning.ts";
@@ -274,6 +276,12 @@ export const api = {
   setDefaultDelivery: (delivery: Delivery) => invoke<WorkspaceDefaults>("set_default_delivery", { delivery }),
   /** Copia i predefiniti in tutti i workspace, archiviati compresi; torna l'elenco aggiornato. */
   applyWorkspaceDefaults: () => invoke<Workspace[]>("apply_workspace_defaults"),
+
+  getSearchFolders: () => invoke<SearchFolders>("get_search_folders"),
+  addSearchFolder: (path: string) => invoke<SearchFolders>("add_search_folder", { path }),
+  removeSearchFolder: (path: string) => invoke<SearchFolders>("remove_search_folder", { path }),
+  /** I progetti non ancora collegati di una cartella di ricerca; se non risponde lo dice `error` dell'esito. */
+  scanSearchFolder: (path: string) => invoke<FolderScan>("scan_search_folder", { path }),
 
   getLaunchSettings: () => invoke<LaunchSettings>("get_launch_settings"),
 

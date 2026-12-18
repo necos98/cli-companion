@@ -18,8 +18,8 @@ pub(crate) use exec::{output_cancellable, output_with_input, output_with_timeout
 pub(crate) use lifetime::spawn_tied_to_app;
 pub(crate) use paths::is_valid_distro_name;
 pub use paths::{
-    forward_slashes, is_windows_drive_path, is_windows_style_path, separator_of, windows_to_wsl_path,
-    wsl_to_windows_path,
+    folder_key, forward_slashes, is_inside_folder, is_windows_drive_path, is_windows_style_path, separator_of,
+    windows_to_wsl_path, wsl_to_windows_path,
 };
 pub use target::{Target, TargetKind, WINDOWS_KEY};
 

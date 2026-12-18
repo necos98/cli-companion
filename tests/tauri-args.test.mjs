@@ -19,6 +19,7 @@ function rustCommands() {
     "pty/mod.rs",
     "workspaces/commands.rs",
     "workspaces/defaults.rs",
+    "workspaces/discovery/commands.rs",
     "workspaces/launches.rs",
     "workspaces/explorer.rs",
     "workspaces/groups.rs",
