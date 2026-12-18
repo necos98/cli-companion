@@ -220,6 +220,9 @@ pub enum ChatEvent {
     Remove { id: String },
     /// Aggiorna i contatori della sessione.
     UsageUpdated { usage: ChatSessionUsage },
+    /// L'agente e' fermo su un dialogo (`open`), o non lo e' piu': finche' lo e' non si puo'
+    /// scrivergli. Lo dice l'hub, e solo se la chat scrive nel terminale.
+    DialogChanged { open: bool },
     /// La sorgente e' finita: la lista resta leggibile.
     Closed { reason: Option<String> },
 }
@@ -234,6 +237,9 @@ pub struct ChatFeatures {
     pub question_reply: bool,
     /// Si puo' interrompere il turno dalla chat.
     pub interrupt: bool,
+    /// Cio' che si scrive nella chat arriva all'agente dal suo terminale, come se l'utente lo
+    /// digitasse: con un dialogo aperto l'Invio gli risponderebbe, quindi non si invia.
+    pub types_in_terminal: bool,
 }
 
 /// Comando dal core alla sessione (solo Rust, non e' un DTO).

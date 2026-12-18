@@ -1,21 +1,15 @@
 //! La chat guidata lontano dalla finestra: aprirla senza un destinatario, inviare un
 //! messaggio aspettandone la risposta finale, sapere se si puo' scrivere adesso.
 
-use super::{lock, open_tab, ChatHub};
-use crate::agents::{ChatBridge, ChatContext, WaitKind};
-use crate::chat::terminal_gate::Writing;
+use super::{deliver, lock, open_tab, ChatHub};
+use crate::agents::{ChatBridge, ChatContext};
+use crate::chat::outgoing::OutgoingMessage;
 use crate::chat::turns::TurnWatch;
-use crate::ipc::{NotifyPayload, EVENT_CHAT, EVENT_NEEDS_INPUT};
 use std::collections::hash_map::Entry;
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
 
-/// Quanto un permesso aspetta le scritture in corso nel terminale: molto piu' della
-/// pausa fra un incolla e il suo Invio.
-const SETTLE_MAX: Duration = Duration::from_secs(5);
-
-/// Perche' un messaggio da lontano non e' partito.
+/// Perche' un messaggio non e' partito.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AfarError {
     /// L'agente aspetta una risposta a un permesso o a una domanda: il testo potrebbe darla.
@@ -29,7 +23,9 @@ pub enum AfarError {
 impl fmt::Display for AfarError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            AfarError::Dialog => "L'agente aspetta una risposta nel terminale.",
+            AfarError::Dialog => {
+                "L'agente aspetta una risposta: rispondi alla sua richiesta nella chat o nel terminale, poi riprova."
+            }
             AfarError::Busy => "L'agente sta ancora rispondendo a un altro messaggio.",
             AfarError::Unavailable(reason) => reason,
         })
@@ -54,30 +50,18 @@ impl ChatHub {
         Ok(())
     }
 
-    /// Invia `text` all'agente e restituisce l'attesa della risposta. Non scrive se un
-    /// permesso o una domanda aspettano nel tab, e finche' scrive nessun permesso nuovo
-    /// arriva al terminale (`settle_writes`).
+    /// Invia `text` all'agente e restituisce l'attesa della risposta, con la stessa regola di
+    /// chi scrive nella chat (`enter_terminal`). Finche' scrive nessun permesso nuovo arriva
+    /// al terminale (`settle_writes`).
     pub fn send_from_afar(&self, tab_id: &str, text: &str) -> Result<TurnWatch, AfarError> {
-        let _writing = self.enter_terminal(tab_id)?;
-        let tab = self.live_tab(tab_id).map_err(AfarError::Unavailable)?;
+        let (tab, _writing) = self.enter_terminal(tab_id)?;
         // L'attesa comincia prima dell'invio: la sorgente puo' rispondere subito.
         let watch = {
             let state = lock(&tab.live.state);
-            if state.has_open_request() {
-                return Err(AfarError::Dialog);
-            }
             self.afar.watchers.watch(tab_id, text, state.items()).ok_or(AfarError::Busy)?
         };
-        self.send(tab_id, text).map_err(AfarError::Unavailable)?;
+        deliver(&tab, OutgoingMessage::text(text)).map_err(AfarError::Unavailable)?;
         Ok(watch)
-    }
-
-    fn enter_terminal(&self, tab_id: &str) -> Result<Writing, AfarError> {
-        let writing = self.afar.gate.enter(tab_id).ok_or(AfarError::Dialog)?;
-        if self.held.is_waiting(tab_id) {
-            return Err(AfarError::Dialog);
-        }
-        Ok(writing)
     }
 
     /// La conversazione dice che l'ultimo turno e' finito.
@@ -90,38 +74,9 @@ impl ChatHub {
         self.live_tab(tab_id).is_ok_and(|tab| tab.features.interrupt)
     }
 
-    /// Un hook ammesso del tab dice se l'agente si e' fermato su un dialogo. Lo sblocca
-    /// cio' che lo esclude: la fine del turno o della sessione, l'attesa di un messaggio.
-    /// Un agente che parla con gli hook non e' piu' fermo prima di cominciare.
-    pub fn note_hook(&self, tab_id: &str, payload: &NotifyPayload) {
-        if payload.event != EVENT_CHAT {
-            let waits = payload.event == EVENT_NEEDS_INPUT && payload.wait_kind() != Some(WaitKind::Idle);
-            self.startups.restart(tab_id);
-            self.afar.gate.set_dialog(tab_id, waits);
-        }
-    }
-
-    /// Conta una scrittura differita nel terminale del tab, finche' non e' arrivata.
-    pub(in crate::chat) fn pending_write(&self, tab_id: &str) -> Writing {
-        self.afar.gate.writing(tab_id)
-    }
-
-    /// Da chiamare prima che l'agente mostri un dialogo: un Invio gia' deciso non deve
-    /// finirci dentro. Blocca per poco, senza lock in mano.
-    pub fn settle_writes(&self, tab_id: &str) {
-        if !self.afar.gate.settle(tab_id, SETTLE_MAX) {
-            log::warn!("chat: scrittura nel tab {tab_id} ancora in corso dopo {} s", SETTLE_MAX.as_secs());
-        }
-    }
-
     /// Le risposte che qualcuno sta aspettando.
     #[cfg(test)]
     pub fn watched_turns(&self) -> usize {
         self.afar.watchers.count()
-    }
-
-    #[cfg(test)]
-    pub(in crate::chat) fn remembered_terminals(&self) -> usize {
-        self.afar.gate.remembered()
     }
 }

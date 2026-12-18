@@ -23,6 +23,7 @@ mod resume;
 mod session_usage;
 mod skills;
 mod startup_dialogs;
+mod tool_calls;
 mod trust;
 mod usage_limits;
 

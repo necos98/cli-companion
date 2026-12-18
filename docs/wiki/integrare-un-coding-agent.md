@@ -194,7 +194,7 @@ fn stop_block_output(&self, reason: &str) -> String;
 
 - `HookEvent` has only optional fields: `agent_session_id`, `wait`, `message`, `already_continuing`,
   `background_work`, `start_source`, `end_reason`, `transcript_path`, `tool_name`, `tool_summary`,
-  `tool_summary_complete` (true only if the summary is the whole request: nothing cut, no other
+  `call` (below), `tool_summary_complete` (true only if the summary is the whole request: nothing cut, no other
   parameter left out; when in doubt, false: from Telegram such a request can only be denied). You
   fill what the agent provides. The agent's field names (`session_id`, ...) stay in the integration's
   file.
@@ -222,6 +222,12 @@ fn stop_block_output(&self, reason: &str) -> String;
 - `question` (a field of the normalised event, `question` event only) is the neutral `QuestionRequest` the chat
   shows (`chat/question.rs`). Leave it `None` for a request you can't represent in full: it stays in the
   terminal.
+- `call_mark(raw)` (optional, default `None`) says which tool call a `chat` hook starts (`Started`) or ends
+  (`Ended`); the field `call` of the normalised event says which one asks (`Asks`), for `permission-request` and
+  `question`. A `ToolCallMark` has the call's `id` if the hook has it, a `print` (a fingerprint equal in every hook of
+  the same call, never the content) and `detached` (a sub-agent's call, which can outlive the turn). The core uses
+  them to know when a dialog is really over. Needed only with `types_in_terminal: true`: without them a dialog is
+  considered open until the turn ends.
 - `question_output(raw, reply)` (optional, default `None`) is the line written to stdout by that hook when the
   user answers in the chat. `raw` is the stdin of the same hook: bind the output to that request, never approve
   another tool, and never override the user's permission rules. `None` = the agent asks in its terminal.
@@ -831,6 +837,9 @@ pub trait ChatSession: Send + Sync {
     fn send(&self, command: ChatCommand) -> Result<(), String>;
     /// A frame from a hook of the tab (from `hook_frame`), from any thread and in any order.
     fn on_frame(&self, frame: &serde_json::Value);
+    /// `true` = the history already has the outcome of this tool call (id of `ToolCallMark`). May read a file.
+    /// By default `false`.
+    fn has_outcome(&self, call: &str) -> bool;
     /// Idempotent.
     fn close(&self);
 }
@@ -843,11 +852,14 @@ pub trait ChatSession: Send + Sync {
   replaces it in place, so repeating an event is harmless.
 - `ChatEvent`, the same type from the adapter to the hub and from the hub to the frontend: `Snapshot`
   (replaces the list), `Upsert`, `AppendText` (streaming text of `Assistant`/`Reasoning`), `Remove`,
-  `Closed` (the source ended, the list stays readable).
+  `Closed` (the source ended, the list stays readable), `DialogChanged { open }` (from the hub only: a dialog of
+  the agent opened or ended; ignored if it comes from an adapter).
 - `ChatCommand` (Rust only, from the core to the session): `Send`, `Interrupt`, `ReplyPermission`,
   `ReplyQuestion`.
-- `ChatFeatures { permission_reply, question_reply, interrupt }`: what can be done from the chat; the core refuses the
-  commands the agent doesn't declare, the UI disables them.
+- `ChatFeatures { permission_reply, question_reply, interrupt, types_in_terminal }`: what can be done from the
+  chat; the core refuses the commands the agent doesn't declare, the UI disables them. `types_in_terminal` says that
+  messages and commands are keystrokes in the agent's terminal: the hub then refuses them while a dialog is open.
+  Declare `false` only if they travel another way (a server, a bridge), where they can't answer a dialog.
 
 **Core.** `chat/hub.rs` (`ChatHub`, a Tauri-managed state) keeps one chat per tab:
 
@@ -912,7 +924,8 @@ Rules for an adapter that answers through a server:
   questions. Offer only the decisions the request admits. If `permission_is_shown_whole` says the content
   doesn't fit, or a part of it has an unknown form, offer only `Reject`.
 
-The terminal pane opens by itself when the agent waits and there's no card to answer: on the `needs-input`
+The terminal pane opens by itself when the agent waits and there's no card to answer. With `types_in_terminal` it
+follows the dialog the hub knows to be open, and closes only when that dialog is over. Otherwise it opens on the `needs-input`
 hook, or on a terminal question of the turn in progress for an agent that has no such hook
 (`hasTerminalQuestion` in `src/lib/chatQuestions.ts`).
 
@@ -990,7 +1003,8 @@ secret) it exits immediately with 0. The core doesn't know what passes: the fram
 characters), pastes it with `pty::keys::paste` (bracketed paste: the first character is never a
 shortcut), and gives the Enter with `write_after(SUBMIT_DELAY, ..)`, because a TUI can read a `
 ` that
-arrived with the text as part of the paste.
+arrived with the text as part of the paste. Declare `types_in_terminal: true`: the hub never calls `send` for a message,
+a model, an effort, or a mode while a dialog is open.
 
 **Current state.** Claude Code declares the contract (`agents/claude_code/chat/`, source: hooks and
 transcript); OpenCode too (`agents/opencode/chat/`, source: the tab's private server, see its section);
@@ -1022,6 +1036,11 @@ from hooks).
   expires. The answers of `AskUserQuestion` are `{"<question>": "<label or text>"}`, several joined with a
   comma (a label that contains one is quoted). When the history is reread, questions and plans come back with
   their answer from the transcript. The forms of the MCP servers don't: the transcript has no trace of them.
+- *Open dialogs* (`tool_calls.rs`, `chat/outcomes.rs`; verified on 2.1.353). `PreToolUse` has the call's id,
+  `PermissionRequest` doesn't: the two are matched by a fingerprint of tool and input. A "No" or Esc in the terminal
+  fires no hook, but the transcript gets the `tool_result` of the call at once (a sub-agent's is in its own file,
+  `subagents/agent-<id>.jsonl`). `UserPromptSubmit` also fires for a message queued with the dialog still open, so it
+  proves nothing. A message pasted on an `AskUserQuestion` dialog is submitted as its answer.
 - *WSL.* The hooks run via interop like the others and the transcript is read from `\wsl.localhost`. If
   the transcript isn't readable (invalid path, missing file) the chat shows a warning and works from the
   hooks alone.

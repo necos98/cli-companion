@@ -23,6 +23,8 @@ const base = {
   closed: false,
   awaitingTerminal: false,
   awaitingReply: false,
+  awaitingCard: false,
+  dialogOpen: false,
   working: false,
   sending: false,
   canInterrupt: true,

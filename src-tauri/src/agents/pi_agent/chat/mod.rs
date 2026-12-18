@@ -34,7 +34,7 @@ use session::PiChat;
 impl ChatBridge for PiAgent {
     /// Si interrompe con `ctx.abort()`; niente permessi da rispondere.
     fn features(&self) -> ChatFeatures {
-        ChatFeatures { permission_reply: false, question_reply: false, interrupt: true }
+        ChatFeatures { permission_reply: false, question_reply: false, interrupt: true, types_in_terminal: false }
     }
 
     /// Pi non usa gli hook di `--notify chat`: l'unico frame e' l'`hello` del

@@ -211,7 +211,7 @@ fn notify_target(
     // restare appeso su una pipe che nessuno chiude.
     let raw = read_stdin();
     if event == EVENT_CHAT {
-        send_chat_frame(agent, target, raw.as_deref(), contracts.chat);
+        send_chat_frame(agent, target, raw.as_deref(), contracts);
         return Ok(());
     }
     let hooks = contracts.hooks;
@@ -224,17 +224,20 @@ fn notify_target(
     notify_via(target.port, &payload, hooks, reply_timeout(event), raw.as_deref().unwrap_or_default(), out)
 }
 
-/// Spedisce il frame della chat ricavato dallo stdin dell'hook. A best effort:
-/// niente contratto, niente stdin, niente frame o app non raggiungibile non sono
+/// Spedisce il frame della chat ricavato dallo stdin dell'hook e la chiamata di cui parla. A best effort:
+/// niente contratto, niente stdin, niente da dire o app non raggiungibile non sono
 /// errori, perche' un'uscita diversa da zero mostrerebbe "hook failed" nel TUI a
 /// ogni tool, e un frame perso non ferma la chat.
-fn send_chat_frame(agent: &str, target: &NotifyTarget, raw: Option<&str>, chat: Option<&dyn ChatBridge>) {
-    let Some(frame) = chat.zip(raw).and_then(|(chat, raw)| chat.hook_frame(raw)) else {
+fn send_chat_frame(agent: &str, target: &NotifyTarget, raw: Option<&str>, contracts: AgentContracts) {
+    let frame = contracts.chat.zip(raw).and_then(|(chat, raw)| chat.hook_frame(raw));
+    let call = contracts.hooks.zip(raw).and_then(|(hooks, raw)| hooks.call_mark(raw));
+    if frame.is_none() && call.is_none() {
         return;
-    };
+    }
     let mut payload = build_payload(EVENT_CHAT, agent, target.tab_id, HookEvent::default());
     payload.token = target.token.map(str::to_string);
-    payload.chat = Some(frame);
+    payload.chat = frame;
+    payload.call = call;
     let _ = send_to(target.port, &payload);
 }
 
@@ -325,6 +328,7 @@ pub(super) fn build_payload(event: &str, agent: &str, tab_id: Option<&str>, deta
         tool_summary_complete: event == EVENT_PERMISSION_REQUEST && details.tool_summary_complete,
         chat: None,
         question: details.question.filter(|_| event == EVENT_QUESTION),
+        call: details.call.filter(|_| matches!(event, EVENT_PERMISSION_REQUEST | EVENT_QUESTION)),
     }
 }
 

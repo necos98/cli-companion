@@ -46,6 +46,8 @@ impl ChatState {
                 self.usage = Some(usage);
                 vec![ChatEvent::UsageUpdated { usage }]
             }
+            // Lo decide l'hub: una sorgente non puo' sbloccare la chat.
+            ChatEvent::DialogChanged { .. } => Vec::new(),
             ChatEvent::Closed { reason } => {
                 self.closed = true;
                 vec![ChatEvent::Closed { reason }]

@@ -179,7 +179,7 @@ fn without_the_chat_in_view_the_hook_is_released_at_once() {
 fn an_agent_that_cannot_answer_from_the_chat_is_released_at_once() {
     let (hub, fake, received) = (ChatHub::default(), FakeIntegration::full(AGENT), Received::default());
     *fake.chat.features.lock().unwrap() =
-        ChatFeatures { permission_reply: false, question_reply: false, interrupt: true };
+        ChatFeatures { permission_reply: false, question_reply: false, interrupt: true, types_in_terminal: true };
     hub.open(&fake, AGENT, ctx(), received.output()).unwrap();
     hub.set_chat_visible(TAB, true);
     assert_eq!(hub.ask_permission(TAB, AGENT, &prompt(), LONG, &|| false), None);

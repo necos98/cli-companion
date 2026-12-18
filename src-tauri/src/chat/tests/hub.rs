@@ -65,7 +65,10 @@ fn open_sends_the_snapshot_first_then_live_updates() {
     let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
     *fake.chat.items.lock().unwrap() = vec![notice("a")];
     let features = open(&hub, &fake, &received).unwrap();
-    assert_eq!(features, ChatFeatures { permission_reply: true, question_reply: true, interrupt: true });
+    assert_eq!(
+        features,
+        ChatFeatures { permission_reply: true, question_reply: true, interrupt: true, types_in_terminal: true }
+    );
     fake.chat.emit(upsert(assistant("m", "ciao")));
     fake.chat.emit(append("m", "!"));
     assert_eq!(received.events(), vec![snapshot(vec![notice("a")]), upsert(assistant("m", "ciao")), append("m", "!")]);
@@ -121,8 +124,8 @@ fn reopening_after_the_source_closed_opens_a_new_session() {
 fn send_interrupt_and_reply_reach_the_session() {
     let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
     open(&hub, &fake, &received).unwrap();
-    fake.chat.emit(upsert(permission("p", &[Once, Reject], PermissionState::Open)));
     hub.send(TAB, "fai questo").unwrap();
+    fake.chat.emit(upsert(permission("p", &[Once, Reject], PermissionState::Open)));
     hub.interrupt(TAB).unwrap();
     hub.reply_permission(TAB, "p", Once).unwrap();
     assert_eq!(
@@ -139,7 +142,7 @@ fn send_interrupt_and_reply_reach_the_session() {
 fn unsupported_features_are_rejected() {
     let (hub, fake, received) = (ChatHub::default(), fake(), Received::default());
     *fake.chat.features.lock().unwrap() =
-        ChatFeatures { permission_reply: false, question_reply: false, interrupt: false };
+        ChatFeatures { permission_reply: false, question_reply: false, interrupt: false, types_in_terminal: true };
     open(&hub, &fake, &received).unwrap();
     fake.chat.emit(upsert(permission("p", &[Once], PermissionState::Open)));
     assert!(hub.interrupt(TAB).unwrap_err().contains("interrompere"));

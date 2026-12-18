@@ -4,6 +4,8 @@
 
 mod commands;
 mod controls;
+mod dialog_watch;
+mod dialogs;
 mod held;
 mod hub;
 mod launch;
@@ -29,6 +31,7 @@ mod tests;
 mod turns;
 
 pub use commands::*;
+pub use dialog_watch::on_terminal_input;
 pub use hub::{AfarError, ChatHub};
 pub use launch::*;
 pub use limits::{MAX_ID_BYTES, MAX_ITEMS, MAX_TODO_ITEMS};

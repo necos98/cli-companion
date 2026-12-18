@@ -265,9 +265,15 @@ backend, so held permission and question cards stay held.
 - It opens by itself 400 ms after the wait begins (a permission card can arrive just after its hook) and
   never takes the focus. It closes when the wait ends. The ⋯ menu and F6 open it by hand, and a pane closed
   by hand stays closed until the next wait.
-- The first key typed in the terminal clears `needs-input`, but a dialog can need more of them: the pane
-  stays open until the agent resumes (a hook, a change in the conversation, or 3 s of continuous output).
-  Until then the composer accepts text and doesn't send it.
+- The first key typed in the terminal clears `needs-input` (the dot of the tab), but it doesn't prove that the
+  dialog is over. For an agent whose chat types into the terminal (`ChatFeatures::types_in_terminal`) the backend
+  says whether a dialog is open (`ChatEvent::DialogChanged`, see "Never into a dialog"): the pane stays open and
+  the composer doesn't send until then, whatever else changes in the conversation or on the screen, and also when
+  the chat is shown after a key typed elsewhere. `lib/chatDialog.ts` (pure) holds the rule.
+- For the other agents the pane follows the state of the tab: after a key it stays open until the agent resumes
+  (a hook, a change in the conversation, or 3 s of continuous output).
+- The composer always accepts text, keeps it with its attachments, and says why it doesn't send. The ways out
+  are the card, the pane, and Stop, which is there while a dialog is open even with a message already written.
 - F6 moves the keyboard from the chat to the pane and back. Esc always goes to the CLI.
 
 **Questions in the chat.** What the agent asks the user (questions with options, a plan to approve, a form of
@@ -292,8 +298,8 @@ plan), or `cancel`. The states are `open`, `answered` (with the reply), `in-term
   `lib/chatQuestions.ts`. The answer in preparation lives in `stores/questionDrafts.ts`, because the list
   unmounts the cards that scroll out of view. Radio buttons and checkboxes are the browser's, each field is a
   `fieldset` with its `legend`. The card never takes the focus: `ChatNotices` announces it in one sentence.
-- While a question is open the composer accepts text but doesn't send it, and says why. `send_from_afar`
-  refuses a Telegram message, as with an open permission.
+- While a question is open the composer accepts text but doesn't send it, and says why. The backend refuses too,
+  with the rule of "Never into a dialog", the same for the chat and for Telegram.
 - The pending question of the tab's worker (`ask_user`) is a card above the composer, see
   [BOARD.MD](BOARD.MD), "Answering a question".
 
@@ -657,7 +663,8 @@ unreadable workspace is excluded and reported without losing the others).
   `apply(event) -> events to forward`, pure), `hub.rs` (`ChatHub`: one chat per tab, no `AppHandle`,
   tested with the `FakeIntegration`; `hub/live.rs` is the live conversation of a tab, `hub/afar.rs` who
   drives it from outside the window), `opening.rs` (from a tab to its `ChatContext`), `turns.rs`,
-  `terminal_gate.rs`, `sessions.rs` (see "Driving a chat from afar"), `startup.rs`, `hub/startup.rs`, and
+  `terminal_gate.rs`, `dialogs.rs`, `dialog_watch.rs`, `hub/dialogs.rs` (the open dialogs), `sessions.rs` (see
+  "Driving a chat from afar"), `startup.rs`, `hub/startup.rs`, and
   `startup_commands.rs` (a start that stops: `chat_startup`, `chat_startup_answer`), `commands.rs` (`chat_open`, `chat_send`, `chat_interrupt`,
   `chat_reply_permission`, `chat_close`), `launch.rs` and `launch_book.rs` (the launch with a support
   process: `chat_stage_launch`, `chat_launch_command`, `prepare_launch`, `release_launch`;
@@ -688,13 +695,25 @@ writes from outside never takes it.
   text and not by its id, because ids can change in the `Snapshot` after a reconnection, then gives the
   last text of the turn exactly once. If the chat closes it waits 30 s for it to reopen. Dropping or
   cancelling the watch removes the watcher.
-- *Never into a dialog* (`terminal_gate.rs`). For some agents a message is keystrokes in the terminal, and
-  an Enter could approve a permission. `send_from_afar` refuses when a hook said the agent waits for an
-  answer, a request is held, or a permission or question card is open. `on_permission_request` does the opposite
-  check: it lets a write already started finish (at most 5 s) before the agent shows its dialog. A start
-  that waits (`hub/startup.rs`) closes the same gate, and `wait_to_send` refuses at once instead of waiting
-  its 20 s. Until the session is ready the hub also refuses what the window would type there (a message,
-  an interruption, a change of model, effort, or mode).
+- *Never into a dialog* (`hub/dialogs.rs`, `terminal_gate.rs`, `dialogs.rs`). For some agents
+  (`ChatFeatures::types_in_terminal`) a message is keystrokes in the terminal, and its Enter could answer a dialog.
+  One check, `ChatHub::enter_terminal`, guards everything the app types: the messages of the chat, those from afar,
+  and the changes of model, effort, and mode. It refuses when a dialog is open in the terminal, a request is held,
+  or a permission or question card is open. An agent that receives messages another way isn't stopped.
+  - *A dialog belongs to a tool call* (`OpenDialogs`). The hooks say which call starts, asks, and ends
+    (`HookEvents::call_mark`, `HookEvent::call`: an id and a fingerprint, never the content). The dialog ends only
+    with a proof about that call: its end, an answer the app delivered, or its outcome in the history
+    (`ChatSession::has_outcome`). The end of the turn, the wait for a message, and the end of the session close
+    the rest; the dialogs of a background sub-agent outlive the turn. A key, another tool that ends, text, or time
+    prove nothing.
+  - *A refusal in the terminal* may fire no hook. After a key with a dialog open, `dialog_watch.rs` looks for the
+    outcome in the history a few times, 700 ms apart; so do the opening of the chat and a send about to be refused.
+  - *Limits.* A tool approved in the terminal keeps the block until it ends, because its end is the proof. A dialog
+    without a call (a form of an MCP server) ends with the turn. The chat says so, and the pane and Stop stay available.
+  - `on_permission_request` does the opposite check: it lets a write already started finish (at most 5 s) before the
+    agent shows its dialog.
+  - A start that waits (`hub/startup.rs`) refuses in the same place, for every agent, and `wait_to_send` refuses at
+    once instead of waiting its 20 s. Until the session is ready the hub also refuses an interruption.
 
 ### `ipc/` — the agent notification channel
 

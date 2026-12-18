@@ -11,6 +11,7 @@ import { chatKeeper } from "../../app/chatKeeper";
 import { loadProject } from "../../app/project";
 import { chatBlocks } from "../../lib/chatBlocks";
 import { chatProposalKey, chatTimeline, sessionProposals } from "../../lib/chatProposals";
+import { dialogState } from "../../lib/chatDialog";
 import { turnTotals } from "../../lib/chatUsage";
 import { composerPlaceholder, sessionMode } from "../../lib/chatComposer";
 import type { ChatControls } from "../../lib/tauri";
@@ -20,7 +21,7 @@ import { cn } from "../../lib/utils";
 import { queueStore } from "../../stores/queue";
 import { projectsStore } from "../../stores/project";
 import { runtimeStore } from "../../stores/tabRuntime";
-import { isAnswering } from "../../stores/terminalPeek";
+import { isAnswering, peekOf, terminalPeekStore } from "../../stores/terminalPeek";
 import { workspacesStore } from "../../stores/workspaces";
 import { Button } from "../ui/button";
 import ChatComposer from "./ChatComposer";
@@ -176,11 +177,19 @@ export default function ChatView({
   const startup = useStore(runtimeStore, (s) => s[tabId]?.startup);
   // Cio' a cui si risponde da una scheda non va cercato nel terminale, e cosi' un dialogo di avvio riconosciuto.
   const questions = useChatQuestions(tabId, workspaceId, chat, features);
-  // Non tutti gli agenti avvisano di una domanda: se il turno è in corso basta la sua scheda.
-  const unanswerable = (awaitingAnswer || (working && questions.inTerminal)) && !questions.answerHere;
+  const typesInTerminal = features?.types_in_terminal === true;
+  const answering = useStore(terminalPeekStore, (s) => isAnswering(peekOf(s, tabId)));
+  const dialog = dialogState({
+    typesInTerminal,
+    dialogOpen: chat.dialogOpen,
+    agentWaits: awaitingAnswer,
+    working,
+    questionInTerminal: questions.inTerminal,
+    answerHere: questions.answerHere,
+    answering,
+  });
   const stuck = startup?.kind === "waiting" && startup.dialog === null;
-  const peek = useTerminalPeek(tabId, !prelaunch && (unanswerable || stuck), chat.byId);
-  const awaitingTerminal = unanswerable || isAnswering(peek);
+  const peek = useTerminalPeek(tabId, !prelaunch && (dialog.inTerminal || stuck), typesInTerminal, chat.byId);
   const onShowChanges = info?.onShowChanges;
   const onOpenFile = info?.onOpenFile;
 
@@ -246,8 +255,10 @@ export default function ChatView({
       prelaunch={prelaunch}
       ready={prelaunch || status === "ready"}
       closed={chat.closed || startup?.kind === "ended"}
-      awaitingTerminal={awaitingTerminal}
+      awaitingTerminal={dialog.awaitingTerminal}
       awaitingReply={questions.awaitingReply}
+      awaitingCard={dialog.awaitingCard}
+      dialogOpen={chat.dialogOpen}
       working={working}
       focused={focused && active}
       placeholder={composerPlaceholder(agentName, info?.workerTitle ?? null)}
@@ -262,7 +273,8 @@ export default function ChatView({
         startup={startup}
         closed={chat.closed}
         closedReason={chat.closedReason}
-        awaitingTerminal={awaitingTerminal}
+        awaitingTerminal={dialog.awaitingTerminal}
+        maybeAnswered={dialog.maybeAnswered}
         peekOpen={peek.open}
         announcement={questions.announcement}
       />

@@ -209,6 +209,7 @@ pub fn close_all_on_exit(app: &AppHandle) {
 pub async fn pty_write(app: AppHandle, pty: State<'_, PtyState>, session_id: u32, data: String) -> Result<(), String> {
     let (writer, tab_id) =
         pty.registry.lock().unwrap().writer(session_id).ok_or_else(|| "sessione non trovata".to_string())?;
+    crate::chat::on_terminal_input(&app, &tab_id);
     // Invio nel terminale di un worker che aspettava l'utente: ha risposto.
     if data.contains('\r') {
         tauri::async_runtime::spawn_blocking(move || crate::automation::user_input(&app, &tab_id));

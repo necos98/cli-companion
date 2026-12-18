@@ -10,6 +10,7 @@ mod diff;
 mod frame;
 mod mapping;
 mod messages;
+mod outcomes;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -30,7 +31,7 @@ impl ChatBridge for ClaudeCode {
     /// A permessi e domande si risponde dalle card che l'hub crea per i loro
     /// hook (vedi `HookEvents::permission_output` e `question_output`).
     fn features(&self) -> ChatFeatures {
-        ChatFeatures { permission_reply: true, question_reply: true, interrupt: true }
+        ChatFeatures { permission_reply: true, question_reply: true, interrupt: true, types_in_terminal: true }
     }
 
     fn hook_frame(&self, raw: &str) -> Option<Value> {

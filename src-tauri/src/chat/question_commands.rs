@@ -35,7 +35,12 @@ pub fn on_question_request(
     let hub = app.state::<ChatHub>();
     // Vale anche se non si risponde da qui: fra poco l'agente apre il suo dialogo.
     hub.settle_writes(tab_id);
-    hub.ask_question(tab_id, &payload.agent, request?, QUESTION_WAIT, abandoned)
+    let reply = hub.ask_question(tab_id, &payload.agent, request?, QUESTION_WAIT, abandoned)?;
+    // Un hook che non aspetta piu' non consegna la risposta: il dialogo resta nel terminale.
+    if !abandoned() {
+        hub.dialog_answered(tab_id, payload.call.as_ref());
+    }
+    Some(reply)
 }
 
 /// Risponde a una domanda della chat.

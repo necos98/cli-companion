@@ -231,6 +231,13 @@ pub trait ChatSession: Send + Sync {
     /// ripristinato che riparte con `--resume`). Di base non fa nulla.
     fn on_transcript(&self, _path: &str) {}
 
+    /// La chiamata `call` (`ToolCallMark::id`) ha gia' un esito nella storia della sessione?
+    /// Serve per le risposte che nessun hook segnala, come un rifiuto dato nel terminale.
+    /// Puo' leggere un file. Nel dubbio `false`: il suo dialogo resta aperto.
+    fn has_outcome(&self, _call: &str) -> bool {
+        false
+    }
+
     /// Chiude la sorgente. Idempotente.
     fn close(&self);
 }

@@ -1,6 +1,7 @@
 //! Contratto degli eventi hook: come l'agente avvisa l'app (sessione avviata,
 //! finita, in attesa di una risposta) e che dettagli porta con se'.
 
+use super::tool_calls::ToolCallMark;
 use crate::chat::{QuestionReply, QuestionRequest};
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,9 @@ pub struct HookEvent {
     /// Solo `question`: cosa chiede, se si puo' mostrare e rispondere dalla chat
     /// (`chat::check_request`). Assente = lo chiede il terminale dell'agente.
     pub question: Option<QuestionRequest>,
+    /// Solo `permission-request` e `question`: la chiamata che aspetta l'utente, se l'agente
+    /// la sa riconoscere negli altri hook (`HookEvents::call_mark`).
+    pub call: Option<ToolCallMark>,
 }
 
 /// Decisione dell'utente su una richiesta di permesso, in forma neutra: viaggia
@@ -97,6 +101,14 @@ pub trait HookEvents: Sync {
     /// Normalizza lo stdin grezzo dell'hook. Tollerante: un input malformato
     /// da' un evento senza dettagli, mai un errore.
     fn normalize(&self, kind: HookEventKind, raw: &str) -> HookEvent;
+
+    /// La chiamata a uno strumento che un hook della chat (`--notify chat`) dice cominciata o
+    /// finita, anche quando non ha un frame da mostrare: e' la prova che un suo dialogo non
+    /// aspetta piu'. `None` (il default) = l'hook non riguarda una chiamata, o l'agente non
+    /// le sa riconoscere.
+    fn call_mark(&self, _raw: &str) -> Option<ToolCallMark> {
+        None
+    }
 
     /// Riga da scrivere su stdout dell'hook di fine turno perche' l'agente
     /// prosegua invece di fermarsi.

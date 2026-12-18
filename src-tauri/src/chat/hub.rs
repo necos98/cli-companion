@@ -8,9 +8,11 @@
 
 mod afar;
 mod asking;
+mod dialogs;
 mod live;
 mod startup;
 
+use super::dialogs::OpenDialogs;
 use super::held::HeldDesk;
 use super::launch_book::LaunchBook;
 use super::limits::{MAX_SEND_BYTES, MAX_TRANSCRIPT_HINTS, MAX_TRANSCRIPT_PATH_BYTES};
@@ -94,6 +96,7 @@ impl ChatHub {
         let tab_id = ctx.tab_id.clone();
         if let Some(existing) = self.tab(&tab_id) {
             if existing.agent_id == agent_id && !lock(&existing.live.state).is_closed() {
+                self.find_outcomes(&tab_id);
                 existing.live.attach(output);
                 return Ok(existing.features);
             }
@@ -107,6 +110,8 @@ impl ChatHub {
             displaced.shut_down();
         }
         self.afar.watchers.reopened(&tab_id);
+        // Con la chat chiusa nessuno poteva cercare la risposta data nel terminale.
+        self.find_outcomes(&tab_id);
         Ok(tab.features)
     }
 
@@ -118,31 +123,25 @@ impl ChatHub {
     /// fase 4a: chat. Invia un messaggio con i suoi allegati (gia' nella
     /// cartella della sessione): il testo puo' mancare se c'e' almeno un allegato.
     pub fn send_message(&self, tab_id: &str, message: OutgoingMessage) -> Result<(), String> {
-        if message.text.trim().is_empty() && message.attachments.is_empty() {
-            return Err("Il messaggio e' vuoto".to_string());
-        }
-        if message.text.len() > MAX_SEND_BYTES {
-            return Err(format!("Il messaggio e' troppo lungo (massimo {} KiB)", MAX_SEND_BYTES / KIB));
-        }
-        let tab = self.writable_tab(tab_id)?;
-        tab.session.send_message(message).map_err(|e| format!("invio del messaggio non riuscito: {e}"))
+        let (tab, _writing) = self.enter_terminal(tab_id).map_err(|e| e.to_string())?;
+        deliver(&tab, message)
     }
 
     /// fase 4a: chat. Cambia il modello della sessione (gia' validato dal chiamante).
     pub fn set_model(&self, tab_id: &str, model: &str) -> Result<(), String> {
-        let tab = self.writable_tab(tab_id)?;
+        let (tab, _writing) = self.enter_terminal(tab_id).map_err(|e| e.to_string())?;
         tab.session.set_model(model).map_err(|e| format!("cambio di modello non riuscito: {e}"))
     }
 
     /// fase 4a: chat. Cambia il ragionamento della sessione (gia' validato dal chiamante).
     pub fn set_effort(&self, tab_id: &str, effort: Effort) -> Result<(), String> {
-        let tab = self.writable_tab(tab_id)?;
+        let (tab, _writing) = self.enter_terminal(tab_id).map_err(|e| e.to_string())?;
         tab.session.set_effort(effort).map_err(|e| format!("cambio di ragionamento non riuscito: {e}"))
     }
 
     /// fase 4a: chat. Cambia la modalita' di permesso della sessione.
     pub fn set_mode(&self, tab_id: &str, mode: PermissionMode) -> Result<(), String> {
-        let tab = self.writable_tab(tab_id)?;
+        let (tab, _writing) = self.enter_terminal(tab_id).map_err(|e| e.to_string())?;
         tab.session.set_mode(mode).map_err(|e| format!("cambio di modalità non riuscito: {e}"))
     }
 
@@ -153,7 +152,7 @@ impl ChatHub {
 
     /// Interrompe il turno in corso, se l'agente lo permette.
     pub fn interrupt(&self, tab_id: &str) -> Result<(), String> {
-        let tab = self.writable_tab(tab_id)?;
+        let tab = self.writable_tab(tab_id).map_err(|e| e.to_string())?;
         if !tab.features.interrupt {
             return Err("L'agente non permette di interrompere dalla chat".to_string());
         }
@@ -279,7 +278,7 @@ impl ChatHub {
         lock(&self.hints).remove(tab_id);
         self.held.forget_tab(tab_id);
         self.startups.forget(tab_id);
-        self.afar.gate.set_dialog(tab_id, false);
+        self.afar.gate.dialogs(tab_id, OpenDialogs::clear);
         self.afar.watchers.forget(tab_id);
     }
 
@@ -349,6 +348,23 @@ impl ChatHub {
     }
 }
 
+fn check_message(message: &OutgoingMessage) -> Result<(), String> {
+    if message.text.trim().is_empty() && message.attachments.is_empty() {
+        return Err("Il messaggio e' vuoto".to_string());
+    }
+    if message.text.len() > MAX_SEND_BYTES {
+        return Err(format!("Il messaggio e' troppo lungo (massimo {} KiB)", MAX_SEND_BYTES / KIB));
+    }
+    Ok(())
+}
+
+/// Consegna il messaggio alla sessione. Chi chiama ha gia' il permesso di scrivere
+/// (`enter_terminal`).
+fn deliver(tab: &ChatTab, message: OutgoingMessage) -> Result<(), String> {
+    check_message(&message)?;
+    tab.session.send_message(message).map_err(|e| format!("invio del messaggio non riuscito: {e}"))
+}
+
 fn run(tab: &ChatTab, command: ChatCommand, what: &str) -> Result<(), String> {
     tab.session.send(command).map_err(|e| format!("{what} non riuscito: {e}"))
 }
@@ -356,7 +372,8 @@ fn run(tab: &ChatTab, command: ChatCommand, what: &str) -> Result<(), String> {
 /// Apre la sorgente e ne allinea lo stato: la sessione e' la fonte di verita'
 /// del primo `Snapshot`.
 fn open_tab(bridge: &dyn ChatBridge, agent_id: &str, ctx: ChatContext, afar: Afar) -> Result<ChatTab, String> {
-    let live = Arc::new(Live::new(ctx.tab_id.clone(), afar));
+    let features = bridge.features();
+    let live = Arc::new(Live::new(ctx.tab_id.clone(), afar, features.types_in_terminal));
     let sink = {
         let live = Arc::clone(&live);
         ChatSink::new(move |event| live.dispatch(event))
@@ -370,5 +387,5 @@ fn open_tab(bridge: &dyn ChatBridge, agent_id: &str, ctx: ChatContext, afar: Afa
         }
     };
     live.dispatch(ChatEvent::Snapshot { items });
-    Ok(ChatTab { agent_id: agent_id.to_string(), session, features: bridge.features(), live })
+    Ok(ChatTab { agent_id: agent_id.to_string(), session, features, live })
 }

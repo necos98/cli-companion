@@ -162,6 +162,7 @@ mod tests {
             tool_summary_complete: false,
             chat: None,
             question: None,
+            call: None,
         }
     }
 

@@ -15,9 +15,18 @@ export interface ChatViewState {
   /** La sorgente e' terminata: l'elenco resta leggibile. */
   closed: boolean;
   closedReason: string | null;
+  /** L'agente e' fermo su un dialogo, nel terminale o come scheda: lo dice il backend. */
+  dialogOpen: boolean;
 }
 
-export const EMPTY_CHAT: ChatViewState = { order: [], byId: {}, closed: false, closedReason: null, usage: null };
+export const EMPTY_CHAT: ChatViewState = {
+  order: [],
+  byId: {},
+  closed: false,
+  closedReason: null,
+  usage: null,
+  dialogOpen: false,
+};
 
 const has = (byId: Record<string, ChatItem>, id: string): boolean => Object.prototype.hasOwnProperty.call(byId, id);
 
@@ -67,6 +76,8 @@ export function applyChatEvent(state: ChatViewState, event: ChatEvent): ChatView
       return appendText(state, event.id, event.delta);
     case "remove":
       return remove(state, event.id);
+    case "dialog-changed":
+      return state.dialogOpen === event.open ? state : { ...state, dialogOpen: event.open };
     case "closed":
       return close(state, event.reason);
   }

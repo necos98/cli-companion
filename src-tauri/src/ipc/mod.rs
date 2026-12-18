@@ -12,7 +12,8 @@
 //! GUI, che emette l'evento Tauri `agent-event` verso il frontend. L'evento
 //! `chat` e' a parte: porta un frame compatto (`ChatBridge::hook_frame`) che
 //! va solo alla chat del tab, mai al frontend ne' all'automazione, e la sua
-//! consegna e' a best effort (un errore non fa uscire l'hook con un errore).
+//! consegna e' a best effort (un errore non fa uscire l'hook con un errore). Puo' portare
+//! anche, o soltanto, la chiamata che comincia o finisce (`HookEvents::call_mark`).
 //!
 //! Il listener risponde a ogni notifica con una riga JSON (`{}`,
 //! `{"block":"<motivo>"}`, `{"permission":{"behavior":..}}` oppure
@@ -60,4 +61,4 @@ pub use client::{app_port, rpc_call, run_chat_relay, run_notify};
 pub(crate) use client::{PERMISSION_REPLY_TIMEOUT, QUESTION_REPLY_TIMEOUT};
 pub use server::*;
 pub use wire::{is_valid_tab_id, NotifyPayload, RpcRequest, RpcResponse, PORT_ENV, SESSION_ENV, TOKEN_ENV};
-pub(crate) use wire::{EVENT_CHAT, EVENT_NEEDS_INPUT};
+pub(crate) use wire::{EVENT_CHAT, EVENT_FINISHED, EVENT_NEEDS_INPUT, EVENT_SESSION_END, EVENT_SESSION_START};
