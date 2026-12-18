@@ -13,7 +13,7 @@ import AutomationPage from "./settings/AutomationPage";
 import DeliveryPage from "./settings/DeliveryPage";
 import RepoPage from "./settings/RepoPage";
 import SaveStatus from "./settings/SaveStatus";
-import { rowSelectClass } from "./settings/shared";
+import WorkspaceSelect from "./settings/WorkspaceSelect";
 import { closeSettings } from "../app/actions/settings";
 import { resetSaveStatus } from "../app/actions/settingsSave";
 import { useStore } from "../hooks/useStore";
@@ -84,8 +84,6 @@ export default function SettingsDialog() {
   const ids = useMemo(() => list.map((w) => w.id), [list]);
   const workspaceId = resolveWorkspaceId(requestedWorkspaceId ?? viewed ?? undefined, ids);
   const workspace = list.find((w) => w.id === workspaceId);
-  const active = useMemo(() => list.filter((w) => !w.archived), [list]);
-  const archived = useMemo(() => list.filter((w) => w.archived), [list]);
 
   // Ogni apertura riparte senza la conferma dell'ultimo salvataggio.
   useEffect(() => {
@@ -149,31 +147,7 @@ export default function SettingsDialog() {
               ))}
             </div>
 
-            {scope === "workspace" && (
-              <select
-                value={workspace?.id ?? ""}
-                disabled={list.length === 0}
-                onChange={(e) => goTo(tab, e.target.value)}
-                aria-label="Workspace"
-                className={cn(rowSelectClass, "mb-2 w-full")}
-              >
-                {list.length === 0 && <option value="">Nessun workspace</option>}
-                {active.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-                {archived.length > 0 && (
-                  <optgroup label="Archiviati">
-                    {archived.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            )}
+            {scope === "workspace" && <WorkspaceSelect value={workspaceId} onChange={(id) => goTo(tab, id)} />}
 
             {pagesOf(scope).map((page) => (
               <button
