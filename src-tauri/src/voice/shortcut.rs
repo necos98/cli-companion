@@ -16,6 +16,8 @@ const EVENT: &str = "voice-shortcut";
 /// La scorciatoia globale e' stata premuta o rilasciata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
+// Altrove nessuno la manda, ma l'interfaccia ne usa il tipo.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct VoiceShortcut {
     pub pressed: bool,
 }
