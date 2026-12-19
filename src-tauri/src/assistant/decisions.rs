@@ -2,11 +2,12 @@
 //! agisce, e serve due volte: quando il modello chiede e quando l'utente conferma. Se fra le
 //! due letture qualcosa e' cambiato non si esegue nulla.
 
-use super::events::AssistantRequest;
+use super::events::{AssistantProposedTask, AssistantRequest};
 use super::port::AssistantPort;
+use super::summary::summary;
 use super::ui::{AssistantLaunch, AssistantLaunchPlan, AssistantUiAction, AssistantUiReply};
 use crate::automation::QuestionRef;
-use crate::board::{Proposal, TaskStatus};
+use crate::board::{Proposal, TaskSpec, TaskStatus};
 use crate::control::{
     deliver, find_proposal, find_question, find_session, fingerprint, readiness, NotSent, RemoteSession,
 };
@@ -17,6 +18,9 @@ use std::borrow::Cow;
 const LINES_MAX: usize = 12;
 /// Caratteri del testo di un task mostrati in una proposta.
 const TASK_TEXT_MAX: usize = 400;
+/// Task di una proposta letti con la sintesi: con di piu' la lettura supererebbe la scadenza della
+/// richiesta, e si sentono solo i titoli.
+const SUMMARIZED_MAX: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalChoice {
@@ -32,6 +36,20 @@ pub enum Decision {
     ResumeQueue { workspace_id: String },
     DecideProposal { workspace_id: String, id: String, choice: ProposalChoice },
     OpenSession { workspace_id: String, launch: AssistantLaunch, text: Option<String> },
+}
+
+impl Decision {
+    /// Su una proposta vale una decisione sola: una nuova prende il posto di quella aperta, o la
+    /// voce leggerebbe prima la vecchia e "conferma" farebbe il contrario di cio' che si e' chiesto.
+    pub fn replaces(&self, open: &Self) -> bool {
+        match (self, open) {
+            (
+                Self::DecideProposal { workspace_id, id, .. },
+                Self::DecideProposal { workspace_id: open_workspace, id: open_id, .. },
+            ) => workspace_id == open_workspace && id == open_id,
+            _ => false,
+        }
+    }
 }
 
 /// Cosa legge l'utente, e l'impronta di cio' da cui dipende.
@@ -154,7 +172,7 @@ fn refused_by_app(error: String) -> Refusal {
 }
 
 fn request(title: &str, recipient: String, context: Option<String>, content: Option<String>) -> AssistantRequest {
-    AssistantRequest { title: title.to_string(), recipient, context, content }
+    AssistantRequest { title: title.to_string(), recipient, context, content, proposed_tasks: None }
 }
 
 fn open_session(app: &dyn AssistantPort, tab_id: &str) -> Result<RemoteSession, Refusal> {
@@ -223,20 +241,39 @@ fn describe_proposal(
         ProposalChoice::Discard => "Scartare la proposta",
     };
     let seen = fingerprint(&(&board.name, &proposal));
-    Ok(Description { request: request(title, board.name, None, Some(proposed_tasks(&proposal))), seen })
+    let request = AssistantRequest {
+        proposed_tasks: Some(proposed_tasks(&proposal)),
+        ..request(title, board.name, None, Some(excerpts(&proposal)))
+    };
+    Ok(Description { request, seen })
 }
 
-fn proposed_tasks(proposal: &Proposal) -> String {
-    listed(proposal.tasks.iter().map(|task| {
+/// Ogni task con l'inizio della sua specifica: i titoli ci sono tutti, perche' si decide su tutti.
+fn excerpts(proposal: &Proposal) -> String {
+    let excerpt = |task: &TaskSpec| {
         let text = clip_with_ellipsis(task.task.trim(), TASK_TEXT_MAX);
-        format!("{}\n{text}", task.title)
-    }))
+        bullet(format!("{}\n{text}", task.title))
+    };
+    proposal.tasks.iter().map(excerpt).collect::<Vec<_>>().join("\n")
+}
+
+fn proposed_tasks(proposal: &Proposal) -> Vec<AssistantProposedTask> {
+    let summarized = proposal.tasks.len() <= SUMMARIZED_MAX;
+    let told = |task: &TaskSpec| AssistantProposedTask {
+        title: task.title.clone(),
+        summary: summarized.then(|| summary(&task.task)).flatten(),
+    };
+    proposal.tasks.iter().map(told).collect()
+}
+
+fn bullet(entry: String) -> String {
+    format!("• {entry}")
 }
 
 /// Un elemento per riga, coi primi `LINES_MAX`.
 fn listed(entries: impl ExactSizeIterator<Item = String>) -> String {
     let more = entries.len().saturating_sub(LINES_MAX);
-    let mut lines: Vec<String> = entries.take(LINES_MAX).map(|entry| format!("• {entry}")).collect();
+    let mut lines: Vec<String> = entries.take(LINES_MAX).map(bullet).collect();
     if more > 0 {
         lines.push(format!("… e altri {more}: guardali nell'app"));
     }

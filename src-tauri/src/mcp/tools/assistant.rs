@@ -119,7 +119,10 @@ fn definition(which: AssistantTool) -> Value {
             &["text"],
         ),
         AssistantTool::DecideProposal => define(
-            &format!("Ask to accept or discard a pending task proposal. {CONFIRMED}"),
+            &format!(
+                "Ask to accept or discard a pending task proposal. A new decision on the same proposal replaces the one \
+                 that still waits for the user. {CONFIRMED}"
+            ),
             json!({
                 "workspace": name(WORKSPACE),
                 "proposal": name("Proposal id from a previous result. Omit if only one is pending."),

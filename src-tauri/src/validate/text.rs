@@ -31,6 +31,16 @@ pub fn is_deceptive(c: char) -> bool {
         )
 }
 
+/// `s` come si legge: righe separate da `\n`, spazi al posto dei tab, e nessun carattere che non si
+/// vede o che inganna.
+pub fn visible_text(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .chars()
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .filter(|c| *c == '\n' || !is_deceptive(*c))
+        .collect()
+}
+
 /// Primi `max` caratteri di `s` (mai in mezzo a un carattere).
 pub fn clip_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()

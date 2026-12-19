@@ -50,7 +50,9 @@ long-running team around your repositories:
 - **Talk to the assistant** (Windows) — press **Parla** in the assistant's panel, or <kbd>Ctrl+Shift+Space</kbd> anywhere in
   the app, then speak and listen by turns without touching anything. Talk over an answer to stop it. Before writing to
   an agent the app reads the request aloud and runs it only if you say "conferma"; "annulla" drops it. If it can't
-  read all of it aloud (a long text, code, links), you confirm it with the buttons in the panel. Your voice
+  read all of it aloud (a long text, code, links), you confirm it with the buttons in the panel. A task proposal is
+  the exception: to accept it, accept it on standby or discard it by voice, you hear the project, the number of tasks, every
+  title and a short summary of each (titles only with more than six tasks), not the full specifications. Your voice
   stays on your PC: only the text reaches the assistant. The title bar shows when the microphone is on and turns it off with a
   click; after two minutes of silence it turns itself off. The first use asks before downloading the components (about 500 MB).
   Choose voice, speed, pause length, hold-to-talk and a shortcut that also works in the background under

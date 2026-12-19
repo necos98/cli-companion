@@ -5,6 +5,7 @@
 //!
 //! Logica pura:
 //! - `names`: da un nome detto a quello vero; `requests`: le richieste aperte;
+//! - `summary`, `outline`: in due frasi, cosa fara' un task proposto;
 //! - `events`, `journal`: la conversazione e i suoi cambiamenti;
 //! - `prompt`: cosa legge il modello; `problems`: i problemi detti all'utente.
 //!
@@ -22,6 +23,7 @@ mod desk;
 mod events;
 mod journal;
 mod names;
+mod outline;
 mod port;
 mod problems;
 mod process;
@@ -31,6 +33,7 @@ mod service;
 mod session;
 mod settings;
 mod state;
+mod summary;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]

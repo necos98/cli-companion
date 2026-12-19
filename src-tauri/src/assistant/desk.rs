@@ -17,6 +17,7 @@ pub(super) const CALLS_MAX: usize = 25;
 const STOPPED: &str = "the user stopped this answer";
 const EXPIRED: &str = "expired, not done";
 const NO_LONGER_VALID: &str = "La richiesta non è più valida.";
+const REPLACED: &str = "Annullata: vale la nuova scelta.";
 const CHANGED: &str = "Nel frattempo qualcosa è cambiato e la richiesta non vale più. Chiedilo di nuovo.";
 
 impl AssistantDesk for AssistantService {
@@ -99,6 +100,10 @@ impl AssistantService {
         }
         let now = self.app.now();
         if !state.requests.already_open(&decision, &description.seen, now) {
+            if let Some(replaced) = state.requests.take_replaced(&decision, now) {
+                let told = Some(REPLACED.to_string());
+                self.settle(state, &replaced.id, AssistantRequestState::Cancelled, told, "replaced by a newer choice");
+            }
             if state.requests.is_full(now) {
                 return Ok(Answer::refused(
                     "too many requests already wait for the user, who has to decide those first",
