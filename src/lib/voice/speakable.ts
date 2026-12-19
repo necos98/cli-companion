@@ -1,6 +1,7 @@
 // Cosa si dice a voce di un testo scritto per essere letto: percorsi, codice, link e simboli non si leggono lettera
 // per lettera. Il testo completo resta nel pannello. Puro.
 
+import { namesDotFolder } from "./dotFolders.ts";
 import { withoutFormatting } from "./formatting.ts";
 
 const CODE_BLOCK = "Il codice è nel pannello.";
@@ -23,24 +24,37 @@ const ONLY_PATH_RE = /^(?:[A-Za-z]:|~)?[\p{L}\p{N}_.@\\/-]+(?::\d+){0,2}$/u;
 const BEFORE_PATH_RE = /^[\s([{"'«“‘`,*_~|>→⇒—–]?$/;
 /** La prima parte di un percorso relativo che può essere un sito: `esempio.it`, `10.0.0.1`. */
 const HOST_RE = /[^.]\.\p{L}[\p{L}\p{N}-]+\.?$|^(?:\d{1,3}\.){3}\d{1,3}$/u;
+/** La prima parte di un percorso relativo che è di certo un indirizzo: `utente@host`, ma non `@scope`. */
+const USER_AT_HOST_RE = /.@/;
+/** La prima parte che non si può tacere: il computer stesso, o un'opzione attaccata al percorso (`-I/usr/lib`). */
+const LOCALHOST_OR_OPTION_RE = /^(?:localhost\.?$|-)/i;
 const SCHEME = "://";
 /** Simboli che cambiano il senso e che a voce non si dicono. */
 const SILENT_SYMBOL_RE = /[*~<>=^\\|]/;
+/** Codice in linea che comincia come un numero negativo: `-1`, `-.5`, `-10px`. Il segno non si dice. */
+const NEGATIVE_NUMBER_RE = /^-\.?\p{N}/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
 
 const withoutPosition = (path: string): string => path.replace(/(?::\d+){1,2}$/, "");
 const isAbsolute = (path: string): boolean => /^(?:[A-Za-z]:|[\\/~.])/.test(path);
 
-/** L'ultima parte di un percorso; "e/o", "24/7" e "1/2" non sono percorsi. */
-function spokenPath(path: string): string {
-  const parts = withoutPosition(path)
+/** Le parti di un percorso che hanno un nome. */
+const namedParts = (path: string): string[] =>
+  withoutPosition(path)
     .split(/[\\/]+/)
     .filter((part) => part !== "" && !/^(?:[A-Za-z]:|~|\.+)$/.test(part));
+
+/** "e/o", "24/7" e "1/2" non sono percorsi: se ne dicono tutte e due le parti. */
+const isPair = (path: string, parts: readonly string[]): boolean =>
+  !isAbsolute(path) && parts.length === 2 && !/[._]/.test(path);
+
+/** L'ultima parte di un percorso, o tutte e due quelle di una coppia. */
+function spokenPath(path: string): string {
+  const parts = namedParts(path);
   const last = parts[parts.length - 1] ?? "";
-  const plain = !isAbsolute(path) && parts.length === 2 && !/[._]/.test(path);
   // Il punto di fine frase resta al suo posto.
   const stop = /\.$/.test(path) ? "." : "";
-  if (plain) return `${parts.join(" ")}${stop === "" || last.endsWith(".") ? "" : stop}`;
+  if (isPair(path, parts)) return `${parts.join(" ")}${stop === "" || last.endsWith(".") ? "" : stop}`;
   return `${words(last.replace(/\.$/, ""))}${stop}`;
 }
 
@@ -48,14 +62,18 @@ function spokenPath(path: string): string {
 function saysPath(path: string, before: string): boolean {
   if (!BEFORE_PATH_RE.test(before) || path.startsWith("\\\\")) return false;
   const parts = withoutPosition(path).split(/[\\/]+/);
-  if (!isAbsolute(path) && HOST_RE.test(parts[0] ?? "")) return false;
+  const first = parts[0] ?? "";
+  if (USER_AT_HOST_RE.test(first) || (!isAbsolute(path) && HOST_RE.test(first))) return false;
+  if (LOCALHOST_OR_OPTION_RE.test(first) && !isPair(path, namedParts(path))) return false;
   const end = parts.filter((part) => part !== "").pop() ?? "";
   return !/^\.{2,}$/.test(end);
 }
 
-/** Restano simboli che non si dicono, tolti la formattazione e i percorsi. */
-const hasSilentSymbols = (prose: string): boolean =>
-  SILENT_SYMBOL_RE.test(withoutFormatting(prose).replace(PATH_RE, " "));
+/** Tolta la formattazione, restano simboli che non si dicono (fuori dai percorsi) o cartelle fatte di soli punti. */
+function hasSilentParts(prose: string): boolean {
+  const content = withoutFormatting(prose);
+  return SILENT_SYMBOL_RE.test(content.replace(PATH_RE, " ")) || namesDotFolder(content);
+}
 
 /** Un nome scritto da programmatori, a parole: `open_turn` → "open turn". */
 function words(name: string): string {
@@ -72,8 +90,14 @@ function spokenCode(code: string): string | null {
   return /^[\p{L}\p{N}_.-]+(?:\(\))?$/u.test(name) ? words(name.replace(/\(\)$/, "")) : null;
 }
 
-/** Il codice in linea è un solo nome o un solo percorso: un comando con dei percorsi ne perde dei pezzi. */
-const saysCode = (code: string): boolean => !/[\\/]/.test(code) || ONLY_PATH_RE.test(code.trim());
+/**
+ * Il codice in linea è un solo nome o un solo percorso: un comando con dei percorsi ne perde dei pezzi, e un numero
+ * negativo il segno.
+ */
+function saysCode(code: string): boolean {
+  const name = code.trim();
+  return /[\\/]/.test(name) ? ONLY_PATH_RE.test(name) : !NEGATIVE_NUMBER_RE.test(name);
+}
 
 export interface Speech {
   /** Il testo da dire; vuoto se non c'è niente da dire. */
@@ -100,7 +124,7 @@ export function toSpeech(text: string): Speech {
     )
     .replace(URL_RE, () => instead(LINK))
     .replace(/`([^`\n]+)`/g, (_, code: string) => say(spokenCode(code) ?? instead(EXPRESSION), saysCode(code)));
-  if (prose.includes(SCHEME) || hasSilentSymbols(prose)) whole = false;
+  if (prose.includes(SCHEME) || hasSilentParts(prose)) whole = false;
 
   const spoken = prose
     .replace(PATH_RE, (path, offset: number) => say(spokenPath(path), saysPath(path, prose.charAt(offset - 1))))

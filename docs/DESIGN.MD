@@ -1964,7 +1964,7 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 | `turns.ts` | the user's turns as the engine hears them, in order, each with its own data until it ends |
 | `ear.ts`, `uplink.ts` | when the microphone's audio reaches the engine; one send at a time, with a limit on what waits |
 | `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
-| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
+| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `dotFolders.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
 | `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
 
 - *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
@@ -1982,9 +1982,15 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
   text, reports whether something was left out: a part with nothing to read, or a generic word in place of code, a link or
   an identifier; `reader.ts` adds the cut of a long text. These count as left out too, though the app still reads what it can:
   - *a command*: inline code that is more than one name or one path;
+  - *a negative number* in inline code (`-1`, `-0.5`, `-10px`), because the sign isn't said; an option (`--force`) is;
   - *an address*: any `scheme://`, a path glued to what comes before it (`user@host:path`, `$HOME/a`), a network folder
-    (`\\server\share`), a relative path whose first part looks like a domain (`example.com/a`, even if it's a folder);
+    (`\\server\share`), a relative path whose first part looks like a domain (`example.com/a`, even if it's a folder),
+    contains an `@` that isn't its first character (`user@host/a`, but not `@scope/name`) or is `localhost`;
+  - *an option glued to a path* (`-I/usr/lib/x`), when only the last part is read; the same holds for `localhost`, since
+    `localhost/a` is read in full;
   - *a path that climbs* (`dist/..`), because the part read isn't where it ends;
+  - *the current or the parent folder* written alone, `.` or `..`, wherever it is (`dotFolders.ts`): the voice doesn't
+    pronounce the dots. The full stop after a word and an ellipsis are punctuation; when in doubt, it's a folder;
   - *a symbol*: `*`, `~`, `<`, `>`, `=`, `^`, `\` or `|` that isn't Markdown formatting (`formatting.ts`; when in doubt, it
     isn't).
 
