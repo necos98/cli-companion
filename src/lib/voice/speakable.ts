@@ -36,6 +36,8 @@ const SCHEME = "://";
 const PATH_SIGNS_RE = /[\\~]/g;
 /** Codice in linea che comincia come un numero negativo: `-1`, `-.5`, `-10px`. Il segno non si dice. */
 const NEGATIVE_NUMBER_RE = /^-\.?\p{N}/u;
+/** Le lettere attaccate al numero dopo i due punti: il `ab` di `a/b:3ab`. */
+const GLUED_RE = /^\w*/;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
 
 /** I trattini bassi attorno a un nome: in Markdown sono un grassetto o un corsivo, e a voce non si dicono. */
@@ -58,20 +60,27 @@ function spokenEnd(path: string): string {
   return `${words(last.replace(/\.$/, ""))}${stop}`;
 }
 
-/** La prima parte di `path`, così com'è scritta, dice che è un indirizzo o un'opzione, e non se ne sente la fine. */
-function startsElsewhere(path: string, first: string): boolean {
+/**
+ * La prima parte di `path`, così com'è scritta, dice che è un indirizzo o un'opzione, e non se ne sente la fine. `after`
+ * lo segue.
+ */
+function startsElsewhere(path: string, first: string, after: string): boolean {
   if (USER_AT_HOST_RE.test(first) || (!isAbsolute(path) && HOST_RE.test(first))) return true;
-  // Con un punto, anche solo in fondo, `localhost/a.` può essere un indirizzo: nel dubbio lo è.
-  return LOCALHOST_OR_OPTION_RE.test(first) && (path.includes(".") || spokenPair(path) === null);
+  // Con un punto, anche solo in fondo, `localhost/a.` e `localhost/a:80.` possono essere indirizzi: nel dubbio lo sono.
+  const dotted = path.includes(".") || after.startsWith(".");
+  return LOCALHOST_OR_OPTION_RE.test(first) && (dotted || spokenPair(path) === null);
 }
 
-/** È un percorso vero, e se ne dice la fine: non un indirizzo, e non uno che risale (`a/..`). `before` lo precede. */
-function saysPath(path: string, before: string): boolean {
+/**
+ * È un percorso vero, e se ne dice la fine: non un indirizzo, e non uno che risale (`a/..`). `before` lo precede,
+ * `after` lo segue.
+ */
+function saysPath(path: string, before: string, after: string): boolean {
   if (!BEFORE_PATH_RE.test(before) || path.startsWith("\\\\")) return false;
   const parts = withoutPosition(path).split(/[\\/]+/);
   const first = parts[0] ?? "";
   // Un trattino basso può essere del nome o di un corsivo: basta che una delle due letture sia un indirizzo.
-  if ([first, withoutOuterUnderscores(first)].some((name) => startsElsewhere(path, name))) return false;
+  if ([first, withoutOuterUnderscores(first)].some((name) => startsElsewhere(path, name, after))) return false;
   const end = parts.filter((part) => part !== "").pop() ?? "";
   return !/^\.{2,}$/.test(withoutOuterUnderscores(end));
 }
@@ -156,12 +165,17 @@ export function toSpeech(text: string): Speech {
   const spoken = prose
     .replace(PATH_RE, (path, offset: number) => {
       const end = spokenEnd(path);
+      const after = prose.slice(offset + path.length);
       // Un indirizzo, o un percorso che finisce con dei soli segni: al più è una coppia, ma qualcosa non si sente.
-      if (!saysPath(path, prose.charAt(offset - 1)) || !AUDIBLE_RE.test(end)) return instead(spokenPair(path) ?? end);
+      if (!saysPath(path, prose.charAt(offset - 1), after) || !AUDIBLE_RE.test(end)) {
+        return instead(spokenPair(path) ?? end);
+      }
       const group = spokenGroup(path, (index) => emphasis.has(offset + index));
       if (group === null) return end;
-      // Un identificativo attaccato a un nome (`xaBcdef12`) si riconosce solo con le parole staccate, come in `end`.
-      return end.search(HEX_RE) === -1 ? group : instead(group);
+      // Un identificativo attaccato a un nome (`xaBcdef12`) si riconosce solo con le parole staccate, come in `end`; uno
+      // interrotto dai due punti (`bcde1:3ab`) solo senza il numero che li segue.
+      const names = [end, `${end}${GLUED_RE.exec(after)?.[0] ?? ""}`];
+      return names.some((name) => name.search(HEX_RE) !== -1) ? instead(group) : group;
     })
     .replace(HEX_RE, () => instead(FINGERPRINT))
     .replace(EMOJI_RE, "")
