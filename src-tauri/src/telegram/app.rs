@@ -147,7 +147,7 @@ pub fn init(app: &tauri::App) {
     }
     app.manage(service.clone());
     handle.state::<ChatHub>().set_remote_approver(Arc::new(Approver(service.clone())));
-    automation::set_observer(handle, Box::new(Observer { app: handle.clone(), service: service.clone() }));
+    automation::add_observer(handle, Box::new(Observer { app: handle.clone(), service: service.clone() }));
     if service.is_configured() {
         tauri::async_runtime::spawn_blocking(move || service.start_saved());
     }

@@ -116,9 +116,3 @@ export function createReader(items: readonly AssistantItem[]) {
 }
 
 export type Reader = ReturnType<typeof createReader>;
-
-/** La prima richiesta che aspetta l'utente. */
-export function openRequest(items: readonly AssistantItem[]) {
-  return items.find((item) => item.kind === "request" && item.state === "open") as
-    Extract<AssistantItem, { kind: "request" }> | undefined;
-}

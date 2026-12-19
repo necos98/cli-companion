@@ -1,6 +1,7 @@
 //! Le richieste che aspettano la conferma dell'utente (puro). Una conferma vale per una
 //! richiesta, una volta sola, e scade. Il modello puo' solo aggiungerne: le toglie l'utente
-//! dal pannello, o il tempo.
+//! dal pannello, o il tempo. Quelle aperte dall'app cadono anche quando la loro proposta viene
+//! decisa altrove.
 
 use super::decisions::Decision;
 
@@ -17,6 +18,8 @@ pub struct Pending {
     /// L'impronta di cio' che l'utente legge: se cambia, la conferma decade.
     pub seen: String,
     pub expires_at: i64,
+    /// L'ha aperta l'app per annunciare una proposta, non il modello.
+    pub announced: bool,
 }
 
 #[derive(Default)]
@@ -43,8 +46,30 @@ impl Requests {
 
     /// Toglie la richiesta ancora aperta di cui `decision` prende il posto.
     pub fn take_replaced(&mut self, decision: &Decision, now: i64) -> Option<Pending> {
-        let at = self.0.iter().position(|p| p.expires_at > now && decision.replaces(&p.decision))?;
+        let at = self.rival_at(decision, now)?;
         Some(self.0.swap_remove(at))
+    }
+
+    /// Su cio' che `decision` decide c'e' gia' una scelta davanti all'utente.
+    pub fn has_rival(&self, decision: &Decision, now: i64) -> bool {
+        self.rival_at(decision, now).is_some()
+    }
+
+    fn rival_at(&self, decision: &Decision, now: i64) -> Option<usize> {
+        self.0.iter().position(|p| p.expires_at > now && decision.replaces(&p.decision))
+    }
+
+    /// Toglie gli annunci delle proposte di `workspace_id` che non sono piu' da decidere.
+    pub fn take_decided(&mut self, workspace_id: &str, is_pending: impl Fn(&str) -> bool) -> Vec<Pending> {
+        let is_decided = |pending: &Pending| match &pending.decision {
+            Decision::DecideProposal { workspace_id: of, id, .. } => {
+                pending.announced && of == workspace_id && !is_pending(id)
+            }
+            _ => false,
+        };
+        let (decided, open) = std::mem::take(&mut self.0).into_iter().partition(is_decided);
+        self.0 = open;
+        decided
     }
 
     pub fn add(&mut self, pending: Pending) {
@@ -74,7 +99,7 @@ mod tests {
 
     fn pending(id: &str, expires_at: i64) -> Pending {
         let decision = Decision::ResumeQueue { workspace_id: id.into() };
-        Pending { id: id.into(), decision, seen: "visto".into(), expires_at }
+        Pending { id: id.into(), decision, seen: "visto".into(), expires_at, announced: false }
     }
 
     #[test]
@@ -114,8 +139,28 @@ mod tests {
         assert_eq!(requests.take_replaced(&decide("p2", ProposalChoice::Discard), 0), None);
         assert_eq!(requests.take_replaced(&pending("1", 0).decision, 0), None);
         assert_eq!(requests.take_replaced(&discard, 100), None, "scaduta");
+        assert!(requests.has_rival(&discard, 0) && !requests.has_rival(&discard, 100));
         assert_eq!(requests.take_replaced(&discard, 0).map(|p| p.id), Some("2".into()));
         assert_eq!(requests.take("2", 0), Taken::Unknown);
+    }
+
+    #[test]
+    fn only_the_announcement_of_a_decided_proposal_is_taken() {
+        let decide = |workspace: &str, id: &str| Decision::DecideProposal {
+            workspace_id: workspace.into(),
+            id: id.into(),
+            choice: ProposalChoice::Accept,
+        };
+        let announced = |id: &str, decision| Pending { decision, announced: true, ..pending(id, 100) };
+        let mut requests = Requests::default();
+        requests.add(announced("decisa", decide("w", "p1")));
+        requests.add(announced("da decidere", decide("w", "p2")));
+        requests.add(announced("di un altro workspace", decide("altro", "p1")));
+        requests.add(Pending { decision: decide("w", "p1"), ..pending("chiesta al modello", 100) });
+        requests.add(pending("w", 100));
+        let decided = requests.take_decided("w", |id| id == "p2");
+        assert_eq!(decided.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["decisa"]);
+        assert_eq!(requests.0.len(), 4);
     }
 
     #[test]

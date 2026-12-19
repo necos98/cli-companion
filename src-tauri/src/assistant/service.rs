@@ -21,8 +21,8 @@ const STOP_GRACE: Duration = Duration::from_secs(3);
 /// Dopo quanto si chiude una sessione che nessuno usa.
 const IDLE_LIMIT: Duration = Duration::from_secs(15 * 60);
 
-const CLOSING: &str = "L'app si sta chiudendo.";
-const NOT_ENABLED: &str = "L'assistente non è attivo.";
+pub(super) const CLOSING: &str = "L'app si sta chiudendo.";
+pub(super) const NOT_ENABLED: &str = "L'assistente non è attivo.";
 const BUSY: &str = "Aspetta la risposta, o interrompila.";
 
 pub struct AssistantService {

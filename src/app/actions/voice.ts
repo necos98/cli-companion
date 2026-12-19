@@ -8,11 +8,14 @@ import type { VoiceStatus } from "../../bindings/VoiceStatus";
 import { errorMessage, report } from "../../lib/errors";
 import { noticeStore } from "../../lib/notices";
 import { api } from "../../lib/tauri";
+import { waitingProposals } from "../../lib/voice/announcements";
 import { createConversation } from "../../lib/voice/conversation";
 import type { Conversation } from "../../lib/voice/conversation";
 import { voiceInstalled, voiceProblem } from "../../lib/voiceStatus";
 import { assistantStore } from "../../stores/assistant";
+import { boardsStore } from "../../stores/boards";
 import { voiceStore } from "../../stores/voice";
+import { visibleWorkspaces, workspacesStore } from "../../stores/workspaces";
 import { microphone } from "../microphone";
 import { createPlayer } from "../voice/player";
 import { askAssistant, openAssistant } from "./assistant";
@@ -44,10 +47,15 @@ const warn = (text: string): void => noticeStore.push({ key: NOTICE_KEY, level: 
 
 function converse(status: VoiceStatus): void {
   const player = createPlayer();
-  const stopWatching = assistantStore.subscribe(() => {
-    const { view } = assistantStore.getState();
-    if (view) conversation?.assistantChanged(view);
-  });
+  const proposalsChanged = (): void => conversation?.proposalsChanged();
+  const subscriptions = [
+    assistantStore.subscribe(() => {
+      const { view } = assistantStore.getState();
+      if (view) conversation?.assistantChanged(view);
+    }),
+    boardsStore.subscribe(proposalsChanged),
+    workspacesStore.subscribe(proposalsChanged),
+  ];
   const current = createConversation({
     settings: status.settings,
     view: () => assistantStore.getState().view,
@@ -57,6 +65,12 @@ function converse(status: VoiceStatus): void {
     },
     interrupt: () => void api.assistantInterrupt().catch((e) => report("interruzione a voce", e)),
     decide: (decision, id) => (decision === "confirm" ? api.assistantConfirm(id) : api.assistantCancel(id)),
+    proposals: () => waitingProposals(boardsStore.getState().boards, visibleWorkspaces(workspacesStore.getState())),
+    // Backend e interfaccia stanno sullo stesso PC: è lo stesso orologio.
+    startedAt: Date.now(),
+    announce: async ({ workspaceId, id }) => {
+      assistantStore.viewLoaded(await api.assistantAnnounceProposal(workspaceId, id));
+    },
     listen: microphone.listen,
     sendAudio: api.voiceAudio,
     sendSignal: api.voiceSignal,
@@ -92,7 +106,7 @@ function converse(status: VoiceStatus): void {
     measured: (ms) => console.info(`[voce] primo suono dopo ${Math.round(ms + player.latencyMs())} ms`),
     onError: report,
     onClosed: () => {
-      stopWatching();
+      for (const unsubscribe of subscriptions) unsubscribe();
       conversation = null;
       refreshVoiceStatus();
     },

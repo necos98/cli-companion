@@ -1,13 +1,11 @@
 // La richiesta che l'utente può decidere a voce: vale solo dopo che l'app ne ha letto ogni frase fino in fondo, e si
 // conferma solo se quelle frasi bastano a deciderla (`readRequest`). Una alla volta.
 
-import type { AssistantItem } from "../../bindings/AssistantItem.ts";
 import type { Decision } from "./hearing.ts";
+import type { RequestItem } from "./openRequests.ts";
 import { readRequest } from "./reader.ts";
 import type { Utterance } from "./speechQueue.ts";
 import { REQUEST_PARTLY_READ, REQUEST_UNREAD } from "./texts.ts";
-
-type RequestItem = Extract<AssistantItem, { kind: "request" }>;
 
 interface Reading {
   id: string;

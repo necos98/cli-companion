@@ -2,15 +2,18 @@
 // parlano sopra. Ascolto, voce e assistente arrivano da fuori (`app/actions/voice.ts`), così ogni caso si prova senza
 // averne di veri. Tutto passa da `refresh`, che ricava la fase da ciò che sta succedendo: non si può dimenticarne una.
 
+import type { AssistantItem } from "../../bindings/AssistantItem.ts";
 import type { AssistantView } from "../../bindings/AssistantView.ts";
 import type { VoiceEvent } from "../../bindings/VoiceEvent.ts";
 import type { VoiceStop } from "../../bindings/VoiceStop.ts";
 import { isAnswering } from "../assistant.ts";
 import { errorMessage } from "../errors.ts";
+import { createAnnouncements } from "./announcements.ts";
 import { createConfirmation } from "./confirmation.ts";
 import { createEar } from "./ear.ts";
 import { decisionOf, isEcho } from "./hearing.ts";
-import { createReader, openRequest } from "./reader.ts";
+import { createRequestOrder, openRequests } from "./openRequests.ts";
+import { createReader } from "./reader.ts";
 import { createSpeechQueue } from "./speechQueue.ts";
 import { createTurns } from "./turns.ts";
 import type { Turn } from "./turns.ts";
@@ -39,7 +42,10 @@ const RECENT_SENTENCES = 4;
 
 export function createConversation(deps: ConversationDeps) {
   const hold = deps.settings.mode === "hold";
-  const reader = createReader(deps.view()?.items ?? []);
+  const items = (): readonly AssistantItem[] => deps.view()?.items ?? [];
+  const reader = createReader(items());
+  const requests = createRequestOrder(items());
+  const announcements = createAnnouncements(deps, () => refresh());
   const turns = createTurns();
   let closed = false;
   let engineReady = false;
@@ -117,11 +123,14 @@ export function createConversation(deps: ConversationDeps) {
     // Una richiesta si legge quando nessuno parla e la risposta che l'ha creata è finita.
     const canRead = next === "listening" || next === "ready" || next === "speaking";
     if (canRead && !turns.busy() && !pressed && !answering()) {
-      const open = openRequest(deps.view()?.items ?? []);
+      const open = requests.next(items());
       if (open && open.id !== decided && !confirmation.current()) {
+        requests.reading(open);
         confirmation.read(open);
         return refresh();
       }
+      // Una proposta nuova si annuncia solo quando tace anche la voce e non c'è altro da decidere.
+      if (next !== "speaking" && openRequests(items()).length === 0) announcements.openNext();
     }
     if (next !== "starting") {
       const listens = hold
@@ -193,13 +202,13 @@ export function createConversation(deps: ConversationDeps) {
 
   function decide(decision: "confirm" | "cancel", over: boolean): void {
     const id = over ? null : confirmation.answerable(decision);
-    const open = openRequest(deps.view()?.items ?? []);
+    const open = requests.addressed(items(), confirmation.current());
     hush();
     if (open && open.id !== id && confirmation.remind(open.id)) return;
     confirmation.forget();
-    if (!open) speech.say({ text: NOTHING_TO_CONFIRM });
+    if (!open) return speech.say({ text: NOTHING_TO_CONFIRM });
     // Detta troppo presto, o per un'altra richiesta: `refresh` la legge di nuovo.
-    if (!open || open.id !== id) return;
+    if (open.id !== id) return requests.recall(open.id);
     asking = true;
     decided = id;
     deps
@@ -230,6 +239,7 @@ export function createConversation(deps: ConversationDeps) {
       spokeUntil = endedAt;
       hush();
       confirmation.forget();
+      requests.moveOn();
       muted = true;
       pending = text;
       deps.show({ heard: text, notice: null });
@@ -313,21 +323,23 @@ export function createConversation(deps: ConversationDeps) {
     assistantChanged(view: AssistantView): void {
       if (closed) return;
       const reading = confirmation.current();
-      if (reading && openRequest(view.items)?.id !== reading) {
-        // Decisa con il pulsante, o scaduta: non si legge più, una parola non la conferma e l'avviso non la riguarda.
+      if (reading && !openRequests(view.items).some(({ id }) => id === reading)) {
+        // Decisa altrove, o scaduta: non si legge più, una parola non la conferma e l'avviso non la riguarda.
         hush();
         confirmation.forget();
         deps.show({ notice: null });
       }
       // Interrotta dal pannello: anche la voce si ferma. Se è stata la voce ci pensa il testo capito.
       if (view.phase === "stopping" && !turns.busy() && !turns.transcribing() && pending === null) stopAll();
-      const news = reader.news(view.items);
+      const news = reader.news(view.items.filter((item) => !requests.neverTold(item)));
       if (!muted) for (const text of news) speech.say({ text });
       // La risposta superata è finita: ciò che arriva da qui in poi è nuovo.
       if (view.phase === "idle") muted = false;
       sendPending();
       refresh();
     },
+    /** È arrivata, o è stata decisa, una proposta di task. */
+    proposalsChanged: refresh,
     /** Ferma voce e risposta senza chiudere la conversazione. */
     interrupt(): void {
       if (closed) return;
@@ -367,6 +379,7 @@ export function createConversation(deps: ConversationDeps) {
       pending = null;
       stopAll();
       confirmation.forget();
+      requests.moveOn();
       deps.show({ heard: null });
       refresh();
     },

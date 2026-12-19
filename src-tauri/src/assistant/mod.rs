@@ -12,10 +12,12 @@
 //! Sopra la porta (`port`), con un'app finta nei test:
 //! - `tools`: gli strumenti; `decisions`: le azioni da confermare;
 //! - `service`, `state`: domande e risposte; `session`: la vita del processo;
-//! - `desk`: le chiamate del modello e le conferme dell'utente.
+//! - `desk`: le chiamate del modello e le conferme dell'utente;
+//! - `announce`: le proposte che l'app annuncia da sola a chi sta parlando con l'assistente.
 //!
 //! Effetti: `process`, `settings`, `ui` (cio' che sa fare solo l'interfaccia), `app`, `commands`.
 
+mod announce;
 mod app;
 mod commands;
 mod decisions;

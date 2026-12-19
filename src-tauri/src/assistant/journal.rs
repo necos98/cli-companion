@@ -105,9 +105,9 @@ impl Journal {
         });
     }
 
-    pub fn ask(&self, request: AssistantRequest, expires_at: i64) -> String {
+    pub fn ask(&self, request: AssistantRequest, expires_at: i64, announced: bool) -> String {
         let state = AssistantRequestState::Open;
-        self.add(|id| AssistantItem::Request { id, request, state, outcome: None, expires_at })
+        self.add(|id| AssistantItem::Request { id, request, state, outcome: None, expires_at, announced })
     }
 
     /// Segna com'e' finita una richiesta e la restituisce, se e' ancora nella conversazione.

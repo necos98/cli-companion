@@ -101,7 +101,7 @@ pub fn run() {
         .manage(project::ProjectState::default())
         .manage(project::ProjectTasks::default())
         .manage(AutomationState::default())
-        .manage(automation::ObserverSlot::default())
+        .manage(automation::Observers::default())
         .manage(transfer::TransferState::default())
         .setup(|app| {
             startup::mark("setup started");
@@ -325,6 +325,7 @@ pub fn run() {
             assistant::assistant_retry,
             assistant::assistant_interrupt,
             assistant::assistant_renew,
+            assistant::assistant_announce_proposal,
             assistant::assistant_confirm,
             assistant::assistant_cancel,
             assistant::assistant_ui_reply,

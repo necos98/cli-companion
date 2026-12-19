@@ -8,4 +8,9 @@ export type AssistantItem = { "kind": "user", id: string, text: string, } | { "k
 /**
  * Quando scade (ms).
  */
-expires_at: number, } | { "kind": "interrupted", id: string, } | { "kind": "problem", id: string, problem: AssistantProblem, text: string, };
+expires_at: number, 
+/**
+ * L'ha aperta l'app per annunciare una proposta appena arrivata: la voce la legge da sola
+ * una volta.
+ */
+announced: boolean, } | { "kind": "interrupted", id: string, } | { "kind": "problem", id: string, problem: AssistantProblem, text: string, };

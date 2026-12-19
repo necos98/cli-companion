@@ -66,6 +66,17 @@ pub async fn assistant_renew(app: AppHandle) -> Result<(), String> {
     .await
 }
 
+/// Apre la richiesta di accettare una proposta appena arrivata, perche' la voce la legga. Non la
+/// esegue. Se la proposta e' gia' stata decisa non apre nulla. Restituisce la conversazione com'e' ora.
+#[tauri::command]
+pub async fn assistant_announce_proposal(
+    app: AppHandle,
+    workspace_id: String,
+    id: String,
+) -> Result<AssistantView, String> {
+    with_service(app, move |service| service.announce_proposal(&workspace_id, &id)).await
+}
+
 #[tauri::command]
 pub async fn assistant_confirm(app: AppHandle, id: String) -> Result<(), String> {
     with_service(app, move |service| service.confirm(&id)).await
