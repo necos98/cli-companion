@@ -21,6 +21,34 @@ describe("testo adatto alla voce", () => {
     ["## Titolo\n- uno\n- due", "Titolo uno due"],
     ["---", ""],
     ["", ""],
+    ["Entro il 3/4/2026", "Entro il 3/4/2026"],
+    ["Scadenza 2026/04/03.", "Scadenza 2026/04/03."],
+    ["Usa 1/2/3", "Usa 1/2/3"],
+    ["Usa `1/2/3` e *4/5/6*", "Usa 1/2/3 e 4/5/6"],
+    ["Cancella 2026/04/03/", "Cancella 2026/04/03/"],
+    ["Rapporto 1.5/2", "Rapporto 1.5/2"],
+    ["Rapporto 1,5/2 e 1/2/3,5", "Rapporto 1,5 2 e 1/2/3,5"],
+    ["Versione 1.2/1.3", "Versione 1.2/1.3"],
+    ["Fai 2/3.", "Fai 2 3."],
+    ["Fai 1/2, 24/7 e 1/2:30", "Fai 1 2, 24 7 e 1 2:30"],
+    ["Entro il _3/4/2026_.", "Entro il 3/4/2026."],
+    ["Entro il __3__/4/2026", "Entro il 3/4/2026"],
+    ["Imposta a _1/2_", "Imposta a 1 2"],
+    ["Imposta a __1/2__", "Imposta a 1 2"],
+    ["Apri _e/o_", "Apri e o"],
+    ["Apri __e/o__.", "Apri e o."],
+    ["Apri _e/o._", "Apri e o."],
+    ["Apri _e_/_o_", "Apri e o"],
+    ["_A/B_ test", "A B test"],
+    ["Fai _A/B test_", "Fai A B test"],
+    ["Fai _un test A/B_ ora", "Fai un test A B ora"],
+    ["Guarda _drafts/a", "Guarda a"],
+    ["Guarda _drafts/a\n\nChiama foo_ ora", "Guarda a Chiama foo ora"],
+    ["Guarda open_turn/a e __tests__/b", "Guarda a e b"],
+    ["Guarda _open_turn/a_", "Guarda a"],
+    ["Scegli sì/no/forse", "Scegli forse"],
+    ["Apri 10.0.0.1/24", "Apri 24"],
+    ["Usa /1/2/3", "Usa 3"],
   ];
   for (const [written, spoken] of cases) {
     it(`"${written.slice(0, 40).replaceAll("\n", "⏎")}"`, () => assert.equal(speakable(written), spoken));
@@ -91,6 +119,17 @@ describe("testo adatto alla voce", () => {
     const text = "Alle 10:30 la versione 1.5.0 di cli-companion aveva 12 task, il 40% in più.";
     assert.equal(speakable(text), text);
   });
+});
+
+describe("testi lunghi scritti da altri", () => {
+  const SIZE = 5_000;
+  for (const piece of ["_", "_a ", "a_ ", "1/", "_1/", "1/2_", "\n ", "5\u0301", "_a/b_ ", "._"]) {
+    it(`${JSON.stringify(piece)} ripetuto non blocca la preparazione`, () => {
+      const started = performance.now();
+      speakable(piece.repeat(SIZE / piece.length));
+      assert.ok(performance.now() - started < 4_000);
+    });
+  }
 });
 
 describe("frasi di una risposta che arriva a pezzi", () => {

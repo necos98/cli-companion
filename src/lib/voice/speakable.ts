@@ -3,7 +3,9 @@
 
 import { hasTwoDots, namesCurrentFolder } from "./dotFolders.ts";
 import { withoutFormatting } from "./formatting.ts";
+import { saysEveryCharacter } from "./sayable.ts";
 import { hasSilentSign } from "./silentSigns.ts";
+import { emphasisUnderscores, spokenGroup } from "./slashGroups.ts";
 
 const CODE_BLOCK = "Il codice è nel pannello.";
 const LINK = "un link";
@@ -30,8 +32,8 @@ const USER_AT_HOST_RE = /.@/;
 /** La prima parte che non si può tacere: il computer stesso, o un'opzione attaccata al percorso (`-I/usr/lib`). */
 const LOCALHOST_OR_OPTION_RE = /^(?:localhost\.?$|-)/i;
 const SCHEME = "://";
-/** Simboli che cambiano il senso e che a voce non si dicono. */
-const SILENT_SYMBOL_RE = /[*~<>=^\\|]/;
+/** Segni che in un percorso vero si possono tacere: se ne dice la fine. */
+const PATH_SIGNS_RE = /[\\~]/g;
 /** Codice in linea che comincia come un numero negativo: `-1`, `-.5`, `-10px`. Il segno non si dice. */
 const NEGATIVE_NUMBER_RE = /^-\.?\p{N}/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
@@ -92,11 +94,11 @@ function withoutInnerClimbs(path: string): string {
 /** Due punti di fila che non si dicono, fuori dai percorsi che risalgono solo nel mezzo. */
 const hasSilentDots = (text: string): boolean => hasTwoDots(text.replace(PATH_RE, withoutInnerClimbs));
 
-/** Oltre alla formattazione ci sono simboli, segni o punti che non si dicono. */
+/** Oltre alla formattazione ci sono caratteri, segni o punti che non si dicono. */
 function hasSilentParts(prose: string): boolean {
   const content = withoutFormatting(prose);
   return (
-    SILENT_SYMBOL_RE.test(content.replace(PATH_RE, " ")) ||
+    !saysEveryCharacter(content.replace(PATH_RE, (path) => path.replace(PATH_SIGNS_RE, " "))) ||
     namesCurrentFolder(content) ||
     hasSilentSign(prose) ||
     // Anche prima di togliere la formattazione: in `**main..**.` il punto finale ne farebbe dei puntini.
@@ -156,8 +158,14 @@ export function toSpeech(text: string): Speech {
     .replace(/`([^`\n]+)`/g, (_, code: string) => say(spokenCode(code) ?? instead(EXPRESSION), saysCode(code)));
   if (prose.includes(SCHEME) || hasSilentParts(prose)) whole = false;
 
+  const emphasis = emphasisUnderscores(prose);
   const spoken = prose
-    .replace(PATH_RE, (path, offset: number) => say(spokenPath(path), saysPath(path, prose.charAt(offset - 1))))
+    .replace(PATH_RE, (path, offset: number) => {
+      const end = spokenPath(path);
+      // Un indirizzo, o un percorso che finisce con dei soli segni, non è un gruppo di cui dire le parti.
+      if (!saysPath(path, prose.charAt(offset - 1)) || !AUDIBLE_RE.test(end)) return instead(end);
+      return spokenGroup(path, (index) => emphasis.has(offset + index)) ?? end;
+    })
     .replace(HEX_RE, () => instead(FINGERPRINT))
     .replace(EMOJI_RE, "")
     // Righe di tabella: le celle si separano con una pausa, la riga dei trattini non si legge.
