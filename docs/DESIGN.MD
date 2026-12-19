@@ -1870,14 +1870,25 @@ excluded; a test scans the sources for `JsonFile`s and fails if one is missing f
   hand. Free text (rules, launches, commands, skills) is exported as written: what looks like a secret is listed by
   place, never by content. The file is read back before it is offered, and what is saved is what was shown.
 - **Reading** is strict: size, counts, and lengths are capped, unknown files are refused, and every value goes
-  through the same checks as the interface. One refused value refuses the file, and the error never quotes it. File
-  paths never come from the frontend: the dialogs open in Rust (`commands.rs`).
+  through the same checks as the interface. One refused value refuses the file, and the error never quotes it: it
+  names only the workspace, role, skill, or unknown setting to look at (`ValidationError::without_value`). File paths
+  never come from the frontend: the dialogs open in Rust (`commands.rs`).
 - **Service folders and nested repositories** are refused. The files of a repository cloned into `.git` would become
   the Git configuration of the folder around it, commands included, so no segment of a repository's or a
   workspace's folder may be `.git` or `.worktrees`, however Windows lets it be written
   (`validate::reaches_service_folder`). This also holds after changing a root or choosing another folder
   (`Place::checked`). Two repositories of a workspace can't share a folder or be one inside the other: a symbolic
   link in the first would take the second out of the project (`git/link/sources.rs`, `checked_repositories`).
+- **Destinations of a clone** (`git/link/destination.rs`). `~/.config/git` is the global Git configuration: a
+  repository cloned there would run its commands in every project. So a clone is refused, before anything is
+  downloaded or written, when its folder goes through `.config` (`validate::reaches_config_folder`) or a service
+  folder, both as written and after following the symbolic links and junctions of the part that already exists. It
+  is also refused when the path goes through a link that sits inside a repository, because whoever wrote that
+  repository chose where it leads, or through a link of a WSL distro seen from Windows (`\\wsl.localhost`), which
+  Windows follows when it writes but can't resolve. The user's own links outside repositories, and a project nested
+  in another one without links, are fine. All the folders of a project are checked before the first download, and
+  each one again right before it is written. The rule is about cloning only: a project already in `.config` is
+  exported, imported, and linked to its folder like any other.
 - **Places** (`places.rs`, `plan.rs`). A root, a drive, or a distro can be changed for all its projects (the most
   specific root wins), or a single folder can be chosen. Each workspace then gets an outcome: folder found, to
   clone, to choose, already here. "Already here" means the same folder, or the same id and creation date. What
@@ -1897,8 +1908,8 @@ excluded; a test scans the sources for `JsonFile`s and fails if one is missing f
   can access each address. It writes only to a missing or empty folder: the clone is prepared in
   `.cli-companion-clone-<name>` next to it and takes its place with a single move, so an interrupted one never looks
   complete. No submodule is downloaded and no setup command runs. The folders are checked again before the first
-  download, because `pending_workspaces.json` may hold entries imported by an older version. A failure leaves the
-  workspace waiting.
+  download, because `pending_workspaces.json` may hold entries imported by an older version. A failure or a refused
+  destination leaves the workspace waiting, and another folder can be chosen.
 
 ## Frontend (`src/`)
 

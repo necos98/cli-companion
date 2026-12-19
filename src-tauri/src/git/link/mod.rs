@@ -13,7 +13,8 @@
 //! - `remote`: prova di accesso e storia del repository remoto.
 //! - `connect`: il collegamento; `staging`: quello di una cartella senza Git.
 //! - `sources`: da dove riscaricare i repository di un workspace; `clone`: il loro clone in una cartella
-//!   assente o vuota, l'unico che estrae i file di un progetto (in una cartella nuova, mai su file esistenti).
+//!   assente o vuota, l'unico che estrae i file di un progetto (in una cartella nuova, mai su file esistenti);
+//!   `destination`: dove un clone non deve finire, collegamenti simbolici compresi.
 //! - `credentials`: l'account nella configurazione locale; `failure`: gli errori detti all'utente.
 //! - `env`: processi e disco (Windows e WSL) dietro `LinkEnv`, sostituibile nei test.
 
@@ -22,6 +23,7 @@ mod clone;
 mod commands;
 mod connect;
 mod credentials;
+mod destination;
 mod dto;
 mod env;
 mod failure;

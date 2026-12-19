@@ -1,5 +1,7 @@
+mod clone_support;
 mod cloning;
 mod creation;
+mod destinations;
 mod github;
 mod linking;
 mod sources;

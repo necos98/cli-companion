@@ -7,6 +7,7 @@
 use super::address::RemoteAddress;
 use super::connect::ensure_not_cancelled;
 use super::credentials::{one_time_options, save_account};
+use super::destination::check_destination;
 use super::env::{FolderState, LinkEnv, WorkspaceEnv, CLONE};
 use super::failure::{git_not_run, remote_failure, CLONE_CANCELLED};
 use super::github::check_address;
@@ -16,7 +17,6 @@ use super::sources::{checked_repositories, RepoSource};
 use crate::automation::CancelFlag;
 use crate::board::repo_key;
 use crate::platform::separator_of;
-use crate::validate::reaches_service_folder;
 use crate::workspaces::Workspace;
 
 /// Prefisso della cartella di servizio di un clone.
@@ -47,23 +47,27 @@ fn environment(ws: &Workspace, cancel: CancelFlag) -> WorkspaceEnv {
 }
 
 /// Le fonti si controllano di nuovo, tutte e prima di cominciare: quelle salvate fra i workspace da
-/// completare possono venire da un import fatto quando si accettavano ancora.
+/// completare possono venire da un import fatto quando si accettavano ancora. Cosi' le destinazioni, che
+/// dipendono anche dal disco: `clone_one` le ricontrolla subito prima di scrivere.
 pub(super) fn clone_all(
     env: &dyn LinkEnv,
     root: &str,
     sources: &[RepoSource],
     progress: &dyn Fn(usize),
 ) -> Result<(), String> {
-    if reaches_service_folder(root) {
-        return Err("il progetto andrebbe in una cartella di servizio (.git o .worktrees): \
-                    scegli prima un'altra cartella"
-            .to_string());
-    }
     let sources = checked_repositories(sources.to_vec()).map_err(|e| format!("clone rifiutato: {e}"))?;
-    for (index, source) in sources.iter().enumerate() {
+    let folder = |source: &RepoSource| {
+        if source.repo == repo_key(None) {
+            root.to_string()
+        } else {
+            env.join(root, &source.repo)
+        }
+    };
+    let dirs: Vec<String> = sources.iter().map(folder).collect();
+    dirs.iter().try_for_each(|dir| check_destination(env, dir))?;
+    for (index, (source, dir)) in sources.iter().zip(&dirs).enumerate() {
         progress(index);
-        let dir = if source.repo == repo_key(None) { root.to_string() } else { env.join(root, &source.repo) };
-        let cloned = ensure_not_cancelled(env).and_then(|()| clone_one(env, &dir, source));
+        let cloned = ensure_not_cancelled(env).and_then(|()| clone_one(env, dir, source));
         cloned.map_err(|e| if env.cancelled() { CLONE_CANCELLED.to_string() } else { e })?;
     }
     Ok(())
@@ -79,6 +83,8 @@ fn clone_one(env: &dyn LinkEnv, dir: &str, source: &RepoSource) -> Result<(), St
 
     let (parent, name) = split_last(dir).ok_or_else(|| format!("cartella non valida: {dir}"))?;
     let staging = env.join(parent, &format!("{STAGING_PREFIX}{name}"));
+    // Un altro clone puo' aver portato un collegamento dopo il primo controllo.
+    check_destination(env, dir)?;
     env.create_dirs(parent)?;
     // Resta solo se un clone precedente e' stato interrotto dalla chiusura dell'app.
     env.remove_dir(&staging)?;

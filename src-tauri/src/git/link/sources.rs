@@ -49,11 +49,16 @@ impl RepoSource {
         let repo = checked_folder(&self.repo)?;
         let address = RemoteAddress::parse(&self.address)?.url;
         let branch = match self.branch {
-            Some(branch) => Some(ref_name(&branch)?.to_string()),
+            Some(branch) => Some(checked_branch(&branch)?),
             None => None,
         };
         Ok(Self { repo, address, branch })
     }
+}
+
+/// Il branch, se git lo accetta. L'errore non cita il valore.
+fn checked_branch(branch: &str) -> Result<String, String> {
+    ref_name(branch).map(str::to_string).map_err(|_| "il branch di un repository non è valido".to_string())
 }
 
 /// La cartella relativa alla root, normalizzata. Gli errori non citano il valore.

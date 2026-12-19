@@ -1,6 +1,7 @@
 //! Un file che non va: si rifiuta senza cambiare nulla.
 
 use super::support::*;
+use crate::agents::registry;
 use crate::transfer::bundle::{self, MAX_FILE_BYTES};
 use serde_json::{json, Value};
 
@@ -189,17 +190,36 @@ fn source(bundle: &mut Value) -> &mut Value {
 
 #[test]
 fn errors_do_not_quote_the_content() {
-    let changes: [fn(&mut Value); 5] = [
-        |b| b["skills"] = json!("ghp_segretissimo"),
-        |b| first(b)["kind"] = json!("ghp_segretissimo"),
+    let unreadable: [fn(&mut Value); 2] =
+        [|b| b["skills"] = json!("ghp_segretissimo"), |b| first(b)["kind"] = json!("ghp_segretissimo")];
+    for change in unreadable {
+        refusal_without_content(change);
+    }
+    let refused_values: [fn(&mut Value); 9] = [
         |b| first(b)["path"] = json!("C:\\ghp_segretissimo\\.git"),
         |b| source(b)["repo"] = json!("ghp_segretissimo/.git"),
         |b| source(b)["repo"] = json!("ghp_segretissimo/../x"),
+        |b| source(b)["branch"] = json!("ghp_segretissimo..x"),
+        |b| first(b)["repos"] = json!({ "ghp_segretissimo/../x": {} }),
+        |b| first(b)["repos"] = json!({ "/ghp_segretissimo": {} }),
+        |b| first(b)["repos"] = json!({ "app": { "base_branch": "ghp_segretissimo..x" } }),
+        |b| first(b)["repos"] = json!({ "app": { "setup": ["ghp_segretissimo\nx"] } }),
+        |b| {
+            let agent = registry::default_agent().id();
+            first(b)["worker_agents"] = json!({ agent: { "allow": ["ghp_segretissimo\nx"] } });
+        },
     ];
-    for change in changes {
-        let mut bundle = exported();
-        change(&mut bundle);
-        let error = bundle::read(bundle.to_string().as_bytes()).unwrap_err();
-        assert!(!error.contains("segretissimo"), "{error}");
+    for change in refused_values {
+        let error = refusal_without_content(change);
+        // Il nome del workspace invece serve: dice dove guardare.
+        assert!(error.starts_with("workspace “Sito”: "), "{error}");
     }
+}
+
+fn refusal_without_content(change: fn(&mut Value)) -> String {
+    let mut bundle = exported();
+    change(&mut bundle);
+    let error = bundle::read(bundle.to_string().as_bytes()).unwrap_err();
+    assert!(!error.contains("segretissimo"), "{error}");
+    error
 }

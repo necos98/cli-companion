@@ -1,5 +1,6 @@
 //! Workspace letti dall'export di un altro PC: il file non e' fidato, quindi ogni valore passa
-//! dagli stessi controlli di quando lo si imposta a mano. La cartella la decide `transfer`.
+//! dagli stessi controlli di quando lo si imposta a mano. Gli errori dicono quale workspace, mai il
+//! valore rifiutato. La cartella la decide `transfer`.
 
 use super::model::{Launch, Workspace};
 use super::validate::{
@@ -8,7 +9,7 @@ use super::validate::{
 use super::worker_settings::WorkerSettings;
 use crate::agents::registry;
 use crate::platform::{is_valid_distro_name, TargetKind};
-use crate::validate::{clip, valid_workspace_id};
+use crate::validate::{clip, valid_workspace_id, ValidationError};
 use std::collections::{BTreeMap, HashSet};
 
 /// Lunghezza massima di un nome o di un id importato (in caratteri).
@@ -64,7 +65,9 @@ fn check(mut ws: Workspace) -> Result<CheckedWorkspace, String> {
     }
     let mut repos = BTreeMap::new();
     for (repo, config) in ws.repos {
-        repos.insert(repo_config_key(&repo)?, config.normalized()?);
+        let checked = repo_config_key(&repo).and_then(|key| Ok((key, config.normalized()?)));
+        let (key, config) = checked.map_err(ValidationError::without_value)?;
+        repos.insert(key, config);
     }
     ws.repos = repos;
     Ok(CheckedWorkspace { workspace: ws, notices })
@@ -98,7 +101,9 @@ fn checked_worker(worker: WorkerSettings, name: &str, notices: &mut Vec<String>)
     };
     for (id, settings) in worker.agents {
         if known_agent(&id, name, notices) {
-            checked.agents.insert(id.clone(), normalize_agent_worker(&id, settings)?);
+            checked
+                .agents
+                .insert(id.clone(), normalize_agent_worker(&id, settings).map_err(ValidationError::without_value)?);
         }
     }
     Ok(checked)

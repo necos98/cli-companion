@@ -64,6 +64,12 @@ pub trait FileSystem {
     /// Errore se uno dei due non esiste.
     fn canonicalize(&self, root: &str, target: &str) -> Result<(String, String), String>;
 
+    /// `real`, risposto da `canonicalize`, passa ancora da un collegamento? Succede solo a Windows con quelli
+    /// di una distro visti da `\\wsl.localhost`: li segue quando scrive, ma non sa dire dove portano.
+    fn has_unresolved_link(&self, _real: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// `path` (reale) e' una cartella?
     fn is_dir(&self, path: &str) -> Result<bool, String>;
 

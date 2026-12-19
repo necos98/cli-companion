@@ -66,6 +66,9 @@ fn an_unsafe_source_saved_before_is_not_cloned_and_the_entry_stays() {
         ("app", vec![".git"], "cartella di servizio"),
         ("app", vec!["a", "a/x/sub"], "sta dentro l'altro"),
         (".git", vec!["."], "cartella di servizio"),
+        (".config/git", vec!["."], ".config"),
+        (".config", vec!["git"], ".config"),
+        ("app", vec!["a", ".config/git"], ".config"),
     ] {
         let pc = waiting();
         let projects = pc.dir.join("progetti");

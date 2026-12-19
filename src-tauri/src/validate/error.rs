@@ -10,6 +10,8 @@ use std::fmt;
 const PLACEHOLDER_MAX: &str = "{max}";
 const PLACEHOLDER_MIN: &str = "{min}";
 const PLACEHOLDER_VALUE: &str = "{value}";
+/// Al posto di un valore da non citare.
+const HIDDEN_VALUE: &str = "…";
 /// Chiave della proposta sotto cui si collocano gli errori di un agente.
 const AGENT_PREFIX: &str = "worker_agents";
 
@@ -341,6 +343,12 @@ impl ValidationError {
         self
     }
 
+    /// Lo stesso errore senza citare il valore: per cio' che arriva da un file non fidato.
+    pub fn without_value(mut self) -> Self {
+        self.value = self.value.map(|_| HIDDEN_VALUE.to_string());
+        self
+    }
+
     pub fn code(&self) -> ErrorCode {
         self.code
     }
@@ -458,6 +466,14 @@ mod tests {
         let e = ValidationError::new(ErrorCode::BaseBranchInvalid).value("a b");
         assert_eq!(e.message_it(), "branch base non valido: a b");
         assert_eq!(e.message_en(), "invalid base_branch: a b");
+    }
+
+    #[test]
+    fn a_hidden_value_leaves_the_rest_of_the_message() {
+        let e = sample(ErrorCode::PermissionRuleTooLong).in_rules(RuleList::Allow).without_value();
+        assert_eq!(e.message_it(), "Consentiti: regola \"…\": piu' lunga di 7 caratteri");
+        let e = ValidationError::new(ErrorCode::LaunchNameMissing);
+        assert_eq!(e.clone().without_value(), e);
     }
 
     #[test]
