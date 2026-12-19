@@ -47,13 +47,13 @@ function warn(key: string, text: string): void {
  * Senza `launch` parte l'avvio predefinito del workspace, se esiste (un Bot
  * passa dal backend come dal menu); altrimenti una shell semplice, con un avviso
  * se il predefinito salvato punta a un avvio non più disponibile. Il nuovo
- * terminale attiva il suo gruppo.
+ * terminale attiva il suo gruppo. Chi deve ritrovare il tab ne decide la chiave.
  */
-export function spawnTab(ws: Workspace, launch?: Launch | BuiltinLaunch): void {
+export function spawnTab(ws: Workspace, launch?: Launch | BuiltinLaunch, key: string = newTabKey()): void {
   const config = configStore.getState();
   const chosen = launch ?? defaultLaunchFor(config, ws);
   if (chosen && isBotLaunch(chosen)) {
-    void spawnBotFromMenu(ws, chosen);
+    void spawnBotFromMenu(ws, chosen, key);
     return;
   }
   if (!launch && unavailableDefaultLaunch(ws, sharedLaunchesFor(config, ws), config.globalLaunch) !== null) {
@@ -62,7 +62,6 @@ export function spawnTab(ws: Workspace, launch?: Launch | BuiltinLaunch): void {
       "L'avvio predefinito non è più disponibile (integrazione disabilitata o Bot eliminato): apro una shell vuota.",
     );
   }
-  const key = newTabKey();
   if (chatAvailable(config.agentProfiles, launchAgentId(chosen) ?? null)) {
     openLaunchTab(ws, chosen, key, true);
     return;
@@ -144,7 +143,7 @@ export function spawnFromMenu(ws: Workspace, launch: Launch | BuiltinLaunch): vo
  * l'ambiente del tab, che si apre solo se l'avvio riesce. Il tab prende il nome
  * del Bot (con suffisso se già in uso).
  */
-export async function spawnBotFromMenu(ws: Workspace, entry: BotLaunch): Promise<void> {
+export async function spawnBotFromMenu(ws: Workspace, entry: BotLaunch, key: string = newTabKey()): Promise<void> {
   const readiness =
     entry.agent_id === null
       ? null
@@ -156,7 +155,6 @@ export async function spawnBotFromMenu(ws: Workspace, entry: BotLaunch): Promise
     if (entry.blocked_reason === null) setTimeout(openAgentSettings, 0);
     return;
   }
-  const key = newTabKey();
   if (chatAvailable(configStore.getState().agentProfiles, entry.agent_id)) {
     showTerminalsOf(ws.id);
     runtimeStore.seed(key);
@@ -192,6 +190,15 @@ export async function spawnBotFromMenu(ws: Workspace, entry: BotLaunch): Promise
   layoutStore.apply((l) => openTab(l, ws.id, key));
 }
 
+/** Il primo Bot abilitato del workspace che passa `matches`. */
+function skillLaunchFor(ws: Workspace, matches: typeof isIntakeLaunch): BotLaunch | undefined {
+  const config = configStore.getState();
+  return botLaunchesFor(config, ws).find((b) => matches(b.id, config.botSettings.agents));
+}
+
+/** Il Bot che apre il Task Intake in questo workspace, se ce n'è uno. */
+export const intakeLaunchFor = (ws: Workspace): BotLaunch | undefined => skillLaunchFor(ws, isIntakeLaunch);
+
 /**
  * Apre un nuovo tab del primo Bot abilitato che passa `matches` (più chat in parallelo), con la stessa via del
  * menu. Senza un Bot così avvisa con `unavailable`. Ritorna se l'avvio è partito.
@@ -203,8 +210,7 @@ function openSkillBot(
 ): boolean {
   const ws = workspacesStore.get(workspaceId);
   if (!ws) return false;
-  const config = configStore.getState();
-  const entry = botLaunchesFor(config, ws).find((b) => matches(b.id, config.botSettings.agents));
+  const entry = skillLaunchFor(ws, matches);
   if (!entry) {
     warn(unavailable.key, unavailable.text);
     return false;
