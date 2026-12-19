@@ -1,7 +1,7 @@
 //! Comandi Tauri dell'assistente. Le conferme entrano solo da qui: nessuno strumento del
 //! modello arriva ad `assistant_confirm`.
 
-use super::events::AssistantView;
+use super::events::{AssistantOrigin, AssistantView};
 use super::service::AssistantService;
 use super::ui::{AssistantUiReply, UiCalls};
 use std::sync::Arc;
@@ -39,8 +39,8 @@ pub async fn assistant_enable(app: AppHandle, enabled: bool) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub async fn assistant_ask(app: AppHandle, text: String) -> Result<(), String> {
-    with_service(app, move |service| service.ask(&text)).await
+pub async fn assistant_ask(app: AppHandle, text: String, origin: AssistantOrigin) -> Result<(), String> {
+    with_service(app, move |service| service.ask(&text, origin)).await
 }
 
 #[tauri::command]

@@ -20,6 +20,8 @@ fn print_help() {
            cli-companion --mcp           Server MCP (stdio) con i tool per orchestrare sessioni\n  \
              automatiche; lanciato da Claude Code, usa CLI_COMPANION_SESSION e\n  \
              CLI_COMPANION_TOKEN (fuori da cli-companion espone zero tool)\n  \
+           cli-companion --voice-engine <pausa>  Processo che ascolta durante una\n  \
+             conversazione a voce: lo lancia l'app (audio su stdin, eventi su stdout)\n  \
            cli-companion --version      Stampa la versione ed esce\n  \
            cli-companion --help          Questo aiuto\n\
          \n\
@@ -68,6 +70,16 @@ fn main() {
     if args.iter().any(|a| a == "--mcp") {
         cli_companion_lib::mcp::run_stdio();
         std::process::exit(0);
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--voice-engine") {
+        let argument = args.get(pos + 1).cloned().unwrap_or_default();
+        match cli_companion_lib::run_voice_engine(&argument) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => {
+                eprintln!("voice-engine fallito: {e}");
+                std::process::exit(1);
+            }
+        }
     }
     if args.iter().any(|a| a == "--check-update") {
         let as_json = args.iter().any(|a| a == "--json");

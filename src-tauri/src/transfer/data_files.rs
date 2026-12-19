@@ -28,7 +28,7 @@ const fn excluded(name: &'static str) -> DataEntry {
 pub(super) const PENDING_FILE: &str = "pending_workspaces.json";
 
 /// File e cartelle della cartella dati.
-pub(super) static DATA_ENTRIES: [DataEntry; 38] = [
+pub(super) static DATA_ENTRIES: [DataEntry; 40] = [
     included("workspaces.json"),
     // Nell'export i workspace in attesa stanno con gli altri.
     included(PENDING_FILE),
@@ -40,6 +40,7 @@ pub(super) static DATA_ENTRIES: [DataEntry; 38] = [
     included("notify_sounds.json"),
     included(crate::notify_sounds::SOUNDS_DIR),
     included("dictation.json"),
+    included("voice.json"),
     included("headroom.json"),
     included("search_folders.json"),
     included(crate::user_skills::STORE_DIR_NAME),
@@ -59,8 +60,9 @@ pub(super) static DATA_ENTRIES: [DataEntry; 38] = [
     // Terminali.
     excluded("session.json"),
     excluded("scrollback"),
-    // Il motore e i modelli della dettatura: si riscaricano.
+    // Motori e modelli della dettatura e della conversazione a voce: si riscaricano.
     excluded("dictation"),
+    excluded("voice"),
     // Generati dall'app o copie.
     excluded("agent-plugins"),
     excluded("worker-settings"),
@@ -96,7 +98,7 @@ const fn exclusion(what: &'static str, why: &'static str) -> Exclusion {
 pub(super) const EXCLUSIONS: [Exclusion; 8] = [
     exclusion("Token e password", "restano nel portachiavi di questo PC"),
     exclusion("Collegamento Telegram", "si rifà sul nuovo PC; gli avvisi scelti sono inclusi"),
-    exclusion("Modello di dettatura", "si riscarica dalle impostazioni"),
+    exclusion("Componenti di dettatura e voce", "si riscaricano dalle impostazioni"),
     exclusion("Assistente", "il consenso a usarlo si dà su ogni PC"),
     exclusion("Terminali", "sessioni aperte e cronologia non si trasferiscono"),
     exclusion("Task e dati del Progetto", "code, roadmap e obiettivi restano qui"),

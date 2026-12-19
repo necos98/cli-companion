@@ -7,7 +7,7 @@ import { api } from "../../lib/tauri";
 import { DICTATION_READY } from "../../lib/dictation";
 import { errorMessage, report } from "../../lib/errors";
 import { noticeStore } from "../../lib/notices";
-import type { DictationInstallProgress } from "../../bindings/DictationInstallProgress";
+import type { InstallProgress } from "../../bindings/InstallProgress";
 import type { DictationModel } from "../../bindings/DictationModel";
 import type { DictationSettings } from "../../bindings/DictationSettings";
 import { dictationStore } from "../../stores/dictation";
@@ -31,7 +31,7 @@ export function closeDictationInstall(): void {
 export async function installDictation(model: DictationModel): Promise<void> {
   if (dictationStore.getState().install) return;
   dictationStore.installStarted(model);
-  const channel = new Channel<DictationInstallProgress>();
+  const channel = new Channel<InstallProgress>();
   channel.onmessage = dictationStore.installAdvanced;
   try {
     const installed = await api.dictationInstall(model, channel);

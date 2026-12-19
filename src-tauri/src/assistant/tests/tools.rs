@@ -33,7 +33,7 @@ fn went(stage: &Stage) -> Option<AssistantPlace> {
 #[test]
 fn only_the_verified_session_can_call_and_only_while_it_answers() {
     let stage = stage();
-    stage.service.ask("Ciao").unwrap();
+    stage.ask("Ciao").unwrap();
     let overview = || stage.call(AssistantTool::Overview, Value::Null);
     stage.app.process().say(&["ready"]);
     // Gli strumenti veri non sono ancora noti.
@@ -55,7 +55,7 @@ fn a_session_that_was_replaced_cannot_call() {
     let old = stage.app.credentials.lock().unwrap().last().cloned().unwrap();
     stage.service.renew();
     stage.app.process().say(&["ready", "tools overview"]);
-    stage.service.ask("Ciao").unwrap();
+    stage.ask("Ciao").unwrap();
     assert!(stage.service.call(&old, AssistantTool::Overview, &Value::Null).is_err());
     assert!(stage.call(AssistantTool::Overview, Value::Null).is_ok());
 }

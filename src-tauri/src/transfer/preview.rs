@@ -66,6 +66,7 @@ impl Config {
             (self.schedule.is_some(), "Orari e coda"),
             (self.notify_sounds.is_some(), "Suoni di notifica"),
             (self.dictation.is_some(), "Lingua e modello scelti per la dettatura"),
+            (self.voice.is_some(), "Conversazione a voce con l'assistente"),
             (self.headroom.is_some(), "Headroom"),
             (self.search_folders.is_some(), "Cartelle in cui cercare i progetti"),
             (self.telegram_alerts.is_some(), "Avvisi di Telegram scelti"),

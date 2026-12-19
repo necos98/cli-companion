@@ -20,6 +20,7 @@ mod logging;
 pub mod mcp;
 mod net;
 mod notify_sounds;
+mod packages;
 mod platform;
 mod project;
 mod proposal_history;
@@ -36,12 +37,14 @@ mod ttl_cache;
 pub mod updater;
 pub mod user_skills;
 mod validate;
+mod voice;
 mod wav;
 mod workspaces;
 mod wsl;
 
 use automation::AutomationState;
 use pty::PtyState;
+use tauri::Manager;
 use workspaces::WorkspaceStore;
 
 /// Etichetta della finestra principale (`tauri.conf.json` non ne dichiara altre).
@@ -57,6 +60,11 @@ where
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("operazione interrotta: {e}"))?
+}
+
+/// Il processo che ascolta durante una conversazione a voce (`--voice-engine`).
+pub fn run_voice_engine(argument: &str) -> Result<(), String> {
+    voice::engine::run(argument)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -84,6 +92,8 @@ pub fn run() {
         .manage(notify_sounds::completions::new_store())
         .manage(dictation::new_store())
         .manage(dictation::DictationState::default())
+        .manage(voice::new_store())
+        .manage(voice::VoiceState::default())
         .manage(assistant::new_store())
         .manage(assistant::UiCalls::default())
         .manage(bots::new_store())
@@ -112,6 +122,8 @@ pub fn run() {
             startup::timed("completion notices loaded", || notify_sounds::completions::load_from_disk(app));
             startup::timed("dictation settings loaded", || dictation::load_from_disk(app));
             dictation::clean_up_in_background(app.handle());
+            startup::timed("voice settings loaded", || voice::load_from_disk(app));
+            voice::init(app.handle());
             startup::timed("assistant settings loaded", || assistant::load_from_disk(app));
             startup::timed("bots loaded", || bots::load_from_disk(app));
             startup::timed("default launches reconciled", || launch_migration::reconcile_at_startup(app));
@@ -130,7 +142,13 @@ pub fn run() {
             });
             Ok(())
         })
-        .on_page_load(|_, payload| startup::page_load(payload.event(), payload.url().as_str()))
+        .on_page_load(|webview, payload| {
+            startup::page_load(payload.event(), payload.url().as_str());
+            // Una pagina ricaricata non sa piu' di una conversazione a voce aperta prima.
+            if webview.label() == MAIN_WINDOW && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                voice::close(webview.app_handle());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             workspaces::list_workspaces,
             workspaces::add_workspace,
@@ -180,6 +198,16 @@ pub fn run() {
             dictation::commands::dictation_remove,
             dictation::commands::dictation_transcribe,
             dictation::commands::dictation_transcribe_cancel,
+            voice::commands::voice_status,
+            voice::commands::voice_settings_set,
+            voice::commands::voice_install,
+            voice::commands::voice_install_cancel,
+            voice::commands::voice_remove,
+            voice::commands::voice_start,
+            voice::commands::voice_stop,
+            voice::commands::voice_audio,
+            voice::commands::voice_signal,
+            voice::commands::voice_speak,
             bots::get_bot_settings,
             bots::commands::list_agent_bots,
             bots::commands::create_agent_bot,
@@ -361,6 +389,8 @@ pub fn run() {
                 headroom::stop_owned();
                 // Ne' un download ne' una trascrizione della dettatura.
                 dictation::stop_on_exit(app);
+                // Ne' chi ascolta durante una conversazione a voce.
+                voice::stop_on_exit(app);
                 // Ne' la sessione dell'assistente.
                 assistant::close(app);
                 // Ne' l'ascolto di Telegram.

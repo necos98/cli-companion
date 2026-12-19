@@ -110,7 +110,7 @@ impl AssistantService {
             state.requests.add(Pending { id: id.clone(), decision, seen: description.seen, expires_at });
             self.later(Duration::from_millis(REQUEST_TTL_MS.unsigned_abs()), move |service| service.expire(&id));
         }
-        let next = "Not done yet. The user reads it in the app and confirms or cancels there.";
+        let next = "Not done yet. The app presents it to the user, who confirms or cancels.";
         let result = json!({ "status": "awaiting_confirmation", "recipient": recipient, "next": next });
         Ok(Answer { result, state: AssistantActionState::Done, about: Some(recipient) })
     }

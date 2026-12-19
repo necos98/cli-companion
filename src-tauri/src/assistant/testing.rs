@@ -1,7 +1,9 @@
 //! L'app finta dei test: il processo e' un elenco di righe, il tempo passa quando lo dice
 //! il test, l'interfaccia risponde come deciso prima.
 
-use super::events::{AssistantActionState, AssistantEvent, AssistantItem, AssistantPhase, AssistantRequestState};
+use super::events::{
+    AssistantActionState, AssistantEvent, AssistantItem, AssistantOrigin, AssistantPhase, AssistantRequestState,
+};
 use super::port::{Agent, AssistantPort, AssistantProcess, ProcessSink};
 use super::service::AssistantService;
 use super::ui::{AssistantLaunchPlan, AssistantUiAction, AssistantUiReply};
@@ -255,12 +257,17 @@ pub fn stage() -> Stage {
 /// Una domanda a cui la sessione sta rispondendo, con gli strumenti verificati.
 pub fn answering() -> Stage {
     let stage = stage();
-    stage.service.ask("Ciao").unwrap();
+    stage.ask("Ciao").unwrap();
     stage.app.process().say(&["ready", "tools overview"]);
     stage
 }
 
 impl Stage {
+    /// Una domanda scritta.
+    pub fn ask(&self, text: &str) -> Result<(), String> {
+        self.service.ask(text, AssistantOrigin::Typed)
+    }
+
     pub fn items(&self) -> Vec<AssistantItem> {
         self.service.view().items
     }

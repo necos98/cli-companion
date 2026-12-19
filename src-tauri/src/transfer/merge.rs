@@ -69,6 +69,7 @@ pub(super) fn merge(
     choose(&mut next.integrations, config.integrations.as_ref(), replace);
     choose(&mut next.schedule, config.schedule.as_ref(), replace);
     choose(&mut next.dictation, config.dictation.as_ref(), replace);
+    choose(&mut next.voice, config.voice.as_ref(), replace);
     let launches_imported = choose(&mut next.launch_settings, config.launch_settings.as_ref(), replace);
     let sounds_imported = choose(&mut next.notify_sounds, config.notify_sounds.as_ref(), replace);
     if let Some(headroom) = &config.headroom {

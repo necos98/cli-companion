@@ -6,19 +6,18 @@
 //!   fissati nel codice (`catalog`) e ricontrollati prima dell'uso (`verify`).
 //! - L'audio arriva dal frontend, passa al motore su stdin e non tocca mai il disco;
 //!   ne' l'audio ne' il testo finiscono nei log.
-//! - Una trascrizione e un'installazione alla volta, annullabili (`jobs`); i processi
+//! - Una trascrizione e un'installazione alla volta, annullabili; i processi
 //!   sono legati alla vita dell'app.
 //!
+//! Download, estrazione e impronte sono in `crate::packages`.
 //! Le impostazioni sono in `settings`, la cartella su disco in `layout`, il lancio del
 //! motore in `engine`, i comandi Tauri in `commands`.
 
-mod archive;
 mod audio;
 mod catalog;
 pub mod commands;
 mod engine;
 mod install;
-mod jobs;
 mod layout;
 mod settings;
 mod verify;

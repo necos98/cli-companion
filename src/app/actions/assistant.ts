@@ -2,6 +2,7 @@
 // backend e torna con gli eventi `assistant-event`.
 
 import type { AssistantEvent } from "../../bindings/AssistantEvent";
+import type { AssistantOrigin } from "../../bindings/AssistantOrigin";
 import { errorMessage, report } from "../../lib/errors";
 import { api } from "../../lib/tauri";
 import { assistantStore } from "../../stores/assistant";
@@ -43,13 +44,15 @@ export function toggleAssistant(): void {
   else openAssistant();
 }
 
-/** Fa una domanda; quella scritta nel campo si toglie solo se è partita. */
-export async function askAssistant(text: string): Promise<void> {
+/** Fa una domanda; quella scritta nel campo si toglie solo se è partita. Dice se è partita. */
+export async function askAssistant(text: string, origin: AssistantOrigin = "typed"): Promise<boolean> {
   try {
-    await api.assistantAsk(text);
+    await api.assistantAsk(text, origin);
     if (assistantStore.getState().draft.trim() === text.trim()) assistantStore.setDraft("");
+    return true;
   } catch (e) {
     report("domanda all'assistente", e, { notify: true });
+    return false;
   }
 }
 

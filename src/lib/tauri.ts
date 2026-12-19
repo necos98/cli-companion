@@ -16,7 +16,13 @@ import type { BotSettings } from "../bindings/BotSettings.ts";
 import type { BotSkillOption } from "../bindings/BotSkillOption.ts";
 import type { BotTabLaunch } from "../bindings/BotTabLaunch.ts";
 import type { BotTabRestore } from "../bindings/BotTabRestore.ts";
-import type { DictationInstallProgress } from "../bindings/DictationInstallProgress.ts";
+import type { AssistantOrigin } from "../bindings/AssistantOrigin.ts";
+import type { InstallProgress } from "../bindings/InstallProgress.ts";
+import type { VoiceEvent } from "../bindings/VoiceEvent.ts";
+import type { VoiceSettings } from "../bindings/VoiceSettings.ts";
+import type { VoiceShortcut } from "../bindings/VoiceShortcut.ts";
+import type { VoiceSignal } from "../bindings/VoiceSignal.ts";
+import type { VoiceStatus } from "../bindings/VoiceStatus.ts";
 import type { DictationModel } from "../bindings/DictationModel.ts";
 import type { DictationSettings } from "../bindings/DictationSettings.ts";
 import type { DictationStatus } from "../bindings/DictationStatus.ts";
@@ -487,13 +493,28 @@ export const api = {
   dictationSettingsSet: (settings: DictationSettings) =>
     invoke<DictationStatus>("dictation_settings_set", { settings }),
   /** Scarica e installa il modello e, se manca, il motore; `null` se annullata. Solo con il consenso dell'utente. */
-  dictationInstall: (model: DictationModel, onProgress: Channel<DictationInstallProgress>) =>
+  dictationInstall: (model: DictationModel, onProgress: Channel<InstallProgress>) =>
     invoke<DictationStatus | null>("dictation_install", { model, onProgress }),
   dictationInstallCancel: () => invoke<void>("dictation_install_cancel"),
   dictationRemove: (model: DictationModel) => invoke<DictationStatus>("dictation_remove", { model }),
   /** Trascrive sul PC una registrazione (WAV a 16 kHz mono); testo vuoto se non ci sono parole. */
   dictationTranscribe: (wav: Uint8Array) => invoke<string>("dictation_transcribe", wav),
   dictationTranscribeCancel: () => invoke<void>("dictation_transcribe_cancel"),
+  /** Conversazione a voce con l'assistente: l'audio resta su questo PC. */
+  voiceStatus: () => invoke<VoiceStatus>("voice_status"),
+  voiceSettingsSet: (settings: VoiceSettings) => invoke<VoiceStatus>("voice_settings_set", { settings }),
+  /** Scarica i componenti che mancano; `null` se l'utente ha annullato. */
+  voiceInstall: (onProgress: Channel<InstallProgress>) => invoke<VoiceStatus | null>("voice_install", { onProgress }),
+  voiceInstallCancel: () => invoke<void>("voice_install_cancel"),
+  voiceRemove: () => invoke<VoiceStatus>("voice_remove"),
+  /** Accende il motore di ascolto: ciò che sente arriva sul canale, a cominciare da `ready`. */
+  voiceStart: (onEvent: Channel<VoiceEvent>) => invoke<void>("voice_start", { onEvent }),
+  voiceStop: () => invoke<void>("voice_stop"),
+  /** Campioni a 16 bit, 16 kHz, un canale. */
+  voiceAudio: (pcm: Uint8Array) => invoke<void>("voice_audio", pcm),
+  voiceSignal: (signal: VoiceSignal) => invoke<void>("voice_signal", { signal }),
+  /** La frase letta dalla voce scelta, come WAV. */
+  voiceSpeak: (text: string) => invoke<ArrayBuffer>("voice_speak", { text }),
 
   /** Configurazione da portare su un altro PC. I file li scelgono le finestre aperte dal backend; `null` = annullato. */
   transferExportPrepare: () => invoke<TransferExportPreview>("transfer_export_prepare"),
@@ -519,7 +540,7 @@ export const api = {
   assistantWarm: () => invoke<void>("assistant_warm"),
   /** Il consenso dell'utente; spegnendolo sessione e conversazione si cancellano. */
   assistantEnable: (enabled: boolean) => invoke<void>("assistant_enable", { enabled }),
-  assistantAsk: (text: string) => invoke<void>("assistant_ask", { text }),
+  assistantAsk: (text: string, origin: AssistantOrigin) => invoke<void>("assistant_ask", { text, origin }),
   /** Rifà la domanda rimasta senza risposta per un problema. */
   assistantRetry: () => invoke<void>("assistant_retry"),
   assistantInterrupt: () => invoke<void>("assistant_interrupt"),
@@ -754,6 +775,8 @@ export interface TauriEvents {
   "assistant-event": AssistantEvent;
   /** L'assistente chiede qualcosa che sa fare solo l'interfaccia. */
   "assistant-ui-request": AssistantUiRequest;
+  /** La scorciatoia globale della conversazione a voce, premuta o rilasciata. */
+  "voice-shortcut": VoiceShortcut;
   "integrations-changed": IntegrationsState;
   "store-warning": StoreWarning;
   "project-update": ProjectView;

@@ -8,13 +8,13 @@
 //! ```
 
 use super::catalog::{Catalog, DictationModel, ENGINE_DIR};
+use crate::packages::{dir_bytes, remove_dir_if_present, Staging};
 use std::io;
 use std::path::{Path, PathBuf};
 
 const ROOT_DIR: &str = "dictation";
 const MODELS_DIR: &str = "models";
 const ENGINE_PREFIX: &str = "engine-";
-const STAGING_PREFIX: &str = "staging-";
 
 #[derive(Debug, Clone)]
 pub struct Layout {
@@ -59,10 +59,7 @@ impl Layout {
 
     /// Crea la cartella di lavoro di un'installazione, vuota.
     pub fn create_staging(&self) -> io::Result<Staging> {
-        let path = self.root.join(format!("{STAGING_PREFIX}{}", std::process::id()));
-        remove_dir_if_present(&path)?;
-        std::fs::create_dir_all(&path)?;
-        Ok(Staging { path })
+        Staging::create(&self.root)
     }
 
     /// Spazio occupato, in byte; quello che non si riesce a leggere non si conta.
@@ -104,7 +101,7 @@ impl Layout {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let stale_engine = name.starts_with(ENGINE_PREFIX) && !(keep_engine && name == ENGINE_DIR);
-            if name.starts_with(STAGING_PREFIX) || stale_engine {
+            if name.starts_with(Staging::PREFIX) || stale_engine {
                 remove_dir_if_present(&entry.path())?;
             }
         }
@@ -112,50 +109,11 @@ impl Layout {
     }
 }
 
-/// La cartella di lavoro di un'installazione: si elimina sempre, anche a meta' lavoro.
-#[derive(Debug)]
-pub struct Staging {
-    path: PathBuf,
-}
-
-impl Staging {
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        if let Err(e) = remove_dir_if_present(&self.path) {
-            // Ci riprova `clean_up` al prossimo avvio.
-            log::warn!("file temporanei della dettatura non eliminati: {e}");
-        }
-    }
-}
-
-pub fn remove_dir_if_present(path: &Path) -> io::Result<()> {
-    match std::fs::remove_dir_all(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
-}
-
-fn dir_bytes(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
-    entries
-        .flatten()
-        .map(|entry| match entry.metadata() {
-            Ok(meta) if meta.is_dir() => dir_bytes(&entry.path()),
-            Ok(meta) => meta.len(),
-            Err(_) => 0,
-        })
-        .sum()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dictation::testing::{FakeCatalog, TempDir};
+    use crate::dictation::testing::FakeCatalog;
+    use crate::packages::testing::TempDir;
 
     #[test]
     fn nothing_is_installed_in_an_empty_folder() {
@@ -211,17 +169,6 @@ mod tests {
         std::fs::remove_file(layout.model_file(DictationModel::Base)).unwrap();
         layout.clean_up().unwrap();
         assert!(!layout.engine_dir().exists(), "un motore senza modelli non resta a occupare spazio");
-    }
-
-    #[test]
-    fn a_staging_folder_starts_empty_and_is_always_removed() {
-        let dir = TempDir::new("layout-staging");
-        let layout = Layout::new(dir.path());
-        let staging = layout.create_staging().unwrap();
-        let path = staging.path().to_path_buf();
-        std::fs::write(path.join("parziale"), b"x").unwrap();
-        drop(staging);
-        assert!(!path.exists());
     }
 
     #[test]

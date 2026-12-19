@@ -66,6 +66,7 @@ fn write(to: &Destination, current: &AppState, merged: &Merged) -> Result<(), St
     swap(stores.launch_settings, dir, &current.launch_settings, &next.launch_settings)?;
     swap(stores.notify_sounds, dir, &current.notify_sounds, &next.notify_sounds)?;
     swap(stores.dictation, dir, &current.dictation, &next.dictation)?;
+    swap(stores.voice, dir, &current.voice, &next.voice)?;
     swap(stores.headroom, dir, &current.headroom, &next.headroom)?;
     swap(stores.search_folders, dir, &current.search_folders, &next.search_folders)?;
     swap(stores.workspaces, dir, &current.workspaces, &next.workspaces)?;
@@ -105,6 +106,7 @@ impl Stores<'_> {
         self.integrations.load(dir);
         self.notify_sounds.load(dir);
         self.dictation.load(dir);
+        self.voice.load(dir);
         self.headroom.load(dir);
         self.search_folders.load(dir);
     }

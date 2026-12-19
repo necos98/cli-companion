@@ -1,5 +1,5 @@
-// Il microfono dell'app: una registrazione alla volta, chiunque la chieda (suoni
-// di notifica, dettatura). Si rilascia sempre: alla fine, a un errore,
+// Il microfono dell'app: uno alla volta, chiunque lo chieda (suoni di notifica,
+// dettatura, conversazione a voce). Si rilascia sempre: alla fine, a un errore,
 // all'annullamento e quando la finestra si chiude. L'accesso al dispositivo
 // arriva da fuori (`app/microphone.ts`), così i test usano un microfono finto.
 
@@ -29,11 +29,33 @@ export interface Recording {
   cancel: () => void;
 }
 
+/** Com'è finito un ascolto: arriva una volta sola, a microfono già rilasciato. */
+export type ListeningOutcome =
+  | { kind: "closed" }
+  /** Motivo per l'interfaccia. */
+  | { kind: "failed"; message: string };
+
+/** Un ascolto continuo, per la conversazione a voce: l'audio passa a pezzi e non si conserva. */
+export interface ListeningRequest {
+  onStarted: () => void;
+  /** Campioni a 16 bit, 16 kHz, un canale. */
+  onAudio: (samples: Int16Array) => void;
+  onEnd: (outcome: ListeningOutcome) => void;
+}
+
+export interface Listening {
+  close: () => void;
+}
+
 export interface MicrophoneEnv {
   supported: () => boolean;
   /** Chiede il permesso e apre il microfono. */
   open: () => Promise<MediaStream>;
   recorder: (stream: MediaStream) => MediaRecorder;
+  /** Come `open`, ma togliendo dall'audio ciò che esce dalle casse. */
+  openForListening: () => Promise<MediaStream>;
+  /** Legge i campioni di `stream` finché non si chiama la funzione restituita. */
+  capture: (stream: MediaStream, onAudio: (samples: Int16Array) => void) => Promise<() => void>;
   /** Avvisa quando la finestra si chiude; restituisce la disiscrizione. */
   onPageHide: (listener: () => void) => () => void;
   onError: (scope: string, error: unknown) => void;
@@ -46,9 +68,13 @@ function stopTracks(stream: MediaStream): void {
 const errorName = (e: unknown): string | undefined =>
   typeof e === "object" && e !== null && "name" in e ? String(e.name) : undefined;
 
+const UNPLUGGED = "Il microfono si è scollegato: ricollega le cuffie o scegline un altro, poi riprova.";
+
 export function createMicrophone(env: MicrophoneEnv) {
   /** Qualcuno sta registrando o aspetta il permesso. */
   const busy = createStore(false);
+  /** Chi lo usa è la conversazione a voce. */
+  const listening = createStore(false);
 
   /** Avvia una registrazione; `null` se il microfono è già in uso nell'app. */
   function record(request: RecordingRequest): Recording | null {
@@ -122,7 +148,53 @@ export function createMicrophone(env: MicrophoneEnv) {
     return { stop, cancel };
   }
 
-  return { busy, record };
+  /** Ascolta finché qualcuno non chiude; `null` se il microfono è già in uso nell'app. */
+  function listen(request: ListeningRequest): Listening | null {
+    if (busy.getState()) return null;
+    busy.set(true);
+    listening.set(true);
+    let ended = false;
+    let stream: MediaStream | null = null;
+    let stopCapture: (() => void) | null = null;
+
+    const end = (outcome: ListeningOutcome) => {
+      if (ended) return;
+      ended = true;
+      stopWatchingPage();
+      stopCapture?.();
+      if (stream) stopTracks(stream);
+      listening.set(false);
+      busy.set(false);
+      request.onEnd(outcome);
+    };
+    const close = () => end({ kind: "closed" });
+    const stopWatchingPage = env.onPageHide(close);
+
+    const begin = async () => {
+      if (!env.supported()) return end({ kind: "failed", message: microphoneErrorMessage("Unsupported") });
+      try {
+        const opened = await env.openForListening();
+        if (ended) return stopTracks(opened);
+        stream = opened;
+        for (const track of opened.getTracks()) {
+          track.addEventListener("ended", () => end({ kind: "failed", message: UNPLUGGED }));
+        }
+        const stop = await env.capture(opened, (samples) => {
+          if (!ended) request.onAudio(samples);
+        });
+        if (ended) return stop();
+        stopCapture = stop;
+      } catch (e) {
+        if (!ended) env.onError("apertura del microfono", e);
+        return end({ kind: "failed", message: microphoneErrorMessage(errorName(e)) });
+      }
+      request.onStarted();
+    };
+    void begin();
+    return { close };
+  }
+
+  return { busy, listening, record, listen };
 }
 
 export type Microphone = ReturnType<typeof createMicrophone>;

@@ -4,12 +4,12 @@
 use super::audio;
 use super::catalog::{DictationModel, ENGINE_SOURCE, ENGINE_VERSION, MODELS_SOURCE, OFFICIAL};
 use super::engine;
-use super::install::{DictationInstallProgress, InstallError, Installer};
-use super::jobs::JobSlot;
+use super::install::Installer;
 use super::layout::Layout;
 use super::settings::{DictationSettings, DictationStore};
-use super::verify::{Check, Verified};
+use super::verify::{check, Check};
 use crate::net;
+use crate::packages::{InstallError, InstallProgress, JobSlot, Verified};
 use crate::store::data_dir;
 use serde::Serialize;
 use std::io;
@@ -105,7 +105,7 @@ pub async fn dictation_settings_set(app: AppHandle, settings: DictationSettings)
 pub async fn dictation_install(
     app: AppHandle,
     model: DictationModel,
-    on_progress: Channel<DictationInstallProgress>,
+    on_progress: Channel<InstallProgress>,
 ) -> Result<Option<DictationStatus>, String> {
     crate::blocking(move || {
         if let Some(reason) = engine::unavailable_reason() {
@@ -176,8 +176,8 @@ pub async fn dictation_transcribe(app: AppHandle, request: Request<'_>) -> Resul
         let layout = layout(&app)?;
         let job = state.transcription.replace();
         let cancelled = || job.is_cancelled();
-        let check = state.verified.check(&layout, &OFFICIAL, settings.model, &cancelled);
-        ensure_intact(&layout, settings.model, check)?;
+        let checked = check(&state.verified, &layout, &OFFICIAL, settings.model, &cancelled);
+        ensure_intact(&layout, settings.model, checked)?;
         engine::transcribe(&layout, settings, wav, duration, &cancelled)
     })
     .await
@@ -231,7 +231,8 @@ pub fn stop_on_exit(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dictation::testing::{FakeCatalog, TempDir};
+    use crate::dictation::testing::FakeCatalog;
+    use crate::packages::testing::TempDir;
 
     #[test]
     fn altered_files_are_removed_and_never_used() {

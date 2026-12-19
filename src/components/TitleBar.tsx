@@ -9,6 +9,7 @@ import { openPalette } from "../app/actions/view";
 import { useStore } from "../hooks/useStore";
 import { cn } from "../lib/utils";
 import { assistantStore } from "../stores/assistant";
+import VoiceIndicator from "./assistant/VoiceIndicator";
 import Logo from "./Logo";
 
 /** Esegue un'azione sulla finestra; fuori da Tauri (anteprima nel browser) non fa nulla. */
@@ -78,6 +79,7 @@ function TitleBar() {
         </button>
       </div>
 
+      <VoiceIndicator />
       <button
         type="button"
         aria-pressed={assistantOpen}

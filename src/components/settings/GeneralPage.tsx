@@ -12,6 +12,7 @@ import { SettingRow, rowSelectClass } from "./shared";
 import AssistantSection from "./AssistantSection";
 import DefaultLaunchOptions from "./DefaultLaunchOptions";
 import DictationSection from "./DictationSection";
+import VoiceSection from "./VoiceSection";
 import NotifySoundsSection from "./NotifySoundsSection";
 import UnavailableLaunchNotice from "./UnavailableLaunchNotice";
 
@@ -80,6 +81,7 @@ export default function GeneralPage() {
       )}
 
       <AssistantSection />
+      <VoiceSection />
       <DictationSection />
       <NotifySoundsSection />
     </div>

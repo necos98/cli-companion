@@ -47,6 +47,13 @@ long-running team around your repositories:
   starting a session, resuming a queue or deciding a proposal only happens after you confirm the exact text and
   recipient. It has no shell or file access. Questions and what it reads to answer go to the agent's service and
   consume your plan, so it starts only with your consent; the conversation stays in memory.
+- **Talk to the assistant** (Windows) — press **Parla** in the assistant's panel, or <kbd>Ctrl+Shift+Space</kbd> anywhere in
+  the app, then speak and listen by turns without touching anything. Talk over an answer to stop it. Before writing to
+  an agent the app reads the request aloud and runs it only if you say "conferma"; "annulla" drops it. Your voice
+  stays on your PC: only the text reaches the assistant. The title bar shows when the microphone is on and turns it off with a
+  click; after two minutes of silence it turns itself off. The first use asks before downloading the components (about 500 MB).
+  Choose voice, speed, pause length, hold-to-talk and a shortcut that also works in the background under
+  Settings → App → General. Headphones work best.
 - **Voice dictation** (Windows) — press the microphone in the chat composer and speak: the text lands in
   your draft for you to review and send. Transcription runs on your PC with
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp), so audio never leaves it. The first use asks
@@ -124,8 +131,8 @@ downloads and verifies it automatically.
 5. Follow the closing summary. Projects without Git must be copied by hand: until you point at their folder they stay
    under **Workspace da completare**.
 
-The file never contains the tokens and passwords kept by the app, the Telegram link, the dictation model, terminal
-history, or task queues. Rules, launches, and commands are saved as you wrote them: treat the file as private.
+The file never contains the tokens and passwords kept by the app, the Telegram link, the dictation and voice components,
+terminal history, or task queues. Rules, launches, and commands are saved as you wrote them: treat the file as private.
 
 ## Development
 

@@ -2,14 +2,17 @@ import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 import { closeAssistant, interruptAssistant, refreshAssistant, renewAssistant } from "../../app/actions/assistant";
+import { interruptVoice } from "../../app/actions/voice";
 import { announcement, isAnswering } from "../../lib/assistant";
 import { useStore } from "../../hooks/useStore";
 import type { AssistantView } from "../../bindings/AssistantView";
 import { assistantStore } from "../../stores/assistant";
+import { voiceStore } from "../../stores/voice";
 import { Button } from "../ui/button";
 import AssistantComposer from "./AssistantComposer";
 import AssistantConsent from "./AssistantConsent";
 import AssistantConversation from "./AssistantConversation";
+import VoiceBar from "./VoiceBar";
 
 const ICON_BUTTON =
   "grid h-7 w-7 flex-none place-items-center rounded-md text-faint hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45";
@@ -20,6 +23,7 @@ function Body({ view }: { view: AssistantView }) {
   return (
     <>
       <AssistantConversation view={view} />
+      <VoiceBar />
       <AssistantComposer phase={view.phase} />
     </>
   );
@@ -27,11 +31,12 @@ function Body({ view }: { view: AssistantView }) {
 
 /**
  * Il pannello dell'assistente, a destra dell'area principale: le toglie spazio ma non la copre, quindi si lavora con
- * entrambi. Esc ferma la risposta o, se non ce n'è una, chiude il pannello.
+ * entrambi. Esc ferma la voce o la risposta; se non ce n'è una, chiude il pannello.
  */
 function Panel() {
   const view = useStore(assistantStore, (s) => s.view);
   const loadError = useStore(assistantStore, (s) => s.loadError);
+  const voice = useStore(voiceStore, (s) => s.phase);
   // Letto al primo render: gli effetti dei figli hanno gia' spostato la tastiera sul campo.
   const [returnTo] = useState(() => document.activeElement);
 
@@ -46,7 +51,8 @@ function Panel() {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
     e.preventDefault();
-    if (view && isAnswering(view.phase)) interruptAssistant();
+    if (voice === "speaking") interruptVoice();
+    else if (view && isAnswering(view.phase)) interruptAssistant();
     else closeAssistant();
   };
 
@@ -81,7 +87,8 @@ function Panel() {
         </button>
       </header>
       <p role="status" className="sr-only">
-        {view ? announcement(view.items) : ""}
+        {/* Durante la conversazione a voce lo dice già la voce: due insieme non si capiscono. */}
+        {view && voice === "off" ? announcement(view.items) : ""}
       </p>
       {view && <Body view={view} />}
       {!view && (

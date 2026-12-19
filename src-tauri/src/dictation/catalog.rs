@@ -10,6 +10,7 @@
 //! Per aggiornare si cambiano insieme build, dimensioni e impronte; cambiando la build
 //! cambia anche la cartella del motore, e quella vecchia si elimina all'avvio.
 
+use crate::packages::{Asset, PackedFile};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -44,29 +45,13 @@ impl DictationModel {
     }
 }
 
-/// Un file da scaricare.
-#[derive(Debug, Clone, Copy)]
-pub struct Asset<'a> {
-    pub url: &'a str,
-    pub bytes: u64,
-    /// SHA-256 in esadecimale minuscolo.
-    pub sha256: &'a str,
-}
-
-/// Un file del motore dentro l'archivio.
-#[derive(Debug, Clone, Copy)]
-pub struct EngineFile<'a> {
-    pub name: &'a str,
-    pub sha256: &'a str,
-}
-
 /// L'insieme dei file installabili; i test ne usano uno con contenuti finti.
 #[derive(Debug, Clone, Copy)]
 pub struct Catalog<'a> {
     pub engine_archive: Asset<'a>,
     /// Cartella dei file dentro l'archivio, con la barra finale.
     pub engine_prefix: &'a str,
-    pub engine_files: &'a [EngineFile<'a>],
+    pub engine_files: &'a [PackedFile<'a>],
     pub base: Asset<'a>,
     pub small: Asset<'a>,
 }
@@ -80,8 +65,8 @@ impl<'a> Catalog<'a> {
     }
 }
 
-const fn engine_file(name: &'static str, sha256: &'static str) -> EngineFile<'static> {
-    EngineFile { name, sha256 }
+const fn engine_file(name: &'static str, sha256: &'static str) -> PackedFile<'static> {
+    PackedFile { name, sha256 }
 }
 
 /// I file ufficiali. Dell'archivio si estraggono solo il programma da riga di comando e le
@@ -123,10 +108,7 @@ pub static OFFICIAL: Catalog<'static> = Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn is_sha256(text: &str) -> bool {
-        text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    }
+    use crate::packages::is_sha256;
 
     #[test]
     fn every_official_file_is_pinned_over_https() {

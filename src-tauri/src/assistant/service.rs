@@ -2,11 +2,11 @@
 //! stato copre solo decisioni e righe messe in coda: processi e strumenti girano fuori.
 //! Ordine dei lock: stato, poi conversazione (`journal`).
 
-use super::events::{AssistantPhase, AssistantProblem, AssistantView};
+use super::events::{AssistantOrigin, AssistantPhase, AssistantProblem, AssistantView};
 use super::journal::Journal;
 use super::port::{Agent, AssistantPort};
-use super::state::State;
-use super::{lock, problems, prompt};
+use super::state::{Question, State};
+use super::{lock, names, problems, prompt};
 use crate::agents::AssistantSignal;
 use crate::automation::AssistantTool;
 use std::sync::{Arc, Mutex, Weak};
@@ -100,7 +100,7 @@ impl AssistantService {
         self.launch(start);
     }
 
-    pub fn ask(&self, text: &str) -> Result<(), String> {
+    pub fn ask(&self, text: &str, origin: AssistantOrigin) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("Scrivi una domanda.".to_string());
@@ -108,9 +108,13 @@ impl AssistantService {
         if text.chars().count() > QUESTION_MAX {
             return Err(format!("La domanda è troppo lunga (massimo {QUESTION_MAX} caratteri)."));
         }
+        // Solo una trascrizione sbaglia i nomi: chi scrive li scrive come vuole.
+        let spoken = origin == AssistantOrigin::Spoken;
+        let heard = if spoken { names::heard(text, &self.app.boards()) } else { Vec::new() };
+        let question = Question { text: text.to_string(), origin, heard };
         self.put(|state| {
             self.journal.user(text);
-            state.open_turn(text.to_string())
+            state.open_turn(question)
         })
     }
 

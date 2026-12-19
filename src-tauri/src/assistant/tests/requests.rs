@@ -167,11 +167,11 @@ fn the_next_question_tells_how_the_requests_ended() {
     let process = stage.app.process();
     process.say(&["end"]);
     stage.service.confirm(&id).unwrap();
-    stage.service.ask("Fatto?").unwrap();
+    stage.ask("Fatto?").unwrap();
     let question = process.questions().pop().unwrap();
     assert!(question.contains("Scrivere all'agente (Alfa · Login): confirmed by the user and done"), "{question}");
     process.say(&["end"]);
-    stage.service.ask("E ora?").unwrap();
+    stage.ask("E ora?").unwrap();
     assert!(!process.questions().pop().unwrap().contains("app_data"));
 }
 
