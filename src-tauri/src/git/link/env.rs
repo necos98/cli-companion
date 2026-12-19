@@ -1,6 +1,7 @@
 //! L'ambiente in cui si collega una cartella: processi e disco dietro un trait, sostituibile nei test.
 
 use crate::automation::{join_path, CancelFlag, GitOut, OutputCap, RunLimits};
+use crate::files::{for_workspace, FileSystem};
 use crate::git::gh::GH_OUTPUT_BYTES;
 use crate::git::gh_login::{run_gh_as, GH_PROGRAM};
 use crate::git::runner::{failure, GitRunner, RepoRunner, GIT_PROGRAM, WRITE_ENV, WRITE_TIMEOUT};
@@ -50,6 +51,8 @@ pub(super) trait LinkEnv {
     fn join(&self, dir: &str, name: &str) -> String;
     /// Una cartella fuori da ogni repository.
     fn neutral_dir(&self) -> String;
+    /// Il disco dell'ambiente, per sapere dove porta davvero un percorso.
+    fn disk(&self) -> Result<Box<dyn FileSystem + '_>, String>;
     fn exists(&self, path: &str) -> bool;
     /// `Err` se non si puo' sapere, o se `path` non e' una cartella.
     fn folder_state(&self, path: &str) -> Result<FolderState, String>;
@@ -118,6 +121,10 @@ impl LinkEnv for WorkspaceEnv {
             TargetKind::Wsl => WSL_ROOT.to_string(),
             TargetKind::Windows => std::env::temp_dir().to_string_lossy().into_owned(),
         }
+    }
+
+    fn disk(&self) -> Result<Box<dyn FileSystem + '_>, String> {
+        for_workspace(&self.ws)
     }
 
     fn exists(&self, path: &str) -> bool {

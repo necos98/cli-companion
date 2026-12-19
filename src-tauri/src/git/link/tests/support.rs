@@ -2,6 +2,7 @@
 //! temporanea e GitHub e' un `gh` finto.
 
 use crate::automation::{CancelFlag, GitOut};
+use crate::files::FileSystem;
 use crate::git::link::dto::{GitLinkRequest, GitLinkTarget};
 use crate::git::link::env::{FolderState, LinkEnv, WorkspaceEnv};
 use crate::git::runner::GitRunner;
@@ -92,8 +93,24 @@ impl TestEnv {
             author.write(path, content.as_bytes());
         }
         let hash = author.commit_all("storia remota");
-        author.git(&["push", "-q", &path_str(&self.github.dir.join(format!("{full_name}.git"))), "main"]);
+        self.push(&author, full_name);
         hash
+    }
+
+    /// Un repository privato su GitHub che contiene solo il collegamento simbolico `link` verso `target`.
+    /// Si scrive nell'indice, senza estrarlo: cosi' nasce anche dove il disco non ha collegamenti.
+    pub fn host_with_link(&self, full_name: &str, link: &str, target: &str) {
+        self.host(full_name, true);
+        let author = TempRepo::init("author");
+        author.write("target", target.as_bytes());
+        let blob = author.git(&["hash-object", "-w", "target"]);
+        author.git(&["update-index", "--add", "--cacheinfo", &format!("120000,{blob},{link}")]);
+        author.git(&["commit", "-q", "-m", "collegamento"]);
+        self.push(&author, full_name);
+    }
+
+    fn push(&self, author: &TempRepo, full_name: &str) {
+        author.git(&["push", "-q", &path_str(&self.github.dir.join(format!("{full_name}.git"))), "main"]);
     }
 
     pub fn reply(&self, prefix: &str, reply: Result<GitOut, String>) {
@@ -168,6 +185,10 @@ impl LinkEnv for TestEnv {
 
     fn neutral_dir(&self) -> String {
         self.real.neutral_dir()
+    }
+
+    fn disk(&self) -> Result<Box<dyn FileSystem + '_>, String> {
+        self.real.disk()
     }
 
     fn exists(&self, path: &str) -> bool {

@@ -6,7 +6,7 @@ use super::dto::{FilesGitChange, FilesGitState, FilesListing, FilesRoot};
 use super::fs::FileSystem;
 use super::local::LocalFileSystem;
 use super::root::Root;
-use super::testing::TempDir;
+use super::testing::{dir_link, TempDir};
 use super::{content, list, open, status};
 use crate::git::runner::RepoRunner;
 use crate::platform::{Target, TargetKind};
@@ -201,20 +201,6 @@ fn a_file_over_the_read_cap_is_not_read() {
     let c = content::read_file(&LocalFileSystem, &root_of(&dir), &["big.txt"]).unwrap();
     assert!(c.too_large && c.text.is_none());
     assert_eq!(c.size, content::MAX_READ_BYTES + 1);
-}
-
-/// Crea un link a una cartella: una junction su Windows (non servono privilegi ne'
-/// modalita' sviluppatore), un link simbolico altrove. Panico se non riesce: un test
-/// sui link non deve mai passare senza averli creati.
-#[cfg(windows)]
-fn dir_link(target: &std::path::Path, link: &std::path::Path) {
-    let out = Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
-    assert!(out.status.success(), "mklink /J: {}", String::from_utf8_lossy(&out.stderr));
-}
-
-#[cfg(not(windows))]
-fn dir_link(target: &std::path::Path, link: &std::path::Path) {
-    std::os::unix::fs::symlink(target, link).unwrap();
 }
 
 #[test]

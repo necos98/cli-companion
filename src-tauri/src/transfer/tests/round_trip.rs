@@ -8,6 +8,8 @@ use crate::schedule::{save_schedule, Schedule, Window};
 use crate::telegram::TelegramAlerts;
 use crate::transfer::bundle;
 use crate::transfer::export::prepare;
+use crate::transfer::pending;
+use crate::transfer::places::Place;
 use crate::user_skills::{self, SkillFile, SkillInput};
 use crate::workspaces::RepoConfig;
 use serde_json::{json, Value};
@@ -140,6 +142,27 @@ fn the_preview_says_what_the_file_holds_and_flags_suspects() {
     assert_eq!(places, ["Altro › avvio “Dev”"]);
     assert!(!format!("{:?}", preview.suspects).contains("abcdef123456"));
     assert!(export.file_name.starts_with("cli-companion-") && export.file_name.ends_with(".json"));
+}
+
+/// Solo un clone non puo' finire in `.config`: un progetto che c'e' gia' resta dov'e'.
+#[test]
+fn a_project_already_in_the_configuration_folder_is_exported_and_imported() {
+    for folder in ["C:\\Users\\u\\.config\\nvim", "/home/u/.config/nvim"] {
+        let source = Pc::new();
+        source.add(workspace("ws-a", folder));
+        let mut target = Pc::new().with_folders(&[folder]);
+        target.host.windows = !folder.starts_with('/');
+        target.import(&source.export(), &replacing()).unwrap();
+        assert_eq!(target.state().workspaces, source.state().workspaces);
+        assert!(target.state().pending.is_empty());
+
+        // Se qui manca aspetta la sua cartella, e la si puo' ancora scegliere.
+        let waiting = Pc::new();
+        waiting.import(&source.export(), &replacing()).unwrap();
+        pending::relocate(&waiting.pending, &waiting.dir, "ws-a", Place::local(folder.into())).unwrap();
+        pending::complete(&waiting.pending, waiting.workspaces.json(), &waiting.dir, "ws-a").unwrap();
+        assert_eq!(waiting.state().workspaces[0].path, folder);
+    }
 }
 
 #[test]

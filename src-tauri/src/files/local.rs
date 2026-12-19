@@ -19,6 +19,16 @@ impl FileSystem for LocalFileSystem {
         Ok((real(root)?, real(target)?))
     }
 
+    fn has_unresolved_link(&self, real: &str) -> Result<bool, String> {
+        for path in Path::new(real).ancestors() {
+            let found = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            if found.file_type().is_symlink() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn is_dir(&self, path: &str) -> Result<bool, String> {
         fs::metadata(path).map(|m| m.is_dir()).map_err(|e| format!("{path}: {e}"))
     }
@@ -98,7 +108,7 @@ fn current_hash(path: &str) -> std::io::Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files::testing::TempDir;
+    use crate::files::testing::{dir_link, TempDir};
 
     fn path(dir: &TempDir, rel: &str) -> String {
         dir.path().join(rel).to_string_lossy().into_owned()
@@ -187,6 +197,17 @@ mod tests {
         std::os::unix::fs::symlink("/nonexistent/target", &link).unwrap();
         assert!(LocalFileSystem.exists(&link).unwrap());
         assert_eq!(LocalFileSystem.write(&link, b"x", WriteMode::Create).unwrap(), WriteDone::Changed);
+    }
+
+    #[test]
+    fn a_link_left_in_a_path_is_found_at_any_level() {
+        let dir = TempDir::new("local-unresolved");
+        dir.write("real/sub/a.txt", b"x");
+        dir_link(&dir.path().join("real"), &dir.path().join("lnk"));
+        let (linked, real) = (path(&dir, "lnk/sub"), path(&dir, "real/sub"));
+        let (resolved, _) = LocalFileSystem.canonicalize(&linked, &real).unwrap();
+        assert!(LocalFileSystem.has_unresolved_link(&linked).unwrap());
+        assert!(!LocalFileSystem.has_unresolved_link(&resolved).unwrap());
     }
 
     #[test]

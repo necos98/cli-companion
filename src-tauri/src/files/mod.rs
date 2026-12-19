@@ -15,7 +15,7 @@
 //! - `write`, `text`: il salvataggio dell'editor (percorso dentro la radice, conflitto se il
 //!   file e' cambiato, scrittura atomica) e impronta, fine riga e BOM del testo.
 //!
-//! Confine, percorsi, radice e script WSL sono riesportati per `crate::favicon`.
+//! Confine, percorsi, radice e script WSL sono riesportati per `crate::favicon`; il confine anche per `crate::git`.
 
 mod commands;
 mod content;
@@ -41,11 +41,12 @@ pub use commands::*;
 pub(crate) use dto::FilesRoot;
 
 // Il confine con il disco e le verifiche dei percorsi servono anche alla ricerca della
-// favicon del workspace (`crate::favicon`), che legge dentro la radice con le stesse regole.
-pub(crate) use fs::{FileSystem, RawBody};
+// favicon del workspace (`crate::favicon`), che legge dentro la radice con le stesse regole, e ai
+// cloni (`crate::git`), che seguono i collegamenti prima di scrivere.
+pub(crate) use fs::{for_workspace, FileSystem, RawBody};
 pub(crate) use local::LocalFileSystem;
 pub(crate) use path::{rel_path, segments_within};
 pub(crate) use root::Root;
 #[cfg(test)]
-pub(crate) use testing::{FakeFileSystem, TempDir};
+pub(crate) use testing::{dir_link, FakeFileSystem, TempDir};
 pub(crate) use wsl::run_script;

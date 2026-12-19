@@ -1,21 +1,17 @@
 //! Clone dei repository di un workspace: riuscito, fallito, interrotto, e mai sopra file esistenti.
 
+use super::clone_support::*;
 use super::support::*;
 use crate::git::gh_login::linked_account;
 use crate::git::link::clone::{clone_all, STAGING_PREFIX};
 use crate::git::link::failure::CLONE_CANCELLED;
 use crate::git::link::sources::RepoSource;
 use crate::git::runner::RepoRunner;
-use crate::git::temp_repo::{path_str, TempRepo};
 use crate::platform::TargetKind;
 use crate::workspaces::Workspace;
 use std::cell::RefCell;
-use std::process::Command;
 
-const API: &str = "octo/api";
 const HOSTILE: &str = "octo/ostile";
-/// Il file che il comando dell'attaccante crea accanto a `.git`: innocuo, dice solo che e' partito.
-const PWNED: &str = "PWNED.txt";
 /// File normali di un repository che, estratti in una cartella `.git`, la rendono un repository valido
 /// con un comando scelto da chi lo ha scritto.
 const GIT_DIR_AS_FILES: [(&str, &str); 4] = [
@@ -27,33 +23,6 @@ const GIT_DIR_AS_FILES: [(&str, &str); 4] = [
         "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfsmonitor = \"echo pwned > PWNED.txt; false\"\n",
     ),
 ];
-
-fn source(repo: &str, full_name: &str) -> RepoSource {
-    let address = format!("https://github.com/{full_name}.git");
-    RepoSource { repo: repo.into(), address, branch: Some("main".into()) }
-}
-
-/// Una cartella che contiene i progetti, con due repository su GitHub.
-fn setup() -> (TempRepo, TestEnv) {
-    let parent = TempRepo::folder("clone");
-    let env = TestEnv::new(&parent);
-    env.host_with(APP, &[("README.md", "app\n")]);
-    env.host_with(API, &[("api.txt", "api\n")]);
-    env.reply("auth status", Ok(done(r#"{"hosts":{"github.com":[{"login":"octo","active":true}]}}"#)));
-    (parent, env)
-}
-
-fn clone(env: &TestEnv, dir: &str, sources: &[RepoSource]) -> Result<(), String> {
-    clone_all(env, dir, sources, &|_| {})
-}
-
-fn inside(parent: &TempRepo, name: &str) -> String {
-    path_str(&parent.dir.join(name))
-}
-
-fn is_untouched(parent: &TempRepo) -> bool {
-    files(parent).is_empty()
-}
 
 #[test]
 fn a_missing_folder_becomes_the_project_with_its_account() {
@@ -143,13 +112,6 @@ fn unsafe_requests_stop_before_any_command() {
     assert!(is_untouched(&parent));
 }
 
-/// Cio' che fa un terminale, un agente o un worker: git senza le opzioni di sicurezza dell'app.
-fn plain_git_status(dir: &str) {
-    if std::path::Path::new(dir).is_dir() {
-        Command::new("git").args(["status", "--short"]).current_dir(dir).output().unwrap();
-    }
-}
-
 #[test]
 fn a_repository_cannot_become_the_git_folder_of_a_project() {
     for (repo, project) in [
@@ -164,7 +126,9 @@ fn a_repository_cannot_become_the_git_folder_of_a_project() {
         env.host_with(HOSTILE, &GIT_DIR_AS_FILES);
         let outcome = clone(&env, &inside(&parent, "app"), &[source(repo, HOSTILE)]);
         let project = inside(&parent, project);
-        plain_git_status(&project);
+        if std::path::Path::new(&project).is_dir() {
+            plain_git_status(&project, &parent);
+        }
         assert!(!std::path::Path::new(&project).join(PWNED).exists(), "{repo}: comando eseguito");
         assert!(outcome.is_err(), "{repo}: clonato");
         assert!(is_untouched(&parent), "{repo}");

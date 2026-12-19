@@ -40,6 +40,23 @@ impl Drop for TempDir {
     }
 }
 
+/// Crea un link a una cartella: una junction su Windows (non servono privilegi ne'
+/// modalita' sviluppatore), un link simbolico altrove. Panico se non riesce: un test
+/// sui link non deve mai passare senza averli creati.
+#[cfg(windows)]
+pub fn dir_link(target: &Path, link: &Path) {
+    // `mklink` prende una `/` per un'opzione.
+    let [target, link] = [target, link].map(|path| path.components().collect::<PathBuf>());
+    let out =
+        std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+    assert!(out.status.success(), "mklink /J: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[cfg(not(windows))]
+pub fn dir_link(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
 /// File system in memoria: i percorsi sono stringhe, `canonicalize` e' l'identita'
 /// salvo i link e i percorsi mancanti dichiarati.
 #[derive(Default)]
