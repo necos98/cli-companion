@@ -4,9 +4,11 @@
 //! senza dipendere l'uno dall'altro.
 
 mod error;
+mod folders;
 mod text;
 
 pub use error::{ErrorCode, RuleList, ValidationError};
+pub use folders::{is_service_name, reaches_service_folder, windows_name, WINDOWS_IGNORED_TAIL};
 pub use text::{clip_chars, clip_with_ellipsis, req_text};
 
 /// Lunghezza massima del percorso di un repository (in caratteri).

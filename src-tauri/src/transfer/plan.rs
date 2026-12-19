@@ -97,10 +97,9 @@ pub(super) fn plan(
     let mut planned = Vec::with_capacity(config.workspaces.len());
     for ws in &config.workspaces {
         let choice = choices.get(ws.id.as_str());
-        let place = match choice.and_then(|c| c.place.clone()) {
-            Some(place) => place.checked().map_err(|e| format!("{}: {e}", ws.name))?,
-            None => remap(&Place::of(ws), &mappings),
-        };
+        // Anche quella ricavata dalle radici: da Linux a Windows un `\` nel nome diventa un separatore.
+        let place = choice.and_then(|c| c.place.clone()).unwrap_or_else(|| remap(&Place::of(ws), &mappings));
+        let place = place.checked().map_err(|e| format!("{}: {e}", ws.name))?;
         let existing = find_existing(ws, &place, local).filter(|here| matched.insert(here.id.clone()));
         let action = action(existing.is_some(), choice.and_then(|c| c.action));
         let twin = if action == Action::Skip { None } else { taken.insert(place.key(), ws.name.clone()) };

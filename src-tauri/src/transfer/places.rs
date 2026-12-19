@@ -4,6 +4,7 @@
 use crate::platform::{
     folder_key, is_inside_folder, is_valid_distro_name, is_windows_style_path, separator_of, TargetKind,
 };
+use crate::validate::reaches_service_folder;
 use crate::workspaces::Workspace;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -47,9 +48,19 @@ impl Place {
         ws.distro = self.distro;
     }
 
+    /// La cartella di un progetto: `well_formed` e mai dentro una cartella di servizio, dove cio' che si clona
+    /// diventerebbe la configurazione di Git di un'altra cartella.
+    pub(super) fn checked(self) -> Result<Self, String> {
+        let place = self.well_formed()?;
+        if reaches_service_folder(&place.path) {
+            return Err("un progetto non può stare in una cartella di servizio (.git o .worktrees)".to_string());
+        }
+        Ok(place)
+    }
+
     /// La cartella in una forma che non possa indicarne un'altra: assoluta, senza `.` ne' `..`,
     /// senza percorsi di dispositivo ne' flussi alternativi di Windows.
-    pub(super) fn checked(mut self) -> Result<Self, String> {
+    pub(super) fn well_formed(mut self) -> Result<Self, String> {
         self.path = self.path.trim().to_string();
         let path = self.path.as_str();
         let invalid = || "cartella non valida".to_string();
@@ -256,6 +267,18 @@ mod tests {
         assert!(wsl("Ubuntu", "C:\\a").checked().is_err());
         for good in ["C:\\a", "C:/a", "Y:\\", "\\\\server\\share\\a", "/home/u/a b"] {
             assert!(local(good).checked().is_ok(), "{good}");
+        }
+    }
+
+    #[test]
+    fn a_project_is_never_in_a_service_folder() {
+        for bad in
+            [local("C:\\p\\.git"), local("C:/p/.GIT./x"), local("C:\\p\\git~1"), wsl("Ubuntu", "/p/.worktrees/x")]
+        {
+            assert!(bad.clone().well_formed().is_ok() && bad.clone().checked().is_err(), "{bad:?}");
+        }
+        for good in [local("C:\\p\\.github"), local("C:\\p\\app.git"), wsl("Ubuntu", "/p/gitlab")] {
+            assert!(good.clone().checked().is_ok(), "{good:?}");
         }
     }
 

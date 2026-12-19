@@ -61,11 +61,30 @@ fn the_distro_can_change_and_a_single_folder_can_be_chosen() {
 #[test]
 fn hostile_destinations_are_refused() {
     let text = source().export();
-    let bad = ImportRequest { mappings: vec![mapping("C:\\Projects", "D:\\..\\x")], ..replacing() };
-    assert!(Pc::new().import(&text, &bad).is_err());
-    let place = Some(Place::local("relativa".into()));
-    let choice = WorkspaceChoice { id: "ws-a".into(), place, action: None };
-    assert!(Pc::new().plan(&text, &ImportRequest { workspaces: vec![choice], ..replacing() }).is_err());
+    for to in ["D:\\..\\x", "D:\\.git", "D:\\app\\.GIT.\\x"] {
+        let bad = ImportRequest { mappings: vec![mapping("C:\\Projects", to)], ..replacing() };
+        assert!(Pc::new().import(&text, &bad).is_err(), "{to}");
+    }
+    for path in ["relativa", "D:\\app\\.git", "D:\\app\\.worktrees\\x"] {
+        let place = Some(Place::local(path.into()));
+        let choice = WorkspaceChoice { id: "ws-a".into(), place, action: None };
+        let bad = ImportRequest { workspaces: vec![choice], ..replacing() };
+        assert!(Pc::new().plan(&text, &bad).is_err(), "{path}");
+    }
+}
+
+/// Su Linux `\` fa parte del nome; spostando la cartella su Windows diventerebbe un separatore.
+#[test]
+fn a_linux_name_cannot_become_another_folder_on_windows() {
+    for path in ["/srv/x\\.git", "/srv/x\\..\\..\\y"] {
+        let source = Pc::new();
+        source.add(workspace("ws-a", "/srv/app"));
+        let text = source.export().replace("/srv/app", &path.replace('\\', "\\\\"));
+        let request = ImportRequest { mappings: vec![mapping("/srv", "D:\\Lavoro")], ..replacing() };
+        let target = Pc::new();
+        assert!(target.import(&text, &request).is_err(), "{path}");
+        assert!(paths(&target).is_empty(), "{path}");
+    }
 }
 
 #[test]

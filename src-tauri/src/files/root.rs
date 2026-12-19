@@ -3,11 +3,11 @@
 
 use super::dto::FilesRoot;
 use super::fs::FileSystem;
-use super::path::{is_service_name, segments_within};
+use super::path::segments_within;
 use crate::automation::{join_path, repo_dir};
 use crate::board::Task;
 use crate::platform::TargetKind;
-use crate::validate::{clip, normalize_repo};
+use crate::validate::{clip, is_service_name, normalize_repo};
 use crate::workspaces::Workspace;
 use std::path::Path;
 

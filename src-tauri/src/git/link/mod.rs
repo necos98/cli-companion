@@ -40,4 +40,4 @@ pub use commands::*;
 pub(crate) use env::FolderState;
 pub use operations::LinkOperations;
 pub use sources::RepoSource;
-pub(crate) use sources::{workspace_sources, WorkspaceSources};
+pub(crate) use sources::{checked_repositories, workspace_sources, WorkspaceSources};
