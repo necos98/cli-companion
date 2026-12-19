@@ -2011,13 +2011,18 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
   - *a symbol*: `*`, `~`, `<`, `>`, `=`, `^`, `\` or `|` that isn't Markdown formatting (`formatting.ts`; when in doubt, it
     isn't).
 
-  Numbers separated by `/` aren't a path (`slashGroups.ts`) and every part is said: two integers without the slash
-  (`24/7`, `1/2`), anything else as written (`3/4/2026`, which the voice reads as a date, `1.5/2`). An IP address with a mask
-  (`10.0.0.1/24`) is still an address. Both parts of a pair of words (`e/o`) are said too, also inside `_` or `__` used as
-  italics or bold (`_e/o_`, `_A/B test_`), that is when the opening `_` has a closing one in the same paragraph; the `_` of
-  a real name (`_drafts/a`, `open_turn/a`) has none. Outside `_`, a pair of words with a full stop after it (`sì/no.`) is still
-  read as a path, so only its last part is said. Three or more words (`sì/no/forse`) can't be told from folders and stay
-  a path.
+  Two kinds of text with a `/` aren't read as a path (`slashGroups.ts`), and every part is said:
+  - *a pair* (`e/o`, `24/7`, `src/lib`), without the slash, also when a full stop or an ellipsis follows it (`sì/no.`,
+    `km/h...`) and inside `_` or `__` used as italics or bold (`_e/o_`, `_A/B test_`), that is when the opening `_` has a
+    closing one in the same paragraph; the `_` of a real name (`_drafts/a`, `open_turn/a`) has none. A part with a `.` or a
+    `_` inside (`src/main.ts`, `a_b/c_d`) makes it a path;
+  - *a relative group with a number at one end*: the first part starts with a digit, or the last one is a number or a
+    version, also after a `v`. It's said as written, with each `_` as a space: `3/4/2026`, which the voice reads as a date,
+    `3-4/5/2026`, `1.5/2kg`, `v1.2/v1.3`, `HTTP/1.1`, `release/1.5.0`. A real path such as `2026/04/note.md` is then said in
+    full too, which does no harm. One with `..` in the middle (`1/../b`) stays a path, since the dots aren't said.
+
+  An address is still an address (`10.0.0.1/24`, `localhost/a.`), and an absolute path is still a path (`/1/2/3`). Three or
+  more words (`sì/no/forse`) can't be told from folders and stay a path.
 
   A change of form alone (paired bold, italics and strikethrough, headings, quotes, lists, tables with their dashed row,
   arrows, an emoji next to words, the last part of a real path) leaves nothing out. If something was, the app

@@ -5,7 +5,7 @@ import { hasTwoDots, namesCurrentFolder } from "./dotFolders.ts";
 import { withoutFormatting } from "./formatting.ts";
 import { saysEveryCharacter } from "./sayable.ts";
 import { hasSilentSign } from "./silentSigns.ts";
-import { emphasisUnderscores, spokenGroup } from "./slashGroups.ts";
+import { emphasisUnderscores, isAbsolute, spokenGroup, spokenPair } from "./slashGroups.ts";
 
 const CODE_BLOCK = "Il codice è nel pannello.";
 const LINK = "un link";
@@ -43,7 +43,6 @@ const OUTER_UNDERSCORES_RE = /^_+|(?<!_)_+$/g;
 
 const withoutOuterUnderscores = (name: string): string => name.replace(OUTER_UNDERSCORES_RE, "");
 const withoutPosition = (path: string): string => path.replace(/(?::\d+){1,2}$/, "");
-const isAbsolute = (path: string): boolean => /^(?:[A-Za-z]:|[\\/~.])/.test(path);
 
 /** Le parti di un percorso che hanno un nome. */
 const namedParts = (path: string): string[] =>
@@ -51,24 +50,19 @@ const namedParts = (path: string): string[] =>
     .split(/[\\/]+/)
     .filter((part) => part !== "" && !/^(?:[A-Za-z]:|~|\.+)$/.test(part));
 
-/** "e/o", "24/7" e "1/2" non sono percorsi: se ne dicono tutte e due le parti. */
-const isPair = (path: string, parts: readonly string[]): boolean =>
-  !isAbsolute(path) && parts.length === 2 && !/[._]/.test(path);
-
-/** L'ultima parte di un percorso, o tutte e due quelle di una coppia. */
-function spokenPath(path: string): string {
-  const parts = namedParts(path);
-  const last = parts[parts.length - 1] ?? "";
+/** L'ultima parte di un percorso. */
+function spokenEnd(path: string): string {
+  const last = namedParts(path).pop() ?? "";
   // Il punto di fine frase resta al suo posto.
   const stop = /\.$/.test(path) ? "." : "";
-  if (isPair(path, parts)) return `${parts.join(" ")}${stop === "" || last.endsWith(".") ? "" : stop}`;
   return `${words(last.replace(/\.$/, ""))}${stop}`;
 }
 
 /** La prima parte di `path`, così com'è scritta, dice che è un indirizzo o un'opzione, e non se ne sente la fine. */
 function startsElsewhere(path: string, first: string): boolean {
   if (USER_AT_HOST_RE.test(first) || (!isAbsolute(path) && HOST_RE.test(first))) return true;
-  return LOCALHOST_OR_OPTION_RE.test(first) && !isPair(path, namedParts(path));
+  // Con un punto, anche solo in fondo, `localhost/a.` può essere un indirizzo: nel dubbio lo è.
+  return LOCALHOST_OR_OPTION_RE.test(first) && (path.includes(".") || spokenPair(path) === null);
 }
 
 /** È un percorso vero, e se ne dice la fine: non un indirizzo, e non uno che risale (`a/..`). `before` lo precede. */
@@ -161,10 +155,13 @@ export function toSpeech(text: string): Speech {
   const emphasis = emphasisUnderscores(prose);
   const spoken = prose
     .replace(PATH_RE, (path, offset: number) => {
-      const end = spokenPath(path);
-      // Un indirizzo, o un percorso che finisce con dei soli segni, non è un gruppo di cui dire le parti.
-      if (!saysPath(path, prose.charAt(offset - 1)) || !AUDIBLE_RE.test(end)) return instead(end);
-      return spokenGroup(path, (index) => emphasis.has(offset + index)) ?? end;
+      const end = spokenEnd(path);
+      // Un indirizzo, o un percorso che finisce con dei soli segni: al più è una coppia, ma qualcosa non si sente.
+      if (!saysPath(path, prose.charAt(offset - 1)) || !AUDIBLE_RE.test(end)) return instead(spokenPair(path) ?? end);
+      const group = spokenGroup(path, (index) => emphasis.has(offset + index));
+      if (group === null) return end;
+      // Un identificativo attaccato a un nome (`xaBcdef12`) si riconosce solo con le parole staccate, come in `end`.
+      return end.search(HEX_RE) === -1 ? group : instead(group);
     })
     .replace(HEX_RE, () => instead(FINGERPRINT))
     .replace(EMOJI_RE, "")
