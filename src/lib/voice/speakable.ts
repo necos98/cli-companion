@@ -1,6 +1,8 @@
 // Cosa si dice a voce di un testo scritto per essere letto: percorsi, codice, link e simboli non si leggono lettera
 // per lettera. Il testo completo resta nel pannello. Puro.
 
+import { withoutFormatting } from "./formatting.ts";
+
 const CODE_BLOCK = "Il codice è nel pannello.";
 const LINK = "un link";
 const FINGERPRINT = "un codice";
@@ -15,22 +17,45 @@ const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'`)\]]+/gi;
 /** `C:\a\b`, `/a/b`, `./a`, `~/a`, `a/b/c.ts` (con riga e colonna, se ci sono). */
 const PATH_RE =
   /(?<![\p{L}\p{N}_])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\.{1,2}[\\/]|\/)?(?:[\p{L}\p{N}_.@-]+[\\/])+[\p{L}\p{N}_.@-]*(?::\d+){0,2}/gu;
+/** Codice in linea che è un solo percorso, e non un comando che ne contiene. */
+const ONLY_PATH_RE = /^(?:[A-Za-z]:|~)?[\p{L}\p{N}_.@\\/-]+(?::\d+){0,2}$/u;
+/** Ciò che può stare attaccato prima di un percorso; altro (`host:`, `$HOME`) ne è una parte che non si dice. */
+const BEFORE_PATH_RE = /^[\s([{"'«“‘`,*_~|>→⇒—–]?$/;
+/** La prima parte di un percorso relativo che può essere un sito: `esempio.it`, `10.0.0.1`. */
+const HOST_RE = /[^.]\.\p{L}[\p{L}\p{N}-]+\.?$|^(?:\d{1,3}\.){3}\d{1,3}$/u;
+const SCHEME = "://";
+/** Simboli che cambiano il senso e che a voce non si dicono. */
+const SILENT_SYMBOL_RE = /[*~<>=^\\|]/;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
+
+const withoutPosition = (path: string): string => path.replace(/(?::\d+){1,2}$/, "");
+const isAbsolute = (path: string): boolean => /^(?:[A-Za-z]:|[\\/~.])/.test(path);
 
 /** L'ultima parte di un percorso; "e/o", "24/7" e "1/2" non sono percorsi. */
 function spokenPath(path: string): string {
-  const absolute = /^(?:[A-Za-z]:|[\\/~.])/.test(path);
-  const parts = path
-    .replace(/(?::\d+){1,2}$/, "")
+  const parts = withoutPosition(path)
     .split(/[\\/]+/)
     .filter((part) => part !== "" && !/^(?:[A-Za-z]:|~|\.+)$/.test(part));
   const last = parts[parts.length - 1] ?? "";
-  const plain = !absolute && parts.length === 2 && !/[._]/.test(path);
+  const plain = !isAbsolute(path) && parts.length === 2 && !/[._]/.test(path);
   // Il punto di fine frase resta al suo posto.
   const stop = /\.$/.test(path) ? "." : "";
   if (plain) return `${parts.join(" ")}${stop === "" || last.endsWith(".") ? "" : stop}`;
   return `${words(last.replace(/\.$/, ""))}${stop}`;
 }
+
+/** È un percorso vero, e se ne dice la fine: non un indirizzo, e non uno che risale (`a/..`). `before` lo precede. */
+function saysPath(path: string, before: string): boolean {
+  if (!BEFORE_PATH_RE.test(before) || path.startsWith("\\\\")) return false;
+  const parts = withoutPosition(path).split(/[\\/]+/);
+  if (!isAbsolute(path) && HOST_RE.test(parts[0] ?? "")) return false;
+  const end = parts.filter((part) => part !== "").pop() ?? "";
+  return !/^\.{2,}$/.test(end);
+}
+
+/** Restano simboli che non si dicono, tolti la formattazione e i percorsi. */
+const hasSilentSymbols = (prose: string): boolean =>
+  SILENT_SYMBOL_RE.test(withoutFormatting(prose).replace(PATH_RE, " "));
 
 /** Un nome scritto da programmatori, a parole: `open_turn` → "open turn". */
 function words(name: string): string {
@@ -47,6 +72,9 @@ function spokenCode(code: string): string | null {
   return /^[\p{L}\p{N}_.-]+(?:\(\))?$/u.test(name) ? words(name.replace(/\(\)$/, "")) : null;
 }
 
+/** Il codice in linea è un solo nome o un solo percorso: un comando con dei percorsi ne perde dei pezzi. */
+const saysCode = (code: string): boolean => !/[\\/]/.test(code) || ONLY_PATH_RE.test(code.trim());
+
 export interface Speech {
   /** Il testo da dire; vuoto se non c'è niente da dire. */
   text: string;
@@ -62,16 +90,20 @@ export function toSpeech(text: string): Speech {
     whole = false;
     return spoken;
   };
-  const audible = (spoken: string): string => (AUDIBLE_RE.test(spoken) ? spoken : instead(spoken));
+  const say = (spoken: string, complete: boolean): string =>
+    complete && AUDIBLE_RE.test(spoken) ? spoken : instead(spoken);
 
-  const spoken = text
+  const prose = text
     .replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, () => instead(` ${CODE_BLOCK} `))
     .replace(/!?\[([^\]]*)\]\(([^)]*)\)/g, (_, label: string, address: string) =>
       address.trim() === "" ? label : instead(label),
     )
     .replace(URL_RE, () => instead(LINK))
-    .replace(/`([^`\n]+)`/g, (_, code: string) => audible(spokenCode(code) ?? instead(EXPRESSION)))
-    .replace(PATH_RE, (path) => audible(spokenPath(path)))
+    .replace(/`([^`\n]+)`/g, (_, code: string) => say(spokenCode(code) ?? instead(EXPRESSION), saysCode(code)));
+  if (prose.includes(SCHEME) || hasSilentSymbols(prose)) whole = false;
+
+  const spoken = prose
+    .replace(PATH_RE, (path, offset: number) => say(spokenPath(path), saysPath(path, prose.charAt(offset - 1))))
     .replace(HEX_RE, () => instead(FINGERPRINT))
     .replace(EMOJI_RE, "")
     // Righe di tabella: le celle si separano con una pausa, la riga dei trattini non si legge.

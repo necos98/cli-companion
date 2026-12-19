@@ -1964,7 +1964,7 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 | `turns.ts` | the user's turns as the engine hears them, in order, each with its own data until it ends |
 | `ear.ts`, `uplink.ts` | when the microphone's audio reaches the engine; one send at a time, with a limit on what waits |
 | `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
-| `reader.ts`, `sentences.ts`, `speakable.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
+| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
 | `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
 
 - *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
@@ -1980,10 +1980,18 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
   end and not over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay.
   "Conferma" also needs the reading to have said all that the panel shows. `speakable.ts` (`toSpeech`), which prepares the
   text, reports whether something was left out: a part with nothing to read, or a generic word in place of code, a link or
-  an identifier; `reader.ts` adds the cut of a long text. A change of form alone (bold, lists, an emoji next to words, the
-  last part of a path) leaves nothing out. If something was, the app reads what it can, then says and shows that only the
-  buttons confirm it; "conferma" repeats just that notice, "annulla" still works. If a sentence
-  can't be spoken, the app skips the rest of the request, says and shows that it can't be confirmed by voice, and tries again
+  an identifier; `reader.ts` adds the cut of a long text. These count as left out too, though the app still reads what it can:
+  - *a command*: inline code that is more than one name or one path;
+  - *an address*: any `scheme://`, a path glued to what comes before it (`user@host:path`, `$HOME/a`), a network folder
+    (`\\server\share`), a relative path whose first part looks like a domain (`example.com/a`, even if it's a folder);
+  - *a path that climbs* (`dist/..`), because the part read isn't where it ends;
+  - *a symbol*: `*`, `~`, `<`, `>`, `=`, `^`, `\` or `|` that isn't Markdown formatting (`formatting.ts`; when in doubt, it
+    isn't).
+
+  A change of form alone (paired bold, italics and strikethrough, headings, quotes, lists, tables with their dashed row,
+  arrows, an emoji next to words, the last part of a real path) leaves nothing out. If something was, the app
+  reads what it can, then says and shows that only the buttons confirm it; "conferma" repeats just that notice, "annulla"
+  still works. If a sentence can't be spoken, the app skips the rest of the request, says and shows that it can't be confirmed by voice, and tries again
   only after the user does something, never by itself.
 - *Silence.* Two minutes without speech close the conversation and turn the microphone off.
 - *Corrections.* What was understood is shown. "Correggi" stops listening and puts it in the text field; the new text is
