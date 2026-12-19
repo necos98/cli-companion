@@ -11,11 +11,10 @@
 use super::api::Api;
 use super::http::Endpoint;
 use crate::agents::LaunchContext;
-use crate::platform::Target;
+use crate::platform::{drain_stderr, kill_tree, own_process_group, Target};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use std::collections::HashMap;
-use std::io::Read;
 use std::net::{Ipv4Addr, TcpListener};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,7 +65,7 @@ impl TabServer {
             .map_err(|e| format!("avvio del server non riuscito: {e}"))?;
         let stderr_tail = Arc::new(Mutex::new(String::new()));
         if let Some(stderr) = child.stderr.take() {
-            drain_stderr(stderr, Arc::clone(&stderr_tail));
+            drain_stderr(stderr, Arc::clone(&stderr_tail), STDERR_KEEP);
         }
         let server = Self {
             api: Api::new(Endpoint::new(port, &password)),
@@ -223,8 +222,7 @@ pub(super) fn serve_command(ctx: &LaunchContext, port: u16, password: &str) -> C
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     // Un gruppo di processi a parte: lo si ferma per intero.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    own_process_group(&mut command);
     command
 }
 
@@ -239,52 +237,6 @@ fn new_password() -> Result<String, String> {
     let mut bytes = [0u8; PASSWORD_BYTES];
     getrandom::fill(&mut bytes).map_err(|e| format!("generatore casuale non disponibile: {e}"))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
-}
-
-/// Tiene gli ultimi `STDERR_KEEP` caratteri di `text`.
-fn keep_tail(text: &mut String, keep: usize) {
-    let excess = text.chars().count().saturating_sub(keep);
-    if excess > 0 {
-        let at = text.char_indices().nth(excess).map_or(text.len(), |(at, _)| at);
-        text.drain(..at);
-    }
-}
-
-/// Svuota lo stderr del processo (se si riempisse lo bloccherebbe) tenendone la coda.
-fn drain_stderr(mut stderr: impl Read + Send + 'static, tail: Arc<Mutex<String>>) {
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 2048];
-        while let Ok(n) = stderr.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            let mut tail = lock(&tail);
-            tail.push_str(&String::from_utf8_lossy(&buf[..n]));
-            keep_tail(&mut tail, STDERR_KEEP);
-        }
-    });
-}
-
-/// Termina il processo e i suoi figli (`opencode` e' un programma che ne lancia altri).
-fn kill_tree(mut child: Child) {
-    #[cfg(windows)]
-    {
-        let mut kill = Command::new("taskkill");
-        kill.args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
-        crate::platform::hide_window(&mut kill);
-        let _ = kill.status();
-    }
-    #[cfg(unix)]
-    {
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Cio' che si sa del server di un tab.

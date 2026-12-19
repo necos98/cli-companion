@@ -20,7 +20,7 @@ use super::trust::trusted_hooks;
 use super::version;
 use super::ws::Endpoint;
 use crate::agents::LaunchContext;
-use crate::platform::{forward_slashes, Target};
+use crate::platform::{drain_stderr, forward_slashes, kill_tree, own_process_group, Target};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -141,7 +141,7 @@ impl TabServer {
             crate::platform::spawn_tied_to_app(serve_command(ctx, self.endpoint.port(), token_digest, &overrides))
                 .map_err(|e| format!("avvio del server non riuscito: {e}"))?;
         if let Some(stderr) = child.stderr.take() {
-            drain_stderr(stderr, Arc::clone(&self.stderr_tail));
+            drain_stderr(stderr, Arc::clone(&self.stderr_tail), STDERR_KEEP);
         }
         Ok(child)
     }
@@ -293,8 +293,7 @@ pub(super) fn serve_command(ctx: &LaunchContext, port: u16, token_digest: &str, 
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     // Un gruppo di processi a parte: lo si ferma per intero.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    own_process_group(&mut command);
     command
 }
 
@@ -332,52 +331,6 @@ fn ping(port: u16) -> Result<(), String> {
     } else {
         Err("il server non e' ancora pronto".to_string())
     }
-}
-
-/// Tiene gli ultimi `keep` caratteri di `text`.
-fn keep_tail(text: &mut String, keep: usize) {
-    let excess = text.chars().count().saturating_sub(keep);
-    if excess > 0 {
-        let at = text.char_indices().nth(excess).map_or(text.len(), |(at, _)| at);
-        text.drain(..at);
-    }
-}
-
-/// Svuota lo stderr del processo (se si riempisse lo bloccherebbe) tenendone la coda.
-fn drain_stderr(mut stderr: impl Read + Send + 'static, tail: Arc<Mutex<String>>) {
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 2048];
-        while let Ok(n) = stderr.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            let mut tail = lock(&tail);
-            tail.push_str(&String::from_utf8_lossy(&buf[..n]));
-            keep_tail(&mut tail, STDERR_KEEP);
-        }
-    });
-}
-
-/// Termina il processo e i suoi figli (`codex` su Windows e' uno shim che ne lancia altri).
-pub(super) fn kill_tree(mut child: Child) {
-    #[cfg(windows)]
-    {
-        let mut kill = Command::new("taskkill");
-        kill.args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
-        crate::platform::hide_window(&mut kill);
-        let _ = kill.status();
-    }
-    #[cfg(unix)]
-    {
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Cio' che si sa del server di un tab.
@@ -493,19 +446,6 @@ mod tests {
     fn a_free_port_can_be_bound_right_after() {
         let port = free_port().expect("porta");
         assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
-    }
-
-    #[test]
-    fn the_stderr_tail_keeps_the_last_characters() {
-        let mut text = "abcdefghij".to_string();
-        keep_tail(&mut text, 4);
-        assert_eq!(text, "ghij");
-        let mut short = "ab".to_string();
-        keep_tail(&mut short, 4);
-        assert_eq!(short, "ab");
-        let mut accented = "àèìòù".to_string();
-        keep_tail(&mut accented, 2);
-        assert_eq!(accented, "òù");
     }
 
     #[test]

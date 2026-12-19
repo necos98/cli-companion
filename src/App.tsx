@@ -1,6 +1,7 @@
 import AppDialogs from "./components/AppDialogs";
 import AppSidebar from "./components/AppSidebar";
 import TitleBar from "./components/TitleBar";
+import AssistantPanel from "./components/assistant/AssistantPanel";
 import MainArea from "./components/shell/MainArea";
 import { useAppEvents } from "./hooks/useAppEvents";
 import { useBackgroundChecks } from "./hooks/useBackgroundChecks";
@@ -22,8 +23,8 @@ import { useUsagePolling } from "./hooks/useUsage";
  * Composizione dell'app: lo stato vive negli archivi (`src/stores`), le azioni
  * in `src/app`, e ogni componente legge da sé ciò che mostra. Qui si avviano
  * solo i processi di fondo e si dispongono le aree: barra del titolo con la
- * ricerca, sidebar (Home, In attesa di te, workspace → sessioni, limiti) e area
- * principale. Niente barra di stato.
+ * ricerca, sidebar (Home, In attesa di te, workspace → sessioni, limiti), area
+ * principale e, se aperto, il pannello dell'assistente. Niente barra di stato.
  */
 export default function App() {
   useInitialData();
@@ -49,6 +50,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <AppSidebar />
         <MainArea />
+        <AssistantPanel />
       </div>
       <AppDialogs />
     </div>

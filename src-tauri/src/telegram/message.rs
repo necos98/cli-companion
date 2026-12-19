@@ -3,7 +3,7 @@
 //! inserire HTML. Le righe sono ben formate da sole, quindi un messaggio lungo si
 //! divide fra una riga e l'altra senza spezzare i tag.
 
-use crate::validate::clip_with_ellipsis;
+use crate::validate::{clip_with_ellipsis, reorders_text};
 
 /// Limite di una parte, in unita' UTF-16: sotto i 4096 di Telegram lascia posto a `TRUNCATED`.
 const PART_UNITS_MAX: usize = 4000;
@@ -122,12 +122,6 @@ impl Message {
 /// I tre caratteri che l'HTML di Telegram interpreta nel testo.
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
-/// I caratteri che cambiano il verso di lettura: farebbero leggere un testo diverso
-/// da quello che c'e'.
-pub fn reorders_text(c: char) -> bool {
-    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Il testo su una riga: a capo, tabulazioni e caratteri di controllo diventano uno

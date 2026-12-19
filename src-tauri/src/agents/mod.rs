@@ -51,6 +51,8 @@ pub(crate) mod test_registry;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]
+mod testing_assistant;
+#[cfg(test)]
 mod testing_chat;
 #[cfg(test)]
 mod testing_startup;

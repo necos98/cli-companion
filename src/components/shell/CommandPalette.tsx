@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search } from "lucide-react";
+import { openAssistant } from "../../app/actions/assistant";
 import { openHeadroomDashboard } from "../../app/actions/headroom";
 import {
   openAddWorkspace,
@@ -89,6 +90,14 @@ function buildItems(headroom: boolean): PaletteItem[] {
     );
   }
   items.push(
+    {
+      id: "assistant",
+      group: "Azioni",
+      label: "Apri l'assistente",
+      hint: "Ctrl+Maiusc+A",
+      keywords: "chiedi domanda aiuto jarvis",
+      run: openAssistant,
+    },
     { id: "app-settings", group: "Azioni", label: "Impostazioni dell'app", run: openSettings },
     {
       id: "transfer",

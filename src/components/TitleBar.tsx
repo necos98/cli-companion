@@ -1,10 +1,14 @@
 import { memo, useEffect, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, Sparkles } from "lucide-react";
 import { appWindow } from "../lib/appWindow";
 import type { AppWindow } from "../lib/appWindow";
 import { report } from "../lib/errors";
 import { startSubscription } from "../lib/subscription";
+import { toggleAssistant } from "../app/actions/assistant";
 import { openPalette } from "../app/actions/view";
+import { useStore } from "../hooks/useStore";
+import { cn } from "../lib/utils";
+import { assistantStore } from "../stores/assistant";
 import Logo from "./Logo";
 
 /** Esegue un'azione sulla finestra; fuori da Tauri (anteprima nel browser) non fa nulla. */
@@ -46,11 +50,12 @@ function useMaximized(): boolean {
 
 /**
  * Barra del titolo personalizzata (la finestra non ha decorazioni native): logo e nome, al centro il campo
- * "Cerca o esegui un comando" che apre la palette, a destra i controlli della finestra. Le zone libere sono
+ * "Cerca o esegui un comando" che apre la palette, a destra l'assistente e i controlli della finestra. Le zone libere sono
  * `data-tauri-drag-region` (trascinamento + doppio clic = massimizza); i controlli interattivi no.
  */
 function TitleBar() {
   const maximized = useMaximized();
+  const assistantOpen = useStore(assistantStore, (s) => s.open);
 
   return (
     <header
@@ -72,6 +77,20 @@ function TitleBar() {
           <span className="truncate">Cerca o esegui un comando</span>
         </button>
       </div>
+
+      <button
+        type="button"
+        aria-pressed={assistantOpen}
+        title="Assistente (Ctrl+Maiusc+A)"
+        onClick={toggleAssistant}
+        className={cn(
+          "flex h-7 flex-shrink-0 items-center gap-1.5 rounded-[7px] px-2 text-[12.5px] text-text-secondary transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          assistantOpen && "bg-surface-2 text-foreground",
+        )}
+      >
+        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        Assistente
+      </button>
 
       <div className="flex items-stretch self-stretch">
         <button

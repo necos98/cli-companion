@@ -201,7 +201,8 @@ fn the_bridge_ends_with_its_stdin_even_while_attached() {
 
 #[test]
 fn the_handshake_has_one_deadline_for_the_whole_line_not_one_per_read() {
-    use crate::agents::pi_agent::chat::protocol::{read_line, AUTH_LINE_MAX};
+    use crate::agents::pi_agent::chat::protocol::AUTH_LINE_MAX;
+    use crate::platform::read_line;
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     // Un client che manda un byte ogni 30 ms senza mai finire la riga: ogni singola read e' puntuale.

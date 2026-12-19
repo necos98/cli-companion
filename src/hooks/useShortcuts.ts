@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { toggleAssistant } from "../app/actions/assistant";
 import { stepDashboardPane } from "../app/actions/dashboard";
 import { toggleMaximizeActivePane, toggleManager } from "../app/actions/view";
 import { layoutStore, viewWorkspaceId } from "../stores/layout";
@@ -51,9 +52,21 @@ function onStepPaneKey(e: KeyboardEvent): void {
   stepDashboardPane(next ? 1 : -1);
 }
 
-/** Scorciatoie globali: Ctrl+Maiusc+B (sezione Task), +M (massimizza), +PagGiù e +PagSu (dashboard dei terminali). */
+/** Ctrl+Maiusc+A: apre o chiude il pannello dell'assistente, da ogni pagina. */
+function onToggleAssistantKey(e: KeyboardEvent): void {
+  if (!isChord(e, "a") || modalOpen(uiStore.getState())) return;
+  e.preventDefault();
+  e.stopPropagation();
+  toggleAssistant();
+}
+
+/**
+ * Scorciatoie globali: Ctrl+Maiusc+B (sezione Task), +M (massimizza), +A (assistente), +PagGiù e +PagSu (dashboard dei
+ * terminali).
+ */
 export function useShortcuts(): void {
   useCaptureShortcut(onToggleManagerKey);
   useCaptureShortcut(onToggleMaximizeKey);
   useCaptureShortcut(onStepPaneKey);
+  useCaptureShortcut(onToggleAssistantKey);
 }

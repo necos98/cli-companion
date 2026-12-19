@@ -23,7 +23,7 @@ use super::remote::{HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision,
 use super::sessions::SessionDirectory;
 use super::startup::StartupDesk;
 use crate::agents::{ChatBridge, ChatContext, ChatSession, ChatSink, Effort, PermissionMode, PermissionVerdict};
-pub use afar::AfarError;
+pub use afar::{AfarError, Reading};
 use live::{Afar, Live};
 use serde_json::Value;
 pub use startup::StartupAnswer;

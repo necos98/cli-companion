@@ -112,6 +112,7 @@ impl AgentIntegration for OpenCode {
             // La chat legge la sessione da un server privato del tab (`chat`).
             chat_bridge: Some(self),
             startup_dialogs: None,
+            assistant: None,
         }
     }
 }

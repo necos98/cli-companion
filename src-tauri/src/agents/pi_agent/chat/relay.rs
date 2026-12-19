@@ -6,10 +6,11 @@
 //! Esce quando l'estensione chiude lo stdin (Pi finito o sessione cambiata).
 
 use super::protocol::{
-    checked_command, key_of, new_key, read_line, same_key, Line, LinkFrame, ATTACH, AUTH_LINE_MAX, COMMAND_LINE_MAX,
-    DETACH, EVENT_LINE_MAX, HANDSHAKE_TIMEOUT, HELLO_INTERVAL, WRITE_TIMEOUT,
+    checked_command, key_of, new_key, same_key, LinkFrame, ATTACH, AUTH_LINE_MAX, COMMAND_LINE_MAX, DETACH,
+    EVENT_LINE_MAX, HANDSHAKE_TIMEOUT, HELLO_INTERVAL, WRITE_TIMEOUT,
 };
 use crate::agents::ChatUplink;
+use crate::platform::{read_line, Line};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};

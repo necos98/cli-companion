@@ -28,7 +28,7 @@ const fn excluded(name: &'static str) -> DataEntry {
 pub(super) const PENDING_FILE: &str = "pending_workspaces.json";
 
 /// File e cartelle della cartella dati.
-pub(super) static DATA_ENTRIES: [DataEntry; 36] = [
+pub(super) static DATA_ENTRIES: [DataEntry; 38] = [
     included("workspaces.json"),
     // Nell'export i workspace in attesa stanno con gli altri.
     included(PENDING_FILE),
@@ -46,6 +46,9 @@ pub(super) static DATA_ENTRIES: [DataEntry; 36] = [
     // Identificativi del bot e dell'account: se ne esportano solo gli avvisi scelti.
     excluded("telegram.json"),
     excluded("telegram-actions.json"),
+    // Il consenso all'assistente si da' su ogni PC; i file della sua sessione si riscrivono.
+    excluded("assistant.json"),
+    excluded("assistant"),
     // Code di task, dati del Progetto e storia.
     excluded("boards"),
     excluded("projects"),
@@ -90,10 +93,11 @@ const fn exclusion(what: &'static str, why: &'static str) -> Exclusion {
     Exclusion { what, why }
 }
 
-pub(super) const EXCLUSIONS: [Exclusion; 7] = [
+pub(super) const EXCLUSIONS: [Exclusion; 8] = [
     exclusion("Token e password", "restano nel portachiavi di questo PC"),
     exclusion("Collegamento Telegram", "si rifà sul nuovo PC; gli avvisi scelti sono inclusi"),
     exclusion("Modello di dettatura", "si riscarica dalle impostazioni"),
+    exclusion("Assistente", "il consenso a usarlo si dà su ogni PC"),
     exclusion("Terminali", "sessioni aperte e cronologia non si trasferiscono"),
     exclusion("Task e dati del Progetto", "code, roadmap e obiettivi restano qui"),
     exclusion("Codice dei progetti", "quelli con Git si possono clonare, gli altri vanno copiati"),

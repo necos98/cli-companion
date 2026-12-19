@@ -3,14 +3,10 @@
 
 use super::log::{ActionKind, ActionOutcome};
 use super::perform::Performed;
-use super::session_texts::{self as texts, NotSent, SessionLabel};
+use super::session_texts::{self as texts, SessionLabel};
 use super::sessions::{Sent, SessionStep};
-use crate::chat::{AfarError, TurnWatch};
-use crate::telegram::port::{AppPort, RemoteSession};
-
-fn find(app: &dyn AppPort, tab_id: &str) -> Option<RemoteSession> {
-    app.sessions().into_iter().find(|entry| entry.session.tab_id == tab_id)
-}
+use crate::control::{deliver, find_session};
+use crate::telegram::port::AppPort;
 
 fn gone(tab_id: &str, text: Option<&str>) -> Performed {
     let step = SessionStep::Gone { tab_id: tab_id.to_string() };
@@ -18,7 +14,7 @@ fn gone(tab_id: &str, text: Option<&str>) -> Performed {
 }
 
 pub fn choose(app: &dyn AppPort, tab_id: &str) -> Performed {
-    let Some(session) = find(app, tab_id) else {
+    let Some(session) = find_session(app, tab_id) else {
         return Performed { session: Some(SessionStep::ChoiceFailed), ..Performed::reply(texts::gone(None)) };
     };
     let step = SessionStep::Chosen { tab_id: tab_id.to_string(), label: (&session).into() };
@@ -27,7 +23,7 @@ pub fn choose(app: &dyn AppPort, tab_id: &str) -> Performed {
 
 pub fn write(app: &dyn AppPort, tab_id: &str, text: &str) -> Performed {
     let kind = ActionKind::WriteToSession;
-    let Some(session) = find(app, tab_id) else {
+    let Some(session) = find_session(app, tab_id) else {
         return Performed { record: Some((kind, ActionOutcome::Outdated)), ..gone(tab_id, Some(text)) };
     };
     let label = SessionLabel::from(&session);
@@ -41,37 +37,9 @@ pub fn write(app: &dyn AppPort, tab_id: &str, text: &str) -> Performed {
     }
 }
 
-fn deliver(app: &dyn AppPort, session: &RemoteSession, text: &str) -> Result<TurnWatch, NotSent> {
-    if worker_is_asking(app, session) {
-        return Err(NotSent::WorkerQuestion);
-    }
-    if session.session.awaits_terminal {
-        return Err(NotSent::Dialog);
-    }
-    if session.is_working() {
-        return Err(NotSent::Working);
-    }
-    app.send_to_session(&session.session, text).map_err(|error| match error {
-        AfarError::Dialog => NotSent::Dialog,
-        AfarError::Busy => NotSent::Working,
-        AfarError::Unavailable(reason) => {
-            log::warn!("telegram: messaggio non consegnato alla sessione {}: {reason}", session.session.tab_id);
-            NotSent::Refused
-        }
-    })
-}
-
-/// Il worker della sessione aspetta la risposta a una domanda: quella passa solo dai
-/// pulsanti della domanda.
-fn worker_is_asking(app: &dyn AppPort, session: &RemoteSession) -> bool {
-    let Some(board) = app.board(&session.workspace_id) else { return false };
-    let tab_id = Some(session.session.tab_id.as_str());
-    board.view.tasks.iter().any(|task| task.question.is_some() && task.task.session() == tab_id)
-}
-
 pub fn interrupt(app: &dyn AppPort, tab_id: &str) -> Performed {
     let kind = ActionKind::InterruptSession;
-    let Some(session) = find(app, tab_id) else { return gone(tab_id, None) };
+    let Some(session) = find_session(app, tab_id) else { return gone(tab_id, None) };
     let label = SessionLabel::from(&session);
     if !session.is_working() && !session.session.awaits_terminal {
         return Performed::recorded(kind, ActionOutcome::Outdated, texts::not_working(&label));

@@ -1,46 +1,9 @@
-//! Il protocollo: righe separate solo da LF, comandi ricostruiti, `hello` convalidato.
+//! Il protocollo: comandi ricostruiti, `hello` convalidato.
 
-use crate::agents::pi_agent::chat::protocol::{
-    checked_command, key_of, new_key, read_line, same_key, Line, LinkFrame, SEND_TEXT_MAX,
-};
+use crate::agents::pi_agent::chat::protocol::{checked_command, key_of, new_key, same_key, LinkFrame, SEND_TEXT_MAX};
 use crate::agents::pi_agent::PiAgent;
 use crate::agents::ChatBridge;
 use serde_json::{json, Value};
-use std::io::{BufReader, Cursor};
-
-fn lines(input: &str, max: usize) -> Vec<Line> {
-    // Buffer minuscolo: le righe attraversano piu' riempimenti.
-    let mut reader = BufReader::with_capacity(3, Cursor::new(input.as_bytes().to_vec()));
-    std::iter::from_fn(|| read_line(&mut reader, max).unwrap()).collect()
-}
-
-fn text(s: &str) -> Line {
-    Line::Text(s.to_string())
-}
-
-#[test]
-fn lines_split_only_on_lf_and_lose_a_trailing_cr() {
-    let input = "{\"a\":\"x\u{2028}y\u{2029}z\"}\n{\"b\":1}\r\nultima senza fine";
-    assert_eq!(
-        lines(input, 1024),
-        [text("{\"a\":\"x\u{2028}y\u{2029}z\"}"), text("{\"b\":1}"), text("ultima senza fine")]
-    );
-    assert!(lines("", 1024).is_empty());
-    assert_eq!(lines("\n\n", 1024), [text(""), text("")]);
-}
-
-#[test]
-fn a_line_over_the_limit_is_dropped_whole_and_the_next_one_survives() {
-    let input = format!("{}\ncorta\n{}", "x".repeat(50), "y".repeat(50));
-    assert_eq!(lines(&input, 10), [Line::TooLong, text("corta"), Line::TooLong]);
-    assert_eq!(lines("0123456789\n", 10), [text("0123456789")]);
-}
-
-#[test]
-fn invalid_utf8_does_not_break_the_reader() {
-    let mut reader = BufReader::new(Cursor::new(vec![b'a', 0xff, b'b', b'\n']));
-    assert_eq!(read_line(&mut reader, 100).unwrap(), Some(text("a\u{fffd}b")));
-}
 
 #[test]
 fn only_known_commands_pass_and_they_are_rewritten() {

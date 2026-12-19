@@ -8,7 +8,7 @@ use crate::platform::Target;
 
 const SONNET: &str = "sonnet";
 const OPUS: &str = "opus";
-const HAIKU: &str = "haiku";
+pub(super) const HAIKU: &str = "haiku";
 
 /// Gli alias offerti nel composer, con l'etichetta che dice che seguono l'ultima versione.
 const ALIASES: [(&str, &str); 3] = [(OPUS, "Opus (ultima)"), (SONNET, "Sonnet (ultima)"), (HAIKU, "Haiku (ultima)")];

@@ -2,8 +2,8 @@
 //! sessione; delle risposte dell'agente si mostra solo il testo finale.
 
 use crate::chat::{SessionActivity, TurnOutcome, TurnReply};
+use crate::control::{NotSent, RemoteSession};
 use crate::telegram::message::{Message, Span};
-use crate::telegram::port::RemoteSession;
 use crate::telegram::texts::{heading, title, NAME_MAX};
 use crate::validate::clip_with_ellipsis;
 use Span::{Bold, Text};
@@ -102,17 +102,6 @@ pub fn only_text() -> Message {
 
 pub fn sent(label: &SessionLabel) -> Message {
     about("📨 Messaggio inviato", label).text("La risposta arriva qui quando l'agente ha finito.")
-}
-
-/// Perche' un messaggio non e' partito.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NotSent {
-    Working,
-    /// Un permesso o una domanda aspettano nel terminale, o in una card.
-    Dialog,
-    /// Il worker della sessione aspetta la risposta a una sua domanda.
-    WorkerQuestion,
-    Refused,
 }
 
 pub fn not_sent(label: &SessionLabel, why: NotSent, text: &str) -> Message {

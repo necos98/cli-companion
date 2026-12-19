@@ -61,6 +61,7 @@ contract is a defect.
 | Exploration delegation | `exploration_delegation` | `ExplorationDelegation` | `contracts/exploration_delegation.rs` |
 | Chat | `chat_bridge` | `ChatBridge` | `contracts/chat_bridge.rs` |
 | Startup dialogs | `startup_dialogs` | `StartupDialogs` | `contracts/startup_dialogs.rs` |
+| Assistant | `assistant` | `AssistantRuntime` | `contracts/assistant.rs` |
 
 The frontend doesn't know the contracts by agent name: it receives the declarative data
 (`agent_profiles`: declared contracts, input rules, resume data, limits notice, permission texts) and
@@ -1096,6 +1097,51 @@ in the home folder; in WSL the distro's own) and never writes it. A missing or m
 
 **OpenCode, Pi, Codex.** Not declared: their dialogs, if any, are answered in the terminal pane.
 
+### 18. Assistant: `AssistantRuntime`
+
+The app's assistant is a process of an agent without a terminal, which answers one question after another over stdin
+and stdout, one message per line. The integration prepares the command and translates the lines; process,
+conversation, tools and confirmations belong to the core (`assistant/`). Without the contract the agent can't be the
+assistant, and the panel says so if no active agent can.
+
+**Signature** (`contracts/assistant.rs`).
+
+```rust
+pub trait AssistantRuntime: Sync {
+    /// The session's command. It may write files in `setup.files_dir`; no secret on the command line.
+    fn prepare(&self, setup: &AssistantSetup) -> Result<Command, String>;
+    /// The lines written as soon as the process starts; `AssistantSignal::Ready` follows.
+    fn opening(&self) -> Vec<String>;
+    /// The line with a question.
+    fn question(&self, text: &str) -> String;
+    /// The line that interrupts the answer and keeps the session alive.
+    fn interrupt(&self) -> String;
+    /// Translates a line of stdout. An unknown line says nothing.
+    fn read(&self, line: &str, tools: &[String]) -> Vec<AssistantSignal>;
+}
+```
+
+**Rules.**
+
+- *Only the app's tools.* The session must have the MCP tools of `setup.tools` and nothing else: no shell, files, web,
+  other MCP servers, hooks, or instructions of the user or the projects. An agent that can't guarantee it doesn't
+  declare the contract.
+- *Prove it.* Emit `ToolsVerified` only after reading, from the session itself, a list of tools equal to
+  `setup.tools`: the core serves no call before it. A tool or server more is `UnexpectedTools`, and so is a list that
+  can't be read; one missing is `MissingTools`.
+- *The user's own sign-in.* Use the CLI as the user has it. Don't ask for keys.
+- *Say what went wrong.* Translate sign-out, exhausted plan and unavailable service into their `AssistantTrouble`.
+  Never log a line: it carries the conversation.
+- `read` is pure. Every question ends with one `TurnEnded`, an interrupted one too.
+
+**Claude Code.** `agents/claude_code/assistant.rs` uses `claude -p` with `stream-json` in both directions, checked
+against CLI 2.1.353. `--tools ""`, `--restricted`, `--strict-mcp-config`, `--setting-sources ""` and
+`disableAllHooks` leave only our MCP server; `--permission-prompts none` denies the rest; `--no-session-persistence`
+keeps the conversation off the disk. The `init` line of every turn lists the real tools. A fast model with low effort,
+because questions are short and readiness matters.
+
+**OpenCode, Pi, Codex.** Not declared: a session with only the app's tools hasn't been verified.
+
 ## Step-by-step procedure
 
 1. **Read the reference integration.** `agents/claude_code/` has one file per contract (`package.rs`,
@@ -1217,6 +1263,8 @@ Two real cases, both emerged with OpenCode and solved this way (not with an `if`
 - [ ] If you declare `startup_dialogs`: tests on real screens (also with few rows, a wrapped path, another
       folder, an unknown text, after a refusal); `Confirm` only on the selected entry; no writes to the
       agent's files.
+- [ ] If you declare `assistant`: the tools listed by a real session are exactly `setup.tools`; tests on real lines
+      (answer, interruption, sign-out, limit, a tool too many, a missing list).
 - [ ] User texts in Italian, model-read texts (skills, presets, rule examples, RPC errors) in English.
 - [ ] No user string interpolated into a shell: prompt, model, and path validated, hook input parsed
       tolerantly.
@@ -1557,6 +1605,7 @@ and several default options of a `multiselect` aren't shown.
 | `interactive_launch` | Yes | model in `OPENCODE_CONFIG_CONTENT` (the TUI has no `--model`), skill from the first prompt, effort ignored (not declared) |
 | `chat_bridge` | Yes | private server per tab (`opencode serve`) with TUI `--server` and chat as an equal client; Windows and native Linux only |
 | `startup_dialogs` | No | no dialog before the session to recognise; the terminal pane covers it |
+| `assistant` | No | a session with only the app's tools not verified |
 
 What the user sees: enabled from Settings → General → Integrations and with the package installed
 (**Install**) for a detected 2.x, an "OpenCode" card, the `builtin:opencode` launch, OpenCode as an agent
@@ -1864,6 +1913,7 @@ app (PiChat) --TCP 127.0.0.1:<bridge port>, first line {"key":..}--> bridge
 | Headroom proxy | yes, through the extension (`COMPANION_PROXY_URL`, `COMPANION_PROXY_OPENAI_UPSTREAM`) |
 | Chat | yes, mirror from the extension through the `--chat-bridge` bridge process |
 | Startup dialogs | no, the terminal pane covers them |
+| Assistant | no, a session with only the app's tools not verified |
 
 ### What was verified and what wasn't
 
@@ -2057,7 +2107,7 @@ only). The tests' fake server (`tests/fake_server.rs`) speaks WebSocket on `127.
 | `usage-limits` | Yes | `app-server --stdio`, `account/rateLimits/read` |
 | `models`, `effort` | Yes | `model/list` of a tab's server, or `models_cache.json` |
 | `interactive-launch` | Yes | with `--model` and `-c model_reasoning_effort=...` |
-| Headroom proxy, usage, input profile, startup dialogs | No | — |
+| Headroom proxy, usage, input profile, startup dialogs, assistant | No | — |
 | Chat | Yes, shared `app-server` server over WebSocket | Codex 0.178 or later, Windows and native Linux only |
 
 ### What was verified and what wasn't

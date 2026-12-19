@@ -97,6 +97,8 @@ pub struct AutomationState {
     /// Ultima prontezza nota degli agenti, per lo scheduler (vedi
     /// `agent_probe`). Mutex foglia.
     pub(super) probes: Arc<agent_probe::AgentProbes>,
+    /// Chi esegue gli strumenti dell'assistente.
+    pub assistant: Arc<DeskSlot>,
 }
 
 impl AutomationState {
@@ -104,6 +106,11 @@ impl AutomationState {
     /// credenziale restituita e' viva.
     pub fn issue_credential(&self, session: &str) -> Result<SessionCredential, String> {
         self.keys.issue(session)
+    }
+
+    /// Emette la credenziale di una sessione dell'assistente, con un id suo.
+    pub fn issue_assistant_credential(&self) -> Result<SessionCredential, String> {
+        self.keys.issue_assistant()
     }
 
     /// Il registro. Mai in mano insieme a `published` o `saves`.

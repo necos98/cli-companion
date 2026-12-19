@@ -4,6 +4,8 @@ import { report } from "../lib/errors";
 import { startSubscriptions } from "../lib/subscription";
 import type { Unlisten } from "../lib/subscription";
 import type { TauriEvents } from "../lib/tauri";
+import { onAssistantEvent } from "../app/actions/assistant";
+import { onAssistantUiRequest } from "../app/assistantRequests";
 import { openCompletion, watchCompletionNotifications } from "../app/completionNotifications";
 import {
   onAgentEvent,
@@ -32,7 +34,7 @@ function subscribeTo<E extends keyof TauriEvents>(event: E, handler: (payload: T
 
 /**
  * Ascolta gli eventi del backend gestiti da `app/events.ts` (agenti,
- * notifiche, sessioni automatiche) per tutta la vita dell'app e riallinea i
+ * notifiche, sessioni automatiche, assistente) per tutta la vita dell'app e riallinea i
  * tab automatici già aperti. Restituisce `true` quando tutti gli ascoltatori
  * sono registrati: solo allora il backend può mandare eventi (`useFrontendReady`).
  */
@@ -50,6 +52,8 @@ export function useAppEvents(): boolean {
         subscribeTo("automation-close", onAutomationClose),
         subscribeTo("automation-update", onAutomationUpdate),
         subscribeTo("user-replied", onUserReplied),
+        subscribeTo("assistant-event", onAssistantEvent),
+        subscribeTo("assistant-ui-request", (request) => void onAssistantUiRequest(request)),
       ],
       (err) => report("registrazione degli ascoltatori degli eventi", err),
     );

@@ -1,10 +1,12 @@
 mod agents;
+mod assistant;
 pub mod attachments;
 pub mod automation;
 mod awake;
 pub mod board;
 mod bots;
 mod chat;
+mod control;
 mod dictation;
 mod favicon;
 mod files;
@@ -82,6 +84,8 @@ pub fn run() {
         .manage(notify_sounds::completions::new_store())
         .manage(dictation::new_store())
         .manage(dictation::DictationState::default())
+        .manage(assistant::new_store())
+        .manage(assistant::UiCalls::default())
         .manage(bots::new_store())
         .manage(favicon::FaviconState::default())
         .manage(project::ProjectState::default())
@@ -108,12 +112,14 @@ pub fn run() {
             startup::timed("completion notices loaded", || notify_sounds::completions::load_from_disk(app));
             startup::timed("dictation settings loaded", || dictation::load_from_disk(app));
             dictation::clean_up_in_background(app.handle());
+            startup::timed("assistant settings loaded", || assistant::load_from_disk(app));
             startup::timed("bots loaded", || bots::load_from_disk(app));
             startup::timed("default launches reconciled", || launch_migration::reconcile_at_startup(app));
             attachments::app::purge_staging_in_background(app.handle());
             startup::timed("boards loaded", || automation::load_boards(app));
             // Con le board caricate e prima che cambino: gli avvisi partono da qui.
             startup::timed("telegram link prepared", || telegram::init(app));
+            startup::timed("assistant prepared", || assistant::init(app));
             startup::timed("automation started", || automation::auto::init(app));
             // `project` non dipende da `automation`: i task collegati agli
             // obiettivi arrivano da questa sorgente.
@@ -284,6 +290,16 @@ pub fn run() {
             telegram::telegram_remote_permissions_set,
             telegram::telegram_remote_chat_set,
             telegram::telegram_send_test,
+            assistant::assistant_view,
+            assistant::assistant_warm,
+            assistant::assistant_enable,
+            assistant::assistant_ask,
+            assistant::assistant_retry,
+            assistant::assistant_interrupt,
+            assistant::assistant_renew,
+            assistant::assistant_confirm,
+            assistant::assistant_cancel,
+            assistant::assistant_ui_reply,
             toast::show_agent_notification,
             toast::show_completion_notification,
             agents::agent_env_status,
@@ -345,6 +361,8 @@ pub fn run() {
                 headroom::stop_owned();
                 // Ne' un download ne' una trascrizione della dettatura.
                 dictation::stop_on_exit(app);
+                // Ne' la sessione dell'assistente.
+                assistant::close(app);
                 // Ne' l'ascolto di Telegram.
                 telegram::close(app);
             }

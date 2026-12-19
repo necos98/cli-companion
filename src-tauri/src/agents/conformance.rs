@@ -12,9 +12,11 @@ use crate::platform::{Target, TargetKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod assistant;
 mod interactive_launch;
 mod startup_dialogs;
 
+use assistant::assistant;
 use interactive_launch::interactive_launch;
 use startup_dialogs::startup_dialogs;
 
@@ -80,6 +82,7 @@ fn core(i: &dyn AgentIntegration) -> Vec<String> {
         (caps.exploration_delegation.is_some(), Capability::ExplorationDelegation),
         (caps.chat_bridge.is_some(), Capability::ChatBridge),
         (caps.startup_dialogs.is_some(), Capability::StartupDialogs),
+        (caps.assistant.is_some(), Capability::Assistant),
     ];
     let expected: Vec<_> = present.into_iter().filter_map(|(on, c)| on.then_some(c)).collect();
     if caps.declared() != expected {
@@ -603,6 +606,9 @@ fn violations(i: &dyn AgentIntegration) -> Vec<String> {
     if let Some(c) = caps.startup_dialogs {
         v.extend(startup_dialogs(c));
     }
+    if let Some(c) = caps.assistant {
+        v.extend(assistant(i, c));
+    }
     v.into_iter().map(|m| format!("{}: {m}", i.id())).collect()
 }
 
@@ -658,6 +664,13 @@ fn startup_keys_that_confirm_another_entry_are_reported() {
     let broken = FakeIntegration::full("broken-startup").with_flaw(Flaw::StartupConfirmsAnything);
     let found = violations(&broken);
     assert!(found.iter().any(|v| v.contains("startup_dialogs: tasti sbagliati")), "{found:?}");
+}
+
+#[test]
+fn an_assistant_question_on_more_lines_is_reported() {
+    let broken = FakeIntegration::full("broken-assistant").with_flaw(Flaw::AssistantSplitsLines);
+    let found = violations(&broken);
+    assert!(found.iter().any(|v| v.contains("assistant: una riga per messaggio")), "{found:?}");
 }
 
 #[test]

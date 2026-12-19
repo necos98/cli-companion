@@ -4,6 +4,10 @@ import type { AgentEnvStatus } from "../bindings/AgentEnvStatus.ts";
 import type { AgentProfile } from "../bindings/AgentProfile.ts";
 import type { TabEvent as AutomationClose } from "../bindings/TabEvent.ts";
 import type { SpawnEvent as AutomationSpawn } from "../bindings/SpawnEvent.ts";
+import type { AssistantEvent } from "../bindings/AssistantEvent.ts";
+import type { AssistantUiReply } from "../bindings/AssistantUiReply.ts";
+import type { AssistantUiRequest } from "../bindings/AssistantUiRequest.ts";
+import type { AssistantView } from "../bindings/AssistantView.ts";
 import type { AutomationTabInfo } from "../bindings/AutomationTabInfo.ts";
 import type { AgentBot } from "../bindings/AgentBot.ts";
 import type { AgentBotDraft } from "../bindings/AgentBotDraft.ts";
@@ -509,6 +513,24 @@ export const api = {
   transferPendingCloneCancel: (id: string) => invoke<void>("transfer_pending_clone_cancel", { id }),
   transferPendingRemove: (id: string) => invoke<void>("transfer_pending_remove", { id }),
 
+  /** L'assistente: i cambiamenti arrivano con `assistant-event`. */
+  assistantView: () => invoke<AssistantView>("assistant_view"),
+  /** Prepara la sessione prima della domanda. */
+  assistantWarm: () => invoke<void>("assistant_warm"),
+  /** Il consenso dell'utente; spegnendolo sessione e conversazione si cancellano. */
+  assistantEnable: (enabled: boolean) => invoke<void>("assistant_enable", { enabled }),
+  assistantAsk: (text: string) => invoke<void>("assistant_ask", { text }),
+  /** Rifà la domanda rimasta senza risposta per un problema. */
+  assistantRetry: () => invoke<void>("assistant_retry"),
+  assistantInterrupt: () => invoke<void>("assistant_interrupt"),
+  /** "Nuova conversazione". */
+  assistantRenew: () => invoke<void>("assistant_renew"),
+  /** L'utente conferma la richiesta: è l'unica strada per eseguirla. */
+  assistantConfirm: (id: string) => invoke<void>("assistant_confirm", { id }),
+  assistantCancel: (id: string) => invoke<void>("assistant_cancel", { id }),
+  /** L'esito di una richiesta `assistant-ui-request`. */
+  assistantUiReply: (id: string, reply: AssistantUiReply) => invoke<void>("assistant_ui_reply", { id, reply }),
+
   /** Collegamento con Telegram: ogni comando restituisce lo stato aggiornato, mai il token. */
   telegramStatus: () => invoke<TelegramStatus>("telegram_status"),
   /** Prova il token, lo salva nel portachiavi e accende il collegamento. */
@@ -729,6 +751,9 @@ export interface TauriEvents {
   "e2e-update": E2eUpdateEvent;
   "task-notify": TaskNotifyEvent;
   "agent-event": AgentEvent;
+  "assistant-event": AssistantEvent;
+  /** L'assistente chiede qualcosa che sa fare solo l'interfaccia. */
+  "assistant-ui-request": AssistantUiRequest;
   "integrations-changed": IntegrationsState;
   "store-warning": StoreWarning;
   "project-update": ProjectView;

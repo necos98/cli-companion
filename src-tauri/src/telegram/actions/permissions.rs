@@ -4,9 +4,10 @@
 use super::action::{Action, Choice};
 use super::offers::Draft;
 use crate::chat::{HeldOutcome, HeldPermission, RemoteDecision};
-use crate::telegram::message::{reorders_text, Message, Span};
+use crate::telegram::message::{Message, Span};
 use crate::telegram::port::Origin;
 use crate::telegram::texts::heading;
+use crate::validate::is_deceptive;
 use Span::{Bold, Code, Text};
 
 const PERMISSION_HEADLINE: &str = "🔐 Permesso richiesto";
@@ -40,19 +41,6 @@ fn outcome_text(outcome: HeldOutcome) -> &'static str {
         HeldOutcome::InTerminal => "🖥 La richiesta è passata al terminale: rispondi dal PC.",
         HeldOutcome::Abandoned => "L'agente non aspetta più una risposta.",
     }
-}
-
-/// Un carattere che non si vede, o che fa leggere un comando diverso da quello vero.
-fn is_deceptive(c: char) -> bool {
-    reorders_text(c)
-        || c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}' | '\u{034F}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{180B}'..='\u{180F}'
-                | '\u{200B}'..='\u{200D}' | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2065}' | '\u{206A}'..='\u{206F}'
-                | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E0FFF}'
-        )
 }
 
 /// Cosa si chiede, e se da qui si puo' anche consentire.

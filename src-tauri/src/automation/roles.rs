@@ -4,6 +4,7 @@
 //! un metodo obbliga a decidere chi lo puo' chiamare, perche' `Method::roles`
 //! e' un `match` esaustivo.
 
+use super::AssistantTool;
 use crate::board::TaskKind;
 
 /// Chi sta chiamando, come lo riporta `whoami`.
@@ -17,11 +18,13 @@ pub enum Role {
     Reviewer,
     /// Il worker di un task `plan`: esplora il repository in sola lettura e propone i task.
     Planner,
+    /// La sessione dell'assistente: comanda l'app, in tutti i workspace, coi suoi strumenti.
+    Assistant,
 }
 
 impl Role {
     /// Tutti i ruoli.
-    pub const ALL: [Role; 4] = [Role::Session, Role::Worker, Role::Reviewer, Role::Planner];
+    pub const ALL: [Role; 5] = [Role::Session, Role::Worker, Role::Reviewer, Role::Planner, Role::Assistant];
 
     /// Valore di `whoami` sul filo.
     pub fn as_str(self) -> &'static str {
@@ -30,6 +33,7 @@ impl Role {
             Role::Worker => "worker",
             Role::Reviewer => "reviewer",
             Role::Planner => "planner",
+            Role::Assistant => "assistant",
         }
     }
 
@@ -76,6 +80,8 @@ pub enum Method {
     GetProject,
     /// Proposta di modifiche al Progetto: solo con il Progetto acceso.
     ProposeProjectChanges,
+    /// Uno strumento dell'assistente, che vede tutti i workspace.
+    Assistant(AssistantTool),
 }
 
 /// Interruttore senza il quale un metodo non esiste, oltre al ruolo.
@@ -124,9 +130,11 @@ const SESSION_ONLY: &[Role] = &[Role::Session];
 /// verdetto, quindi un dubbio che blocca diventa un rilievo o una revisione fallita
 /// e resta non interattivo.
 const ASKERS: &[Role] = &[Role::Worker, Role::Planner];
+/// Gli strumenti che vedono e comandano tutti i workspace: solo dell'assistente.
+const ASSISTANT_ONLY: &[Role] = &[Role::Assistant];
 
 impl Method {
-    pub const ALL: [Method; 21] = [
+    pub const ALL: [Method; 36] = [
         Method::Whoami,
         Method::GetTask,
         Method::CompleteTask,
@@ -148,6 +156,21 @@ impl Method {
         Method::AskUser,
         Method::GetProject,
         Method::ProposeProjectChanges,
+        Method::Assistant(AssistantTool::Overview),
+        Method::Assistant(AssistantTool::ListWaiting),
+        Method::Assistant(AssistantTool::ListSessions),
+        Method::Assistant(AssistantTool::ReadSession),
+        Method::Assistant(AssistantTool::ReadQueue),
+        Method::Assistant(AssistantTool::ReadTask),
+        Method::Assistant(AssistantTool::GoTo),
+        Method::Assistant(AssistantTool::InterruptSession),
+        Method::Assistant(AssistantTool::PauseQueue),
+        Method::Assistant(AssistantTool::ResumeQueue),
+        Method::Assistant(AssistantTool::SendMessage),
+        Method::Assistant(AssistantTool::AnswerQuestion),
+        Method::Assistant(AssistantTool::DecideProposal),
+        Method::Assistant(AssistantTool::OpenSession),
+        Method::Assistant(AssistantTool::OpenIntake),
     ];
 
     /// Nome sul filo.
@@ -174,6 +197,7 @@ impl Method {
             Method::AskUser => "ask_user",
             Method::GetProject => "get_project",
             Method::ProposeProjectChanges => "propose_project_changes",
+            Method::Assistant(tool) => tool.name(),
         }
     }
 
@@ -203,6 +227,7 @@ impl Method {
             | Method::ProposeSettings
             | Method::GetProject
             | Method::ProposeProjectChanges => SESSION_ONLY,
+            Method::Assistant(_) => ASSISTANT_ONLY,
         }
     }
 
@@ -232,7 +257,8 @@ impl Method {
             | Method::ListSkills
             | Method::DeleteSkill
             | Method::GetWorkspaceSettings
-            | Method::ProposeSettings => None,
+            | Method::ProposeSettings
+            | Method::Assistant(_) => None,
         }
     }
 
@@ -259,7 +285,8 @@ impl Method {
             | Method::ProposeSettings
             | Method::AskUser
             | Method::GetProject
-            | Method::ProposeProjectChanges => false,
+            | Method::ProposeProjectChanges
+            | Method::Assistant(_) => false,
         }
     }
 }
@@ -352,6 +379,19 @@ mod tests {
             assert_eq!(who(m), vec![Role::Session], "{}", m.name());
         }
         assert_eq!(who(Method::AskUser), vec![Role::Worker, Role::Planner]);
+    }
+
+    #[test]
+    fn the_assistant_has_only_its_tools_and_nobody_else_has_them() {
+        for m in Method::ALL {
+            let own = matches!(m, Method::Assistant(_));
+            assert_eq!(m.allows(Role::Assistant), own || m.is_handshake(), "{}", m.name());
+            if own {
+                assert_eq!(m.roles(), [Role::Assistant], "{}", m.name());
+            }
+        }
+        let listed = Method::ALL.into_iter().filter(|m| matches!(m, Method::Assistant(_))).count();
+        assert_eq!(listed, AssistantTool::ALL.len());
     }
 
     #[test]
