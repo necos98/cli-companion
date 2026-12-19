@@ -21,7 +21,7 @@ on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
   `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
   one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
 - Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
-  `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `telegram-actions.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `telegram-actions.json`, `assistant.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
   `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
   `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
   concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
@@ -88,8 +88,9 @@ starting the GUI, dispatches the command-line branches: `--help`, `--version`, `
 ### Layers and dependencies
 
 ```text
- 6  lib.rs · main.rs      composition: plugins, managed state, `setup`, commands, CLI branches
- 5  telegram  transfer    link with a personal Telegram bot / export and import of the configuration
+ 7  lib.rs · main.rs      composition: plugins, managed state, `setup`, commands, CLI branches
+ 6  telegram  assistant  transfer   personal Telegram bot / the assistant / export and import of the configuration
+ 5  control               what can be done on the app from outside its pages: queues and open sessions
  4  automation   mcp      worker orchestration (registry, scheduler, git, E2E) / MCP shim to the app
  3  pty          ipc      channels with terminals and agents
  2  board  workspaces  project   domain: task queue (pure) / work folders / Project roadmap
@@ -111,7 +112,9 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `ipc` | `agents` (the `HookEvents` contract, the `HookEventKind` type, and lookup in the registry with `registry::find`), `chat` (only the neutral question types of `chat/question.rs`), `platform` | `automation`, `board`, `workspaces` |
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
-| `telegram` | `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` and `transfer` depend on `telegram` |
+| `control` | `automation` (`AutomationState::view`, `TauriHost` and the decisions of `automation/remote.rs`), `chat` (`ChatHub`, `OpenSession`), `agents` (`registry::find`, for the agent's name), `pty` (`workspace_of_tab`), all in `app.rs` only; `board` (the views), `workspaces` | `ipc`, `mcp`, `telegram`, `assistant` |
+| `assistant` | `control`, `automation` (`AssistantDesk`, `AssistantTool`, the session credential), `agents` (the `AssistantRuntime` contract), `chat` (`Reading`), `board` (the views), `store`, `platform`, `validate` | `ipc`, `pty`, `mcp`, `telegram`; only `lib.rs` depends on `assistant` |
+| `telegram` | `control`, `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` and `transfer` depend on `telegram` |
 | `transfer` | every module that owns a configuration file (`workspaces`, `bots`, `agents`, `schedule`, `launch_settings`, `notify_sounds`, `dictation`, `headroom`, `user_skills`, `telegram`), `git` (addresses and clones), `automation` (`change_configuration`, `reconcile`, `TauriHost`), `store`, `platform`, `wsl`, `validate` | `ipc`, `pty`, `mcp`, `chat`; only `lib.rs` depends on `transfer` |
 | `mcp` | `automation` (`Role`, `Gates`, `lock`, method names), `agents`, `workspaces`, `project` (operation names and limits, in the `propose_project_changes` schema), `ipc` (RPC client) | `tauri` |
 | `project` | `store`, `validate` (typed errors, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX`, and `id_from_title`: the task id rule; the `TaskStatus` of linked tasks), `workspaces` (`Workspace` for the switch, `WorkspaceStore` in the commands to know whether the workspace exists, `now_millis`, `de_double_option`); the tasks linked to the goals come from a `TaskSource` registered by `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; only `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` on workspace removal), `automation` (MCP tools and tasks' goal, `automation/project.rs`), and `mcp` (tool schema) depend on `project` |
@@ -175,6 +178,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. It holds the Telegram bot's token (`telegram/`) and deletes at startup the Agents HUB key and the old connectors' secrets (`legacy_cleanup`) |
 | `dictation/` | local voice dictation for the chat composer (Windows): consented download of whisper.cpp and its models, verification, transcription in a separate process, settings in `dictation.json` |
 | `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, commands, decisions taken from the phone and the chat with an open session (`actions/`), settings in `telegram.json`, log of the decisions in `telegram-actions.json`, token in the keychain |
+| `control/` | commanding the app from outside its pages, shared by `telegram/` and `assistant/`: the port (`AppControl`), the real app behind it (`TauriControl`), finding a session, question or proposal as it is now, sending a message only when the session can receive it |
+| `assistant/` | the assistant of the panel: a dedicated session of an agent with only the app's tools, name matching, requests that the user confirms, conversation in memory, consent in `assistant.json` |
 | `transfer/` | the configuration in one file, to find it again on another PC: export with a preview, import with a plan and all-or-nothing writing, workspaces waiting for their folder (`pending_workspaces.json`), backups in `config-backups/` |
 | `wav.rs` | the PCM WAV parser shared by `notify_sounds/` and `dictation/`; each module applies its own limits |
 | `user_skills.rs`, `user_skills/` | the user's global skills: store and synchronisation into the agents' folders |
@@ -201,7 +206,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    with an unknown agent it falls back on the preset's Bot, and rewrites any remaining legacy id),
    of the boards (`automation::load_boards`: migrates old files and fails the `running` tasks as
    interrupted), `telegram::init` (takes the boards as the baseline of the alerts and, with a bot
-   configured, starts the link in the background), `automation::auto::init` (loads `schedule.json` and starts the timer thread, which
+   configured, starts the link in the background), `assistant::init` (registers who answers the assistant's tools; no process
+   starts), `automation::auto::init` (loads `schedule.json` and starts the timer thread, which
    waits for `frontend_ready`), the background restore of the user skills, and finally
    `ipc::start_listener` (opens the socket synchronously: the port is known before the first
    terminal).
@@ -218,7 +224,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    `automation-spawn` events find the listeners already registered.
 5. On exit (`RunEvent::Exit`) the E2E runs are cancelled, the boards are saved with a still-queued
    save (`automation::flush_on_exit`), the dictation engine and downloads are stopped
-   (`dictation::stop_on_exit`), the Telegram link is stopped (`telegram::close`), and all the terminals are closed (`pty::close_all_on_exit`).
+   (`dictation::stop_on_exit`), the assistant's session is ended (`assistant::close`), the Telegram link is stopped (`telegram::close`), and all the terminals are closed (`pty::close_all_on_exit`).
 
 ### Terminal session
 
@@ -1839,6 +1845,79 @@ for a new token; a new token for the same bot keeps the account. 403: the page s
 `telegram::close` stops them on exit. Each status sent to the page (`telegram-status` event and command
 results) has a `revision`, and `stores/telegram.ts` keeps the highest.
 
+### `assistant/` — the assistant that drives the app
+
+One interlocutor for the whole app, in a panel that opens from every page: the user asks in their own words what is
+happening or what to do, the model picks a tool, the app does the work. It only exists while the app is open.
+
+**Session** (`session.rs`, `process.rs`; contract `AssistantRuntime`, see
+[wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md)). One dedicated process of an agent, without a
+terminal: it belongs to no workspace, tab or queue. It uses the CLI the user is already signed in to, so no new key.
+The agent is the default one if it declares the contract, otherwise the first active one that does; with none, the
+panel says so. Only on the app's own system, not in a WSL distro.
+- *Life.* Opening the panel prepares it, so the first answer doesn't pay for the start. It closes after 15 minutes
+  without use, with "Nuova conversazione", when the consent is withdrawn and on exit (`assistant::close`). The whole
+  process tree ends with it (`platform/process_tree.rs`).
+- *A new process* (after idling, a crash or a forced stop) knows nothing: the last 6 exchanges, shortened,
+  travel with the next question as data.
+- *Limits.* 30 s to start, 5 minutes and 25 tool calls per answer, 4,000 characters per question.
+- *"Interrompi"* asks the agent to stop and refuses its tool calls from that moment; after 3 s the process is ended.
+- *Problems* (`problems.rs`): CLI missing, signed out, limit reached, service unavailable, tools not connected, process
+  ended. Each has its own text and "Riprova", which asks the same question again.
+
+**Only the assistant's tools.** The process starts in an empty folder, without shell, files, web, other MCP servers,
+hooks or instructions of the user or the projects. It isn't taken on trust: the agent lists its real tools at every
+turn, no call is served before that list (`AssistantSignal::ToolsVerified`), and one tool more than ours ends the
+session. On the MCP side the process has the `assistant` role with its own credential (`automation/assistant.rs`): that
+role can call only the 15 methods of `AssistantTool`, and no other role can call them. They are the only methods that
+cross workspaces. Who answers is a trait, `AssistantDesk`, registered by `assistant::init`: `automation` doesn't
+depend on this module.
+
+| Kind | Tools | When |
+|---|---|---|
+| read | `overview`, `list_waiting`, `list_sessions`, `read_session`, `read_queue`, `read_task` | at once |
+| move | `go_to` | at once |
+| stop | `interrupt_session`, `pause_queue` | at once |
+| act | `send_message`, `answer_question`, `resume_queue`, `decide_proposal`, `open_session`, `open_intake` | after the user's confirmation |
+
+Agents' permissions, trusting a folder, deleting, archiving and settings are out: the assistant says so and goes to
+the right page.
+
+**Confirmations are the app's** (`requests.rs`, `decisions.rs`, `desk.rs`). A tool of the last row does nothing: it
+opens a request and answers `awaiting_confirmation`. The panel shows title, recipient and the exact content, and only
+its button runs it, through the Tauri command `assistant_confirm`. No tool confirms, and a "yes" typed in the chat
+isn't a confirmation.
+- A request is worth one time, for 5 minutes; at most 5 are open. "Nuova conversazione" and withdrawing the consent
+  cancel them.
+- `describe` reads the situation twice, when the model asks and when the user confirms, and compares the fingerprints
+  (session, its state and last message; question; proposal; queue; launch). If something changed nothing runs, and the
+  request becomes "outdated".
+- A message goes out with the rules of "Driving a chat from afar" (`control/deliver.rs`, shared with Telegram): never
+  while the agent works, has an open dialog or waits for the answer to a worker's question.
+- What happened to the requests reaches the model with the next question.
+
+**Names** (`names.rs`, `tools/lookup.rs`). The model passes the name as the user said it and the app matches it,
+ignoring case, accents and small mistakes. One clear match goes ahead; several
+answer `unclear` with the candidates, and the assistant asks. A single name that only resembles it is enough to read, to
+move, or for a request the user reads before confirming, but not to interrupt or pause.
+
+**Untrusted text.** Titles, reports and replies of the agents reach the model inside JSON results with a length limit,
+apart from the instructions, which say to treat them as data. That lowers the odds of the model being fooled; what
+protects the user is that a fooled model can still only read, move, pause, interrupt and open requests.
+
+**Interface in the loop** (`ui.rs`). Moving, "In attesa di te" and opening a session exist only in the window. The
+backend emits `assistant-ui-request` with an id and waits for `assistant_ui_reply` (8 s, 90 s to open a session); the
+frontend answers with the real outcome (`app/assistantRequests.ts`), so a failure is never reported as done.
+
+**Events** (`events.rs`, `journal.rs`). The conversation lives in memory, at most 300 items, and never on disk or in
+the logs. Every change is an `assistant-event` with a sequence number: the items (question, answer, action in progress,
+request, interruption, problem), the text that arrives in pieces, the phase. `assistant_view` returns everything with
+the number it is up to, so a reader that misses an event reads it again.
+
+**Consent.** Off until the user accepts, after reading that questions and what is read go to the agent's service and
+consume its plan. Kept in `assistant.json`, which `transfer/` doesn't export: it is given on each PC. It is withdrawn in
+Settings → App → General.
+
 ### `transfer/` — moving the configuration to another PC
 
 Settings → App → "Backup e trasferimento" writes the configuration to one file and reads it back on another PC.
@@ -1851,7 +1930,7 @@ excluded; a test scans the sources for `JsonFile`s and fails if one is missing f
 |---|---|
 | workspaces with groups, archived state, rules, launches, repositories; the workspaces still waiting for a folder | tokens and passwords (keychain) |
 | defaults of new workspaces, default launch, roles (`bots.json`), active agents, hours, search folders | the Telegram link (`telegram.json`): only the chosen alerts are exported |
-| notification sounds (with the WAV files), dictation settings, Headroom settings without the path of its executable | the dictation engine and models |
+| notification sounds (with the WAV files), dictation settings, Headroom settings without the path of its executable | the dictation engine and models; the consent to the assistant, given on each PC |
 | the user's skills | open sessions, scrollback, boards, Project data, attachments, logs, caches |
 | per repository: the address of `origin` and the default branch | the projects' code; the configuration of Claude Code, Git, and `gh` |
 
@@ -2199,10 +2278,16 @@ src/
   has the three ways (address, choice from GitHub, creation) and the confirmation with the old and the new address.
   `useFolderLinkChoice.ts` reads the folder and holds the draft, `useConnectRepository.ts` runs and cancels. Rules
   and texts in `lib/gitLink.ts` (`tests/git-link.test.mjs`), actions in `app/actions/gitLink.ts`.
+- `components/assistant/`: the assistant's panel, a sibling of the main area that takes its space without covering it.
+  It opens from the title bar, the palette and Ctrl+Shift+A (not with a dialog open); Esc stops the answer, or closes the
+  panel and gives the keyboard back. `AssistantConsent` before the first use, `AssistantConversation`,
+  `AssistantRequestCard` (Conferma · Annulla), `AssistantComposer`. The model's text is shown as plain text, never as
+  HTML or links. A hidden `role="status"` announces finished answers and requests, not the pieces. Pure rules in
+  `lib/assistant.ts`, state in `stores/assistant.ts` (`tests/assistant.test.mjs`), actions in `app/actions/assistant.ts`.
 - `components/SettingsDialog.tsx`: a dialog with the App · Workspace switch and the pages of the
   chosen scope (defined in `lib/settingsPages.ts`, tested by `tests/settings-pages.test.mjs`). The
   requested page and workspace are in `uiStore.settings` (`openSettings(tab, workspaceId)`). App:
-  General (default launch, notifications with test, usage limits, voice dictation, sounds), Agents
+  General (default launch, notifications with test, usage limits, the assistant's consent, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
   (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, the folders searched for new projects, then all the workspaces, archived ones too), Telegram (`settings/TelegramPage.tsx`),
@@ -2357,6 +2442,8 @@ src/
   the commands sent meanwhile are skipped. One bot and one account. After a restart the buttons already
   sent no longer work: `/attesa` and `/coda` send new ones. The session chosen for the chat is forgotten too,
   and a reply still awaited isn't sent: it is in the app.
+- The assistant's agent runs on the app's own system, not in a WSL distro, and today only Claude Code declares the
+  contract. Its conversation ends with the app.
 - Voice dictation is Windows-only: the app pins only the official Windows x64 build of whisper.cpp.
 - JS bundle ~1.2 MB (React, xterm.js, React Flow): acceptable for a desktop app, code-splitting worth
   evaluating if it grows.

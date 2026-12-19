@@ -769,7 +769,10 @@ own**:
 
 The caller's **role** is decided by the app, not the caller: it comes from the tab
 (`Role::of_worker`). The worker of a `work` task is `worker`, of a `review` task `reviewer`, of a
-`plan` task `planner`, every other cli-companion tab (Intake included) is `session`. The single table
+`plan` task `planner`, every other cli-companion tab (Intake included) is `session`. The assistant's
+process, which has no tab, has a credential of its own with the role `assistant`
+(`AutomationState::issue_assistant_credential`): it isn't tied to a workspace, and it can call only its
+own tools, which no other role can call. The single table
 of methods allowed to each role is `Method::roles` in `automation/roles.rs` (an exhaustive `match`:
 adding a method forces you to decide who calls it); `rpc::dispatch` uses it for access control and the
 MCP server to choose the tools, and a test verifies they match. A disallowed method answers
@@ -791,6 +794,9 @@ everything.
 | `save_skill`, `list_skills`, `delete_skill` | no | no | no | yes |
 | `get_project`, `propose_project_changes` (only with the Project on) | no | no | no | yes |
 
+The role `assistant` has only `whoami` and the 15 tools of `mcp/tools/assistant.rs`, all reserved for it:
+see "`assistant/`" in [DESIGN.MD](DESIGN.MD).
+
 The Project tools, and the tasks' `goal` field in `propose_tasks` and `update_task`, exist only with
 the Project enabled in the tab's workspace (`Gate::Project`): when off, the list and schemas are as
 always and a call answers "the Project is disabled for this workspace: the user can enable it in the
@@ -807,8 +813,8 @@ doubts in the verdict.
 The MCP server chooses the role with the internal `whoami` RPC (not a tool) and exposes different
 tools based on the tab: **worker** (`role: "worker"`, tab registered as a `work` task's worker),
 **reviewer** (`role: "reviewer"`, worker of a `review` task), **planner** (`role: "planner"`, worker
-of a `plan` task), or **session** (`role: "session"`, any other cli-companion tab: Intake or a normal
-terminal). Outside cli-companion, no tool. If the app doesn't answer `whoami` within 3 s the handshake
+of a `plan` task), **assistant** (`role: "assistant"`, the process of the app's assistant), or
+**session** (`role: "session"`, any other cli-companion tab: Intake or a normal terminal). Outside cli-companion, no tool. If the app doesn't answer `whoami` within 3 s the handshake
 doesn't block: the list is empty, the server retries in the background and, as soon as it receives the
 role, notifies the client (`notifications/tools/list_changed`) and the tools appear. Descriptions and
 errors in English. The MCP server's instructions (English) say: you may propose tasks for this

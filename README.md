@@ -42,6 +42,11 @@ long-running team around your repositories:
   Review proposals in the originating chat, accept or discard them, and track accepted tasks. Open the details to select a subset or accept on standby.
   Manual Codex sessions start with full access, without sandboxing or command approvals. Automated
   workers use the workspace permission policy.
+- **Assistant** (optional, with Claude Code) — press <kbd>Ctrl+Shift+A</kbd> on any page and ask in your own words:
+  what is waiting for you, how the last task went, open a project, pause a queue. Writing to an agent, answering it,
+  starting a session, resuming a queue or deciding a proposal only happens after you confirm the exact text and
+  recipient. It has no shell or file access. Questions and what it reads to answer go to the agent's service and
+  consume your plan, so it starts only with your consent; the conversation stays in memory.
 - **Voice dictation** (Windows) — press the microphone in the chat composer and speak: the text lands in
   your draft for you to review and send. Transcription runs on your PC with
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp), so audio never leaves it. The first use asks
