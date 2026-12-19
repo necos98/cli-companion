@@ -49,6 +49,41 @@ describe("testo adatto alla voce", () => {
     ["Scegli sì/no/forse", "Scegli forse"],
     ["Apri 10.0.0.1/24", "Apri 24"],
     ["Usa /1/2/3", "Usa 3"],
+    ["Cancella dev/prod.", "Cancella dev prod."],
+    ["Scegli sì/no.", "Scegli sì no."],
+    ["Vai a 100 km/h.", "Vai a 100 km h."],
+    ["Usa TCP/IP.", "Usa TCP IP."],
+    ["Scrivi N/A.", "Scrivi N A."],
+    ["Scegli sì/no...", "Scegli sì no..."],
+    ["Scegli **sì/no.**", "Scegli sì no."],
+    ['Scegli "sì/no."', 'Scegli "sì no."'],
+    ["Scegli `sì/no`.", "Scegli sì no."],
+    ["Guarda src/lib", "Guarda src lib"],
+    ["Guarda src/lib.", "Guarda src lib."],
+    ["Guarda src/lib/.", "Guarda src lib."],
+    ["Guarda src/lib:12", "Guarda src lib"],
+    ["Entro il 3-4/5/2026", "Entro il 3-4/5/2026"],
+    ["Dal 10/12/2026-15/12/2026.", "Dal 10/12/2026-15/12/2026."],
+    ["Usa 1/2-3/4", "Usa 1/2-3/4"],
+    ["Rapporto 1.5/2kg", "Rapporto 1.5/2kg"],
+    ["Da v1.2/v1.3", "Da v1.2/v1.3"],
+    ["Usa 1/2/3a", "Usa 1/2/3a"],
+    ["Entro il 3/apr/2026", "Entro il 3/apr/2026"],
+    ["Usa HTTP/1.1", "Usa HTTP/1.1"],
+    ["Vai su release/1.5.0.", "Vai su release/1.5.0."],
+    ["Entro il _3/apr/2026_.", "Entro il 3/apr/2026."],
+    ["Guarda open_turn/a/3", "Guarda open turn/a/3"],
+    ["Usa 1/a:30", "Usa 1 a:30"],
+    ["Guarda 2026/04/note.md", "Guarda 2026/04/note.md"],
+    ["Guarda 2026/ ora", "Guarda 2026 ora"],
+    ["Guarda src/main.ts", "Guarda main.ts"],
+    ["Guarda docs/a/b", "Guarda b"],
+    ["Guarda a_b/c_d", "Guarda c d"],
+    ["Usa _/1/2/3_", "Usa 3"],
+    ["Guarda ./a/3", "Guarda 3"],
+    ["Guarda 1/../b", "Guarda b"],
+    ["Apri _10.0.0.1/24_", "Apri 24"],
+    ["Apri esempio.it/a", "Apri a"],
   ];
   for (const [written, spoken] of cases) {
     it(`"${written.slice(0, 40).replaceAll("\n", "⏎")}"`, () => assert.equal(speakable(written), spoken));
@@ -123,7 +158,22 @@ describe("testo adatto alla voce", () => {
 
 describe("testi lunghi scritti da altri", () => {
   const SIZE = 5_000;
-  for (const piece of ["_", "_a ", "a_ ", "1/", "_1/", "1/2_", "\n ", "5\u0301", "_a/b_ ", "._"]) {
+  for (const piece of [
+    "_",
+    "_a ",
+    "a_ ",
+    "1/",
+    "_1/",
+    "1/2_",
+    "\n ",
+    "5\u0301",
+    "_a/b_ ",
+    "._",
+    "v1.",
+    "/1",
+    "1_/",
+    "a/b. ",
+  ]) {
     it(`${JSON.stringify(piece)} ripetuto non blocca la preparazione`, () => {
       const started = performance.now();
       speakable(piece.repeat(SIZE / piece.length));
