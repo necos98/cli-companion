@@ -737,8 +737,8 @@ the workspace cancels the whole workspace's.
   in the terminal while the worker is `awaiting_answer`, `pty_write` closes the question (`answered_at`
   without `answer`) and resumes the worker. A permission requested during the question takes the
   worker to `needs_input` → `attention`: there Enter approves the permission and doesn't close the
-  question. It can also be answered from the worker's chat, from "Waiting for you", and from Telegram
-  (see "Answering a question").
+  question. It can also be answered from the worker's chat, from the chat that proposed the task, from
+  "Waiting for you", and from Telegram (see "Answering a question").
 - System notifications (in Italian): a reviewer that queues fixes (`kind: "fixes"`, see "Review
   tasks"); when a task enters `attention` ("<title> needs attention"), in `failed` ("<title> failed"),
   or its worker starts waiting for an answer ("<title> has a question"). No notification for `done`.
@@ -915,11 +915,17 @@ the question (`answered_at` without `answer`) and the worker returns to `running
 the user" in the lifecycle).
 
 The app also takes the answer on a form with the suggested options and a free text
-(`components/questions/WorkerQuestionForm.tsx`): above the composer of the worker's chat, and on the item of
-"Waiting for you". Both call `task_answer`; Telegram has its own buttons. All of them take the same road
+(`components/questions/WorkerQuestionForm.tsx`): above the composer of the worker's chat, above the composer of
+the chat that proposed the task, and on the item of "Waiting for you". All three call `task_answer` and share
+the draft; Telegram has its own buttons. All of them take the same road
 (`automation/answer.rs`): the answer is written into the worker's terminal and then submitted, and the submit
 closes the question like the user's Enter. The board update then removes the question everywhere, so a second
 answer from another place is refused (`AnswerError::Closed`).
+- The chat that proposed the task (Intake, for example) shows the questions of the tasks accepted from its own
+  proposals (`proposedQuestions` in `lib/chatProposals.ts`): the record in `proposal_history` is an accepted task
+  proposal of that tab, and the task has its id and was created at `decided_at`, since ids can be reused. Tasks
+  created by hand or proposed by another session, a reviewer's fixes included, don't appear there. These
+  questions don't block that chat's composer; the worker's own chat still waits for the answer.
 - The text is stripped of control characters (at most 8,000 characters) and pasted as one block, so an
   answer on several lines arrives as a single message.
 - It is delivered only if that question is still open in that session and the worker is

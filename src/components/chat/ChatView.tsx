@@ -11,6 +11,7 @@ import { chatKeeper } from "../../app/chatKeeper";
 import { loadProject } from "../../app/project";
 import { chatBlocks } from "../../lib/chatBlocks";
 import { chatProposalKey, chatTimeline, sessionProposals } from "../../lib/chatProposals";
+import { askingKey } from "../../lib/chatQuestions";
 import { dialogState } from "../../lib/chatDialog";
 import { turnTotals } from "../../lib/chatUsage";
 import { composerPlaceholder, sessionMode } from "../../lib/chatComposer";
@@ -29,6 +30,7 @@ import ChatMessageList from "./ChatMessageList";
 import ChatNotices from "./ChatNotices";
 import ChatProposalCard, { ChatProposalDetail } from "./ChatProposalCard";
 import ChatWorking from "./ChatWorking";
+import ProposedQuestions from "./ProposedQuestions";
 import QueueOverlay from "./QueueOverlay";
 import WorkerQuestionCard from "./WorkerQuestionCard";
 import { useChatQuestions } from "./useChatQuestions";
@@ -280,11 +282,14 @@ export default function ChatView({
       />
       {questions.asking && workspaceId && (
         <WorkerQuestionCard
-          key={`${questions.asking.task.id}:${questions.asking.question.id}`}
+          key={askingKey(questions.asking)}
           tabId={tabId}
           workspaceId={workspaceId}
           {...questions.asking}
         />
+      )}
+      {questions.proposed.length > 0 && workspaceId && (
+        <ProposedQuestions tabId={tabId} workspaceId={workspaceId} questions={questions.proposed} />
       )}
     </>
   );
@@ -301,7 +306,8 @@ export default function ChatView({
     <div
       data-chat-root
       tabIndex={-1}
-      className="@container relative h-full min-h-0 bg-base outline-none"
+      // Contenitore anche in altezza: le domande dei worker si misurano sul pannello, non sulla finestra.
+      className="relative h-full min-h-0 bg-base outline-none [container-type:size]"
       onKeyDown={(e) => {
         if (e.key !== "F6" || prelaunch || starting) return;
         e.preventDefault();

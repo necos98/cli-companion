@@ -315,6 +315,11 @@ plan), or `cancel`. The states are `open`, `answered` (with the reply), `in-term
   with the rule of "Never into a dialog", the same for the chat and for Telegram.
 - The pending question of the tab's worker (`ask_user`) is a card above the composer, see
   [BOARD.MD](BOARD.MD), "Answering a question".
+- The chat that proposed some tasks also shows the pending questions of their workers above its composer
+  (`ProposedQuestions.tsx`), oldest first, each with the task's title and a button to open the worker's session.
+  They don't block the composer, because that chat's own agent isn't waiting. The group collapses to one line with
+  the count, and a new question reopens it. It takes at most 40% of the height of the pane and scrolls inside.
+  `ChatNotices` announces the latest one, after the tab's own questions.
 
 **A session that stops before it starts.** An agent can stop on a dialog before any hook fires.
 - `app/startupMonitor.ts` (`lib/chatStartup.ts`, pure) watches every session with a chat from the moment
@@ -1359,9 +1364,9 @@ question leads to `needs_input`: there Enter approves the permission and the que
 
 The question closes by itself when the user answers in the worker's terminal
 (`close_question_answered_in_terminal` in `automation/questions.rs`). The user can also answer from the
-worker's chat, from "Waiting for you", and from Telegram: all of them use `automation/answer.rs`, which writes
-the answer in the worker's terminal (see [BOARD.MD](BOARD.MD), "Answering a question"). `ask_user` doesn't
-depend on any switch.
+worker's chat, from the chat that proposed the task, from "Waiting for you", and from Telegram: all of them use
+`automation/answer.rs`, which writes the answer in the worker's terminal (see [BOARD.MD](BOARD.MD), "Answering a
+question"). `ask_user` doesn't depend on any switch.
 
 Agent session (`agent_session.rs`). A secondary process started by the worker (a child `claude`, a
 subagent) inherits `CLI_COMPANION_SESSION` and the plugin hooks: its events arrive with the worker's

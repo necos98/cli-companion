@@ -2,6 +2,8 @@ import type { ProposalHistory } from "../bindings/ProposalHistory.ts";
 import type { BoardView, Task } from "./board.ts";
 import type { ChatBlock } from "./chatBlocks.ts";
 import { toolName } from "./chatBlocks.ts";
+import { askingTasks } from "./chatQuestions.ts";
+import type { AskingTask } from "./chatQuestions.ts";
 import { projectProposalItem, settingsProposalItem, taskProposalItem } from "./inbox.ts";
 import type { InboxItem } from "./inbox.ts";
 import type { ProjectView } from "./project.ts";
@@ -111,8 +113,25 @@ export function chatTimeline(blocks: readonly ChatBlock[], proposals: readonly C
   return timeline;
 }
 
+/** Il task è nato da quella proposta: l'id da solo non basta, perché si può riusare. */
+const isProposedTask = (record: ProposalHistory, task: Task): boolean =>
+  task.created_at === record.decided_at && record.task_ids.includes(task.id);
+
+/**
+ * Le domande in sospeso dei worker nati dalle proposte accettate della chat `tabId`, dalla più vecchia.
+ * Quella del worker che lavora nel tab stesso non c'è: ha già la sua scheda (`workerQuestion`).
+ */
+export function proposedQuestions(tabId: string, board: Pick<BoardView, "tasks" | "proposal_history">): AskingTask[] {
+  const accepted = board.proposal_history.filter(
+    (record) => record.source_tab === tabId && record.kind === "task" && record.decision === "accepted",
+  );
+  return askingTasks(board.tasks)
+    .filter(({ task }) => task.session !== tabId && accepted.some((record) => isProposedTask(record, task)))
+    .sort((a, b) => a.question.asked_at - b.question.asked_at);
+}
+
 export function proposalTaskProgress(record: ProposalHistory, tasks: readonly Task[]) {
-  const members = new Map(tasks.filter((task) => task.created_at === record.decided_at).map((task) => [task.id, task]));
+  const members = new Map(tasks.filter((task) => isProposedTask(record, task)).map((task) => [task.id, task]));
   const archived = new Set(record.archived_task_ids);
   const archivedUnsuccessful = new Set(record.archived_unsuccessful_task_ids);
   let successful = 0;

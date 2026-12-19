@@ -5,6 +5,7 @@ import {
   projectProposalSummary,
   proposalNeedsReview,
   proposalTaskProgress,
+  proposedQuestions,
   sessionProposals,
 } from "../src/lib/chatProposals.ts";
 
@@ -132,5 +133,52 @@ describe("proposte in chat", () => {
       missing: 1,
       visible: tasks.slice(0, 2),
     });
+  });
+});
+
+describe("domande dei worker nati dalle proposte di una chat", () => {
+  const asking = (id, over = {}, askedAt = 20) => ({
+    id,
+    title: `Task ${id}`,
+    created_at: 8,
+    status: "running",
+    session: `worker-${id}`,
+    question: { id: "q-1-1", attempt: 1, text: "Quale?", asked_at: askedAt },
+    ...over,
+  });
+  const ids = (tabId, tasks, history = [record()]) =>
+    proposedQuestions(tabId, board({ tasks, proposal_history: history })).map(({ task }) => task.id);
+
+  it("compaiono nella chat che ha proposto il task, e solo lì", () => {
+    const task = asking("a");
+    const found = proposedQuestions("chat", board({ tasks: [task], proposal_history: [record()] }));
+    assert.deepEqual(found, [{ task, question: task.question }]);
+    assert.deepEqual(ids("another", [task]), []);
+    assert.deepEqual(ids("chat", [task], []), []);
+  });
+
+  it("non contano un id riusato, un task fuori dalla proposta, una proposta scartata o non di task", () => {
+    assert.deepEqual(ids("chat", [asking("a", { created_at: 9 })]), []);
+    assert.deepEqual(ids("chat", [asking("b")]), []);
+    assert.deepEqual(ids("chat", [asking("a")], [record({ decision: "discarded" })]), []);
+    assert.deepEqual(ids("chat", [asking("a")], [record({ kind: "settings" })]), []);
+  });
+
+  it("aspetta solo un task in corso con una domanda in sospeso", () => {
+    for (const status of ["queued", "standby", "done", "failed"]) {
+      assert.deepEqual(ids("chat", [asking("a", { status })]), [], status);
+    }
+    assert.deepEqual(ids("chat", [asking("a", { question: undefined })]), []);
+  });
+
+  it("sono in ordine dalla più vecchia, anche da proposte diverse", () => {
+    const history = [record({ task_ids: ["a", "b"] }), record({ id: "p-5-2", decided_at: 9, task_ids: ["c"] })];
+    const tasks = [asking("a", {}, 30), asking("b", {}, 10), asking("c", { created_at: 9 }, 20)];
+    assert.deepEqual(ids("chat", tasks, history), ["b", "c", "a"]);
+  });
+
+  it("quella del worker del tab stesso resta alla sua scheda", () => {
+    const history = [record({ task_ids: ["a", "b"] })];
+    assert.deepEqual(ids("chat", [asking("a", { session: "chat" }), asking("b")], history), ["b"]);
   });
 });
