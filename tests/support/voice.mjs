@@ -5,6 +5,8 @@ import { ROOM_TAIL_MS, createConversation } from "../../src/lib/voice/conversati
 /** Frasi di una lettura: oltre, la voce non finirebbe mai. */
 const CLIPS_MAX = 60;
 export const settle = () => new Promise((resolve) => setImmediate(resolve));
+/** L'orologio del backend quando comincia la conversazione. */
+export const STARTED_AT = 1_000_000;
 const SETTINGS = { mode: "dialogue", pause_ms: 700, voice: null, rate: 100, interrupt: true, global_shortcut: false };
 
 /** Un orologio a mano. */
@@ -44,6 +46,10 @@ export async function talk({
   microphone = true,
   engineFails,
   askFails,
+  /** Le proposte di task già da decidere. */
+  proposals = [],
+  /** Cosa fa il backend quando gli si chiede di annunciare una proposta: di solito apre la richiesta. */
+  onAnnounce = (proposal, open) => open(proposal),
   /** Le frasi che la voce non riesce a leggere. */
   unspeakable = () => false,
   /** Come risponde il motore a un segnale: di solito dice subito che è ripartito da capo. */
@@ -54,6 +60,8 @@ export async function talk({
     asked: [],
     interrupts: 0,
     decided: [],
+    announced: [],
+    errors: [],
     spoken: [],
     signals: [],
     audio: 0,
@@ -89,6 +97,12 @@ export async function talk({
       log.decided.push([decision, id]);
       const state = decision === "confirm" ? "done" : "cancelled";
       change({ items: view.items.map((i) => (i.id === id ? { ...i, state, outcome: "Messaggio inviato." } : i)) });
+    },
+    proposals: () => proposals,
+    startedAt: STARTED_AT,
+    announce: async (proposal) => {
+      log.announced.push(proposal.id);
+      await onAnnounce(proposal, ({ id }) => change({ items: [...view.items, announcement(id)] }));
     },
     listen: (request) => {
       if (!microphone) return null;
@@ -134,7 +148,7 @@ export async function talk({
     now: time.now,
     show: (patch) => Object.assign(shown, patch),
     measured: (ms) => log.measured.push(ms),
-    onError: () => {},
+    onError: (scope) => log.errors.push(scope),
     onClosed: () => log.closed++,
   });
 
@@ -168,6 +182,17 @@ export async function talk({
       if (view.phase === "stopping") change({ phase: "idle" });
       hear({ kind: "closed", silence_ms: 700 });
       hear({ kind: "text", text });
+      await settle();
+    },
+    /** Le proposte da decidere adesso sono queste. */
+    async pending(...now) {
+      proposals = now;
+      conversation.proposalsChanged();
+      await settle();
+    },
+    /** La richiesta `id` finisce così. */
+    async closes(id, state, outcome = null) {
+      change({ items: view.items.map((item) => (item.id === id ? { ...item, state, outcome } : item)) });
       await settle();
     },
     /** L'assistente risponde `text`, con eventuali altri elementi. */
@@ -206,3 +231,16 @@ export const request = (id = "r1", state = "open") => ({
   outcome: null,
   expires_at: 0,
 });
+
+/** Una proposta di task arrivata a conversazione già cominciata. */
+export const proposal = (id, createdAt = STARTED_AT + 1) => ({ workspaceId: "w1", id, createdAt });
+
+/** La richiesta con cui il backend annuncia la proposta `id`. */
+export const announcement = (id) => {
+  const base = request(`r-${id}`);
+  const parts = {
+    title: "Accettare la proposta",
+    proposed_tasks: [{ title: `Lavoro ${id}`, summary: "Una sintesi." }],
+  };
+  return { ...base, request: { ...base.request, ...parts }, announced: true };
+};

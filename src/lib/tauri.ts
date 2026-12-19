@@ -546,6 +546,9 @@ export const api = {
   assistantInterrupt: () => invoke<void>("assistant_interrupt"),
   /** "Nuova conversazione". */
   assistantRenew: () => invoke<void>("assistant_renew"),
+  /** Apre la richiesta di accettare una proposta, se è ancora da decidere; restituisce la conversazione com'è ora. */
+  assistantAnnounceProposal: (workspaceId: string, id: string) =>
+    invoke<AssistantView>("assistant_announce_proposal", { workspaceId, id }),
   /** L'utente conferma la richiesta: è l'unica strada per eseguirla. */
   assistantConfirm: (id: string) => invoke<void>("assistant_confirm", { id }),
   assistantCancel: (id: string) => invoke<void>("assistant_cancel", { id }),

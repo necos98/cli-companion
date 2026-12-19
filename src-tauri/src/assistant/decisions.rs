@@ -22,6 +22,9 @@ const TASK_TEXT_MAX: usize = 400;
 /// richiesta, e si sentono solo i titoli.
 const SUMMARIZED_MAX: usize = 6;
 
+/// Per l'utente: la proposta non c'e' piu', accettata, scartata o ritirata altrove.
+pub const PROPOSAL_DECIDED: &str = "La proposta è già stata decisa.";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalChoice {
     Accept,
@@ -233,7 +236,7 @@ fn describe_proposal(
     id: &str,
     choice: ProposalChoice,
 ) -> Result<Description, Refusal> {
-    let decided = || Refusal::gone("La proposta è già stata decisa.");
+    let decided = || Refusal::gone(PROPOSAL_DECIDED);
     let (board, proposal) = find_proposal(app, workspace_id, id).ok_or_else(decided)?;
     let title = match choice {
         ProposalChoice::Accept => "Accettare la proposta",

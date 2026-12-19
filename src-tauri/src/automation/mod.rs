@@ -29,7 +29,7 @@
 //! - `commands`: comandi Tauri invocati dal frontend.
 //! - `roles`: tabella unica dei metodi RPC e dei ruoli che possono chiamarli.
 //! - `state`, `host`, `rpc`: stato Tauri, effetti verso l'esterno, smistamento RPC.
-//! - `observer`: chi osserva le code da fuori (gli avvisi su Telegram).
+//! - `observer`: chi osserva le code da fuori (gli avvisi su Telegram, gli annunci a voce).
 //! - `agent_probe`: prontezza degli agenti nel target del workspace, in cache.
 //! - `questions`: domande dei worker all'utente (`ask_user`), chiuse quando l'utente risponde nel terminale.
 //! - `answer`: la risposta a una domanda mandata da fuori dal terminale (interfaccia, Telegram).
@@ -98,7 +98,7 @@ pub use bridge::{defer, flush_on_exit, goal_tasks, handle_rpc, load_boards, on_h
 pub use commands::*;
 pub(crate) use hooks::path_exists_real;
 pub use host::{Host, TauriHost};
-pub use observer::{set_observer, ActivityObserver, ObserverSlot};
+pub use observer::{add_observer, ActivityObserver, Observers};
 pub use planner::{create_plan_task, PlanRequest};
 pub(crate) use process::{CancelFlag, OutputCap, RunLimits};
 pub use questions::ASK_USER_SENT;

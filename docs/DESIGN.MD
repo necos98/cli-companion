@@ -113,7 +113,7 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `pty` | `ipc` (variable names and `is_valid_tab_id`), `agents` (validity of environment variables, the `LaunchContext` type), `platform`, `wsl`, `workspaces`, `automation` (session credential and `user_input`), `chat` (only `prepare_launch` at open and `release_launch`/`close_tab` at the end of the shell flow) | `board` |
 | `automation` | `board`, `workspaces`, `agents`, `ipc` (types and trait), `platform`, `validate`, `wsl`, `schedule`, `user_skills`, `store`, `awake`, `project` (the Project's MCP tools, the tasks' goal and the outcomes of concluded tasks; `TauriHost` reads it and records proposals and outcomes there; `lib.rs` registers `goal_tasks` as the source of linked tasks), `pty` (only `workspace_of_tab`, in `TauriHost`) | — |
 | `control` | `automation` (`AutomationState::view`, `TauriHost` and the decisions of `automation/remote.rs`), `chat` (`ChatHub`, `OpenSession`), `agents` (`registry::find`, for the agent's name), `pty` (`workspace_of_tab`), all in `app.rs` only; `board` (the views), `workspaces` | `ipc`, `mcp`, `telegram`, `assistant` |
-| `assistant` | `control`, `automation` (`AssistantDesk`, `AssistantTool`, the session credential), `agents` (the `AssistantRuntime` contract), `chat` (`Reading`), `board` (the views), `store`, `platform`, `validate` | `ipc`, `pty`, `mcp`, `telegram`; only `lib.rs` depends on `assistant` |
+| `assistant` | `control`, `automation` (`AssistantDesk`, `AssistantTool`, the session credential; `ActivityObserver` in `app.rs` only), `agents` (the `AssistantRuntime` contract), `chat` (`Reading`), `board` (the views), `store`, `platform`, `validate` | `ipc`, `pty`, `mcp`, `telegram`; only `lib.rs` depends on `assistant` |
 | `telegram` | `control`, `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` and `transfer` depend on `telegram` |
 | `transfer` | every module that owns a configuration file (`workspaces`, `bots`, `agents`, `schedule`, `launch_settings`, `notify_sounds`, `dictation`, `voice`, `headroom`, `user_skills`, `telegram`), `git` (addresses and clones), `automation` (`change_configuration`, `reconcile`, `TauriHost`), `store`, `platform`, `wsl`, `validate` | `ipc`, `pty`, `mcp`, `chat`; only `lib.rs` depends on `transfer` |
 | `packages` | `platform` (nothing else of the app: who downloads is passed by the caller) | everything else; only `dictation` and `voice` depend on it |
@@ -1724,9 +1724,9 @@ the text of a proposal when its detail is opened, with the permissions switch on
 wants to run, and with the chat switch on the messages and the agents' replies.
 
 **Boundaries.** The module sits above `automation`, which doesn't know it: `TauriHost` reports board
-changes and Project proposals to the `ActivityObserver` registered by `telegram::init`
-(`automation/observer.rs`). The observer runs under automation locks, so it only compares views and
-queues messages. For the same reason `actions/` never calls the app while holding its own lock.
+changes and Project proposals to every registered `ActivityObserver` (`automation/observer.rs`): the one of
+`telegram::init` and the one of `assistant::init`. An observer runs under automation locks, so this one only
+compares views and queues messages. For the same reason `actions/` never calls the app while holding its own lock.
 `service.rs` and everything below it know neither Tauri nor `curl`: they receive an
 `AppPort`, a `SecretStore`, a clock and a `Transport`, all faked in the tests. No test uses the network or
 the real keychain.
@@ -1910,6 +1910,14 @@ isn't a confirmation.
 - The decision on a proposal also carries `proposed_tasks`: title and summary of each task, what the voice reads before
   "conferma" (see "Confirmations" under `voice/`). Only `describe_proposal` fills it, never the model. The content shows every
   title with the first 400 characters of its specification.
+- *Announcements* (`announce.rs`). While the user talks with the assistant, the app itself opens the request to accept a
+  proposal that has just arrived (see "Announcements" under `voice/`), through the Tauri command
+  `assistant_announce_proposal`. It gets only workspace and proposal id and reads the rest again; it needs the consent, starts
+  no session and no answer, and can't run the request: that is still `assistant_confirm`. It opens nothing if the proposal
+  is already decided, or if the user already has an open decision on it, which it never replaces. The item is marked
+  `announced`. When the proposal is decided or withdrawn elsewhere (app, Telegram, agent), an `ActivityObserver` closes the
+  announcement as "outdated"; the requests of the model stay, and are checked on confirmation as always. The next question
+  tells the model which proposal was announced, so "scartala" finds it.
 - *Summary* (`summary.rs`, `outline.rs`, pure). Fixed rules, no model: the first paragraph or list item of the goal section
   (`## Goal`, `**Goal**:`, `- **Goal**: …`, `## Obiettivo`), otherwise the first useful text. At most two sentences and 200
   characters, cut at the end of a sentence or between words. Section names, code blocks, tables, lines of only code or paths
@@ -1981,6 +1989,8 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 | `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
 | `reader.ts`, `proposal.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `slashGroups.ts`, `sayable.ts`, `dotFolders.ts`, `silentSigns.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
 | `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
+| `openRequests.ts` | which open request is read next, and which one a word of the user is about |
+| `announcements.ts` | which new task proposals the app announces by itself, in which order |
 
 - *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
   was noise, the speech resumes. It stays paused as long as any turn is open or waiting for its text.
@@ -2058,7 +2068,19 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
   reads what it can, then says and shows that only the buttons confirm it; "conferma" repeats just that notice, "annulla"
   still works. If a sentence can't be spoken, the app skips the rest of the request, says and shows that it can't be confirmed by voice, and tries again
   only after the user does something, never by itself.
-- *Silence.* Two minutes without speech close the conversation and turn the microphone off.
+- *Announcements.* A task proposal that arrives during the conversation is announced at the first free moment: nobody speaks,
+  nothing is being transcribed, corrected or answered, and no other request is open. It's the same in both modes, and while
+  holding to talk the microphone stays off. Only proposals of visible workspaces created after the conversation started count,
+  so a queue loaded late announces nothing old. They go one at a time, the oldest first, and the request is opened only when it's
+  about to be read, so it doesn't expire while waiting. It's then read and decided like any other request; "annulla" closes
+  the request and leaves the proposal pending.
+  Each is announced once per conversation, even if opening it fails (the error goes to the log). If the user talks about
+  something else or stops the voice, the request stays in the panel and isn't read again by itself, unlike those the user asked
+  for; "conferma" or "annulla" then makes the app read it again before the word counts. If the proposal is decided elsewhere, the
+  backend closes the request and the voice stops reading it; one closed before being read is never mentioned.
+  Nothing goes through the model, and with the conversation closed nothing changes.
+- *Silence.* Two minutes without speech close the conversation and turn the microphone off. Reading an announcement counts as
+  speech; waiting for its answer doesn't.
 - *Corrections.* What was understood is shown. "Correggi" stops listening and puts it in the text field; the new text is
   sent as `corrected`. Whatever was said before "Correggi" is ignored, even if its text arrives after listening again.
 

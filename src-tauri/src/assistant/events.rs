@@ -126,6 +126,9 @@ pub enum AssistantItem {
         /// Quando scade (ms).
         #[ts(type = "number")]
         expires_at: i64,
+        /// L'ha aperta l'app per annunciare una proposta appena arrivata: la voce la legge da sola
+        /// una volta.
+        announced: bool,
     },
     /// L'utente ha interrotto la risposta.
     Interrupted {

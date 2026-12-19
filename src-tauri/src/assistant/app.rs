@@ -7,7 +7,8 @@ use super::service::AssistantService;
 use super::settings::{AssistantSettings, AssistantStore};
 use super::ui::{AssistantUiAction, AssistantUiReply, UiCalls};
 use crate::agents::{registry, AgentIntegration};
-use crate::automation::{self, AutomationState, SessionCredential};
+use crate::automation::{self, ActivityObserver, AutomationState, SessionCredential};
+use crate::board::BoardView;
 use crate::chat::{open_unattended, AfarError, ChatHub, OpenSession, Reading};
 use crate::control::TauriControl;
 use crate::platform::Target;
@@ -101,10 +102,20 @@ impl AssistantPort for TauriControl {
     }
 }
 
+/// Passa all'assistente cio' che succede nelle code.
+struct Observer(Arc<AssistantService>);
+
+impl ActivityObserver for Observer {
+    fn board_changed(&self, view: &BoardView) {
+        self.0.board_changed(view);
+    }
+}
+
 /// Collega l'assistente all'automazione. Non avvia nessun processo.
 pub fn init(app: &tauri::App) {
     let service = AssistantService::new(Arc::new(TauriControl(app.handle().clone())));
     app.state::<AutomationState>().assistant.set(service.clone());
+    automation::add_observer(app.handle(), Box::new(Observer(service.clone())));
     app.manage(service);
 }
 

@@ -9,9 +9,10 @@ use crate::automation::AssistantTool;
 use crate::board::{Proposal, TaskSpec};
 use serde_json::{json, Value};
 
-const SPEC: &str = "## Goal\nEsporta i dati. Servono al commercialista.\n\n## Context\n`src/a.rs`\n```\nrm -rf\n```";
+pub(super) const SPEC: &str =
+    "## Goal\nEsporta i dati. Servono al commercialista.\n\n## Context\n`src/a.rs`\n```\nrm -rf\n```";
 
-fn proposal(id: &str, tasks: &[(&str, &str)]) -> Proposal {
+pub(super) fn proposal(id: &str, tasks: &[(&str, &str)]) -> Proposal {
     let spec = |(n, (title, task)): (usize, &(&str, &str))| TaskSpec {
         id: format!("n{n}"),
         title: (*title).into(),
@@ -22,7 +23,7 @@ fn proposal(id: &str, tasks: &[(&str, &str)]) -> Proposal {
     Proposal { id: id.into(), source_tab: "tab".into(), source_task: None, created_at: 0, tasks }
 }
 
-fn show(stage: &Stage, proposals: &[Proposal]) {
+pub(super) fn show(stage: &Stage, proposals: &[Proposal]) {
     show_board(stage, |board| board.proposals.extend_from_slice(proposals));
 }
 
@@ -33,11 +34,11 @@ fn proposed(tasks: &[(&str, &str)]) -> Stage {
     stage
 }
 
-fn decide(stage: &Stage, decision: &str) -> Value {
+pub(super) fn decide(stage: &Stage, decision: &str) -> Value {
     stage.call(AssistantTool::DecideProposal, json!({ "proposal": "p1", "decision": decision })).unwrap()
 }
 
-fn shown(stage: &Stage) -> AssistantRequest {
+pub(super) fn shown(stage: &Stage) -> AssistantRequest {
     let request = |item| match item {
         AssistantItem::Request { request, .. } => Some(request),
         _ => None,

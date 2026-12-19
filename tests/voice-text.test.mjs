@@ -2,7 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { decisionOf, isEcho } from "../src/lib/voice/hearing.ts";
 import { levelOf, soundStart } from "../src/lib/voice/pcm.ts";
-import { CHECKING, createReader, openRequest, requestSpeech } from "../src/lib/voice/reader.ts";
+import { openRequests } from "../src/lib/voice/openRequests.ts";
+import { CHECKING, createReader, requestSpeech } from "../src/lib/voice/reader.ts";
 import { splitSentences } from "../src/lib/voice/sentences.ts";
 import { speakable } from "../src/lib/voice/speakable.ts";
 
@@ -326,8 +327,11 @@ describe("cosa si legge della conversazione", () => {
     assert.deepEqual(reader.news([request("running")]), []);
     assert.deepEqual(reader.news([request("expired")]), ["Scaduta: non è stato fatto nulla."]);
     assert.deepEqual(reader.news([request("expired")]), []);
-    assert.equal(openRequest([request("running")]), undefined);
-    assert.equal(openRequest([request("open")]).id, "r1");
+    assert.deepEqual(openRequests([request("running")]), []);
+    assert.deepEqual(
+      openRequests([request("open")]).map((item) => item.id),
+      ["r1"],
+    );
   });
 
   it("la lettura di una richiesta dice destinatario, contenuto e le due parole", () => {

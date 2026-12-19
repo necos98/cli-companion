@@ -3,6 +3,7 @@
 import type { AssistantView } from "../../bindings/AssistantView.ts";
 import type { VoiceEvent } from "../../bindings/VoiceEvent.ts";
 import type { VoiceSettings } from "../../bindings/VoiceSettings.ts";
+import type { AnnouncementsDeps } from "./announcements.ts";
 import type { EarDeps } from "./ear.ts";
 import type { SpeechDeps } from "./speechQueue.ts";
 
@@ -29,7 +30,8 @@ export interface VoiceShown {
   interruptible: boolean;
 }
 
-export interface ConversationDeps extends Pick<EarDeps, "listen" | "sendAudio" | "sendSignal" | "level"> {
+export interface ConversationDeps
+  extends Pick<EarDeps, "listen" | "sendAudio" | "sendSignal" | "level">, AnnouncementsDeps {
   settings: VoiceSettings;
   /** La conversazione con l'assistente, com'è adesso. */
   view: () => AssistantView | null;
@@ -49,6 +51,5 @@ export interface ConversationDeps extends Pick<EarDeps, "listen" | "sendAudio" |
   show: (patch: Partial<VoiceShown>) => void;
   /** Dalla fine della frase dell'utente al primo suono della risposta. */
   measured: (ms: number) => void;
-  onError: (scope: string, error: unknown) => void;
   onClosed: () => void;
 }

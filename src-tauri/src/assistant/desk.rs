@@ -1,7 +1,8 @@
 //! Le chiamate del modello e le conferme dell'utente. Il modello arriva solo a `call`, che
 //! al piu' apre una richiesta; eseguirla passa da `confirm`, che chiama solo l'interfaccia.
+//! Le richieste che apre l'app da sola sono in `announce`.
 
-use super::decisions::{describe, perform, Decision, Refusal};
+use super::decisions::{describe, perform, Decision, Description, Refusal};
 use super::events::{AssistantActionState, AssistantRequestState};
 use super::lock;
 use super::requests::{Pending, Taken, REQUEST_TTL_MS};
@@ -17,6 +18,7 @@ pub(super) const CALLS_MAX: usize = 25;
 const STOPPED: &str = "the user stopped this answer";
 const EXPIRED: &str = "expired, not done";
 const NO_LONGER_VALID: &str = "La richiesta non è più valida.";
+pub(super) const TOO_MANY: &str = "Ci sono già troppe richieste da confermare.";
 const REPLACED: &str = "Annullata: vale la nuova scelta.";
 const CHANGED: &str = "Nel frattempo qualcosa è cambiato e la richiesta non vale più. Chiedilo di nuovo.";
 
@@ -107,17 +109,29 @@ impl AssistantService {
             if state.requests.is_full(now) {
                 return Ok(Answer::refused(
                     "too many requests already wait for the user, who has to decide those first",
-                    "Ci sono già troppe richieste da confermare.",
+                    TOO_MANY,
                 ));
             }
-            let expires_at = now + REQUEST_TTL_MS;
-            let id = self.journal.ask(description.request, expires_at);
-            state.requests.add(Pending { id: id.clone(), decision, seen: description.seen, expires_at });
-            self.later(Duration::from_millis(REQUEST_TTL_MS.unsigned_abs()), move |service| service.expire(&id));
+            self.open_request(state, decision, description, false);
         }
         let next = "Not done yet. The app presents it to the user, who confirms or cancels.";
         let result = json!({ "status": "awaiting_confirmation", "recipient": recipient, "next": next });
         Ok(Answer { result, state: AssistantActionState::Done, about: Some(recipient) })
+    }
+
+    /// Apre la richiesta: da qui in poi si puo' confermare, e il suo tempo corre.
+    pub(super) fn open_request(
+        &self,
+        state: &mut State,
+        decision: Decision,
+        description: Description,
+        announced: bool,
+    ) {
+        let Description { request, seen } = description;
+        let expires_at = self.app.now() + REQUEST_TTL_MS;
+        let id = self.journal.ask(request, expires_at, announced);
+        state.requests.add(Pending { id: id.clone(), decision, seen, expires_at, announced });
+        self.later(Duration::from_millis(REQUEST_TTL_MS.unsigned_abs()), move |service| service.expire(&id));
     }
 
     /// L'utente ha premuto "Conferma". Bloccante: torna quando l'azione e' finita.
@@ -185,7 +199,14 @@ impl AssistantService {
     }
 
     /// Segna l'esito, e lo ricorda al modello per la prossima domanda.
-    fn settle(&self, state: &mut State, id: &str, settled: AssistantRequestState, told: Option<String>, outcome: &str) {
+    pub(super) fn settle(
+        &self,
+        state: &mut State,
+        id: &str,
+        settled: AssistantRequestState,
+        told: Option<String>,
+        outcome: &str,
+    ) {
         if let Some(request) = self.journal.settle_request(id, settled, told) {
             state.note(format!("{} ({}): {outcome}", request.title, request.recipient));
         }
