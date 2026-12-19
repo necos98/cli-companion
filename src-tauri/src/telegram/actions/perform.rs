@@ -9,10 +9,11 @@ use super::session_actions;
 use super::sessions::SessionStep;
 use super::texts;
 use crate::automation::{AnswerError, QuestionRef};
-use crate::board::{Proposal, SettingsProposalView, TaskAction, TaskRef, TaskView};
+use crate::board::{SettingsProposalView, TaskAction, TaskRef, TaskView};
 use crate::chat::RemoteDecision;
+use crate::control::{find_proposal, find_question, fingerprint, WorkspaceBoard};
 use crate::telegram::message::Message;
-use crate::telegram::port::{AppPort, WorkspaceBoard};
+use crate::telegram::port::AppPort;
 
 /// Il prossimo testo dell'utente risponde a questa domanda.
 pub struct AnswerNext {
@@ -59,10 +60,12 @@ pub fn perform(app: &dyn AppPort, action: Action) -> Performed {
         Action::Permission { tab_id, id, decision } => permission(app, &tab_id, &id, decision),
         Action::Answer { question, text } => answer(app, &question, &text),
         Action::WriteAnswer(question) => write_answer(app, question),
-        Action::ShowProposal(proposal) => Performed::reply(match find_proposal(app, &proposal) {
-            Some((board, found)) => offers::proposal_details(&board, &found),
-            None => texts::already_decided().into(),
-        }),
+        Action::ShowProposal(proposal) => {
+            Performed::reply(match find_proposal(app, &proposal.workspace_id, &proposal.id) {
+                Some((board, found)) => offers::proposal_details(&board, &found),
+                None => texts::already_decided().into(),
+            })
+        }
         Action::DecideProposal { proposal, seen, choice } => decide_proposal(app, &proposal, &seen, choice),
         Action::ShowSettings(proposal) => Performed::reply(match find_settings(app, &proposal) {
             Some((board, found)) => offers::settings_details(&board, &found),
@@ -96,14 +99,6 @@ fn permission(app: &dyn AppPort, tab_id: &str, id: &str, decision: RemoteDecisio
 }
 
 // --- domande ---
-
-/// La domanda ancora aperta, col suo task.
-pub fn find_question(app: &dyn AppPort, question: &QuestionRef) -> Option<(WorkspaceBoard, TaskView)> {
-    let board = app.board(&question.workspace_id)?;
-    let task = board.view.tasks.iter().find(|t| t.task.id == question.task_id)?.clone();
-    let open = task.question.as_ref().is_some_and(|q| q.id == question.question_id);
-    open.then_some((board, task))
-}
 
 fn write_answer(app: &dyn AppPort, question: QuestionRef) -> Performed {
     let found = find_question(app, &question);
@@ -145,12 +140,6 @@ fn answer(app: &dyn AppPort, question: &QuestionRef, text: &str) -> Performed {
 
 // --- proposte ---
 
-fn find_proposal(app: &dyn AppPort, about: &ProposalRef) -> Option<(WorkspaceBoard, Proposal)> {
-    let board = app.board(&about.workspace_id)?;
-    let found = board.view.proposals.iter().find(|p| p.id == about.id)?.clone();
-    Some((board, found))
-}
-
 fn find_settings(app: &dyn AppPort, about: &ProposalRef) -> Option<(WorkspaceBoard, SettingsProposalView)> {
     let board = app.board(&about.workspace_id)?;
     let found = board.view.settings_proposals.iter().find(|p| p.proposal.id == about.id)?.clone();
@@ -163,10 +152,10 @@ fn decide_proposal(app: &dyn AppPort, about: &ProposalRef, seen: &str, choice: P
         ProposalChoice::AcceptStandby => (ActionKind::AcceptProposalStandby, true, true),
         ProposalChoice::Discard => (ActionKind::DiscardProposal, false, false),
     };
-    let Some((board, proposal)) = find_proposal(app, about) else {
+    let Some((board, proposal)) = find_proposal(app, &about.workspace_id, &about.id) else {
         return Performed::recorded(kind, ActionOutcome::Outdated, texts::already_decided());
     };
-    if offers::fingerprint(&proposal) != seen {
+    if fingerprint(&proposal) != seen {
         // Un agente l'ha riscritta: si decide su cio' che si legge, non su cio' che era.
         let mut draft = offers::proposal_details(&board, &proposal);
         draft.message = texts::changed_meanwhile().append(draft.message);

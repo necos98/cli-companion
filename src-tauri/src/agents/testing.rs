@@ -4,6 +4,7 @@
 
 use super::contracts::*;
 use super::presets::{Preset, PRESETS};
+pub use super::testing_assistant::{FAKE_INTERRUPT, FAKE_OPENING, FAKE_QUESTION};
 pub use super::testing_startup::{fake_dialog_screen, FAKE_CONFIRM, FAKE_GONE, FAKE_MOVE};
 use crate::platform::{Target, TargetKind};
 use crate::validate::{ErrorCode, ValidationError};
@@ -41,6 +42,8 @@ pub enum Flaw {
     ProxyInvalidEnv,
     /// I tasti di un dialogo di avvio confermano anche una voce non chiesta.
     StartupConfirmsAnything,
+    /// Una domanda su piu' righe spezza il protocollo dell'assistente.
+    AssistantSplitsLines,
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +110,7 @@ impl FakeIntegration {
             Capability::ExplorationDelegation,
             Capability::ChatBridge,
             Capability::StartupDialogs,
+            Capability::Assistant,
         ];
         Self { declares, ..Self::bare(id, "fake --yes") }
     }
@@ -173,6 +177,7 @@ impl AgentIntegration for FakeIntegration {
             exploration_delegation: on(Capability::ExplorationDelegation).then_some(self as &dyn ExplorationDelegation),
             chat_bridge: on(Capability::ChatBridge).then_some(self as &dyn ChatBridge),
             startup_dialogs: on(Capability::StartupDialogs).then_some(self as &dyn StartupDialogs),
+            assistant: on(Capability::Assistant).then_some(self as &dyn AssistantRuntime),
         }
     }
 }

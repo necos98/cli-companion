@@ -31,6 +31,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   "exploration-delegation": "Esplorazione delegata",
   "chat-bridge": "Vista Chat",
   "startup-dialogs": "Dialoghi di avvio",
+  assistant: "Assistente",
 };
 
 const CAPABILITY_ORDER = Object.keys(CAPABILITY_LABELS) as Capability[];

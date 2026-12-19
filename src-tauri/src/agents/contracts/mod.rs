@@ -6,6 +6,7 @@
 //! metodo ha un'implementazione di default "non supportato": o l'integrazione
 //! dichiara il contratto, o il core non lo usa.
 
+mod assistant;
 mod automation;
 mod capabilities;
 mod chat_bridge;
@@ -27,6 +28,7 @@ mod usage_limits;
 mod user_skills;
 mod worker_permissions;
 
+pub use assistant::{AssistantRuntime, AssistantSetup, AssistantSignal, AssistantTrouble};
 pub use automation::{
     first_invalid_env_name, is_shell_safe_path, is_valid_env_name, is_valid_env_value, AutomationLaunch,
     AutomationRequest, AutomationStart, PermissionMode, WorkerAutomation,

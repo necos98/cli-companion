@@ -1,7 +1,7 @@
 //! Definizione dei tool MCP e delle istruzioni del server (le legge il
-//! modello: inglese, concise). Quattro insiemi: i tool del worker di un task, quelli
+//! modello: inglese, concise). Cinque insiemi: i tool del worker di un task, quelli
 //! del revisore (il worker di un task `review`), del pianificatore (task `plan`,
-//! in `planner`) e quelli di una sessione normale (Intake compreso). Quali metodi
+//! in `planner`), dell'assistente (in `assistant`) e quelli di una sessione normale (Intake compreso). Quali metodi
 //! spettano a ogni ruolo lo decide la tabella di
 //! `crate::automation::roles`: un test verifica che i tool coincidano.
 
@@ -16,9 +16,11 @@ use crate::workspaces::{
 };
 use serde_json::{json, Value};
 
+mod assistant;
 mod planner;
 mod project;
 
+use assistant::{assistant_tools, ASSISTANT_INSTRUCTIONS};
 pub use planner::planner_tools;
 use planner::PLANNER_INSTRUCTIONS;
 use project::{add_goal_fields, project_tools, PROJECT_INSTRUCTIONS};
@@ -633,6 +635,7 @@ pub fn tools_for(role: Role, gates: Gates) -> Vec<Value> {
         Role::Worker => worker_tools(),
         Role::Reviewer => reviewer_tools(),
         Role::Planner => planner_tools(),
+        Role::Assistant => assistant_tools(),
     };
     if Method::AskUser.allows(role) {
         let after = tools.iter().position(|t| t["name"] == "complete_task").map_or(0, |i| i + 1);
@@ -645,7 +648,8 @@ pub fn tools_for(role: Role, gates: Gates) -> Vec<Value> {
     tools
 }
 
-/// Nomi di tutti i tool del server, di qualunque ruolo (ordinati, senza doppioni).
+/// Nomi di tutti i tool del plugin, di qualunque ruolo (ordinati, senza doppioni). Quelli
+/// dell'assistente non ci sono: la sua sessione non usa il plugin.
 pub fn all_tool_names() -> Vec<String> {
     let every_gate = Gates { project: true };
     let mut names: Vec<String> = [Role::Session, Role::Worker, Role::Reviewer, Role::Planner]
@@ -688,6 +692,7 @@ pub fn instructions(role: Option<Role>, workspace: Option<&str>, gates: Gates) -
              and a verdict. For a user decision, ask in plain text and end your turn."
             .to_string(),
         Some(Role::Planner) => PLANNER_INSTRUCTIONS.to_string(),
+        Some(Role::Assistant) => ASSISTANT_INSTRUCTIONS.to_string(),
         None => "cli-companion: tools are only available in cli-companion terminals with the app running.".to_string(),
     }
 }

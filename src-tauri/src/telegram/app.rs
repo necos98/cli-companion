@@ -3,18 +3,16 @@
 //! conosce soltanto il suo `ActivityObserver`.
 
 use super::overview::WorkspaceOverview;
-use super::port::{AppPort, Origin, RemoteSession, WorkspaceBoard};
+use super::port::{AppPort, Origin};
 use super::settings::Settings;
 use super::status::TelegramStatus;
 use super::transport::CurlTransport;
 use super::TelegramService;
 use crate::agents::registry;
-use crate::automation::{self, ActivityObserver, AnswerError, AutomationState, QuestionRef, TauriHost};
+use crate::automation::{self, ActivityObserver, AutomationState, TauriHost};
 use crate::board::{BoardView, TaskAction, TaskRef};
-use crate::chat::{
-    open_unattended, AfarError, ChatHub, HeldOutcome, HeldPermission, OpenSession, RemoteApprover, RemoteDecision,
-    TurnWatch,
-};
+use crate::chat::{ChatHub, HeldOutcome, HeldPermission, RemoteApprover, RemoteDecision};
+use crate::control::TauriControl;
 use crate::secrets::OsKeyring;
 use crate::store::data_dir;
 use crate::workspaces::{Workspace, WorkspaceStore};
@@ -23,11 +21,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const STATUS_EVENT: &str = "telegram-status";
 
-struct TauriApp(AppHandle);
-
-impl AppPort for TauriApp {
+impl AppPort for TauriControl {
     fn overview(&self) -> Vec<WorkspaceOverview> {
-        self.active_workspaces().filter_map(|ws| self.workspace_overview(ws)).collect()
+        self.active_workspaces().filter_map(|ws| workspace_overview(self, ws)).collect()
     }
 
     fn publish(&self, status: &TelegramStatus) {
@@ -36,60 +32,16 @@ impl AppPort for TauriApp {
         }
     }
 
-    fn boards(&self) -> Vec<WorkspaceBoard> {
-        self.active_workspaces().filter_map(|ws| self.workspace_board(&ws)).collect()
-    }
-
-    fn board(&self, workspace_id: &str) -> Option<WorkspaceBoard> {
-        let ws = self.0.state::<WorkspaceStore>().find(workspace_id).filter(|ws| !ws.archived)?;
-        self.workspace_board(&ws)
-    }
-
     fn run(&self, job: Box<dyn FnOnce() + Send>) {
         tauri::async_runtime::spawn_blocking(job);
-    }
-
-    fn set_paused(&self, workspace_id: &str, paused: bool) -> Result<(), String> {
-        automation::set_queue_paused(&self.0, workspace_id, paused)
     }
 
     fn act_on_task(&self, task: &TaskRef, action: TaskAction) -> Result<(), String> {
         automation::act_on_task(&self.0, &task.workspace_id, &task.task_id, action)
     }
 
-    fn decide_proposal(&self, workspace_id: &str, id: &str, accept: bool, standby: bool) -> Result<(), String> {
-        automation::decide_proposal(&self.0, workspace_id, id, accept, standby)
-    }
-
     fn decide_settings(&self, workspace_id: &str, id: &str, accept: bool) -> Result<(), String> {
         automation::decide_settings_proposal(&self.0, workspace_id, id, accept)
-    }
-
-    fn answer(&self, question: &QuestionRef, text: &str) -> Result<(), AnswerError> {
-        automation::answer_worker(&self.0, question, text)
-    }
-
-    fn sessions(&self) -> Vec<RemoteSession> {
-        self.0.state::<ChatHub>().sessions.list().into_iter().filter_map(|s| self.remote_session(s)).collect()
-    }
-
-    fn send_to_session(&self, session: &OpenSession, text: &str) -> Result<TurnWatch, AfarError> {
-        let tab_id = &session.tab_id;
-        open_unattended(&self.0, tab_id, &session.agent_id).map_err(AfarError::Unavailable)?;
-        let hub = self.0.state::<ChatHub>();
-        hub.wait_to_send(tab_id)?;
-        let watch = hub.send_from_afar(tab_id, text)?;
-        automation::announce_reply(&self.0, tab_id);
-        Ok(watch)
-    }
-
-    fn interrupt_session(&self, session: &OpenSession) -> Result<bool, String> {
-        open_unattended(&self.0, &session.tab_id, &session.agent_id)?;
-        let hub = self.0.state::<ChatHub>();
-        if !hub.can_interrupt(&session.tab_id) {
-            return Ok(false);
-        }
-        hub.interrupt(&session.tab_id).map(|()| true)
     }
 
     fn origin(&self, tab_id: &str, agent_id: &str) -> Origin {
@@ -129,39 +81,19 @@ impl RemoteApprover for Approver {
     }
 }
 
-impl TauriApp {
-    fn active_workspaces(&self) -> impl Iterator<Item = Workspace> {
-        self.0.state::<WorkspaceStore>().all().into_iter().filter(|ws| !ws.archived)
-    }
+/// `None` se il workspace e' stato tolto nel frattempo.
+fn workspace_overview(app: &TauriControl, ws: Workspace) -> Option<WorkspaceOverview> {
+    let view = app.workspace_board(&ws)?.view;
+    let proposals = if ws.project_enabled { project_proposals(&app.0, &ws.id) } else { 0 };
+    Some(WorkspaceOverview::new(ws.name, &view, proposals))
+}
 
-    /// `None` se il terminale non e' piu' vivo o il workspace e' archiviato.
-    fn remote_session(&self, session: OpenSession) -> Option<RemoteSession> {
-        let workspace_id = crate::pty::workspace_of_tab(&self.0, &session.tab_id)?;
-        let ws = self.0.state::<WorkspaceStore>().find(&workspace_id).filter(|ws| !ws.archived)?;
-        let at_rest = self.0.state::<ChatHub>().is_at_rest(&session.tab_id);
-        Some(RemoteSession { session, workspace_id, workspace: ws.name, at_rest })
-    }
-
-    /// `None` se il workspace e' stato tolto nel frattempo.
-    fn workspace_board(&self, ws: &Workspace) -> Option<WorkspaceBoard> {
-        let view = self.0.state::<AutomationState>().view(&TauriHost(self.0.clone()), &ws.id).ok()?;
-        Some(WorkspaceBoard { name: ws.name.clone(), view })
-    }
-
-    /// `None` se il workspace e' stato tolto nel frattempo.
-    fn workspace_overview(&self, ws: Workspace) -> Option<WorkspaceOverview> {
-        let view = self.workspace_board(&ws)?.view;
-        let proposals = if ws.project_enabled { self.project_proposals(&ws.id) } else { 0 };
-        Some(WorkspaceOverview::new(ws.name, &view, proposals))
-    }
-
-    fn project_proposals(&self, ws_id: &str) -> usize {
-        match crate::project::commands::load(&self.0, ws_id) {
-            Ok(project) => project.proposals.len(),
-            Err(e) => {
-                log::warn!("telegram: proposte del Progetto {ws_id} non lette: {e}");
-                0
-            }
+fn project_proposals(app: &AppHandle, ws_id: &str) -> usize {
+    match crate::project::commands::load(app, ws_id) {
+        Ok(project) => project.proposals.len(),
+        Err(e) => {
+            log::warn!("telegram: proposte del Progetto {ws_id} non lette: {e}");
+            0
         }
     }
 }
@@ -203,7 +135,7 @@ pub fn init(app: &tauri::App) {
     let service = Arc::new(TelegramService::new(
         Settings::load(dir),
         Box::new(automation::now_millis),
-        Box::new(TauriApp(handle.clone())),
+        Box::new(TauriControl(handle.clone())),
         Box::new(OsKeyring),
         Box::new(|| Arc::new(CurlTransport::default())),
     ));

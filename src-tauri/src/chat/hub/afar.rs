@@ -3,6 +3,7 @@
 
 use super::{deliver, lock, open_tab, ChatHub};
 use crate::agents::{ChatBridge, ChatContext};
+use crate::chat::model::ChatItem;
 use crate::chat::outgoing::OutgoingMessage;
 use crate::chat::turns::TurnWatch;
 use std::collections::hash_map::Entry;
@@ -30,6 +31,15 @@ impl fmt::Display for AfarError {
             AfarError::Unavailable(reason) => reason,
         })
     }
+}
+
+/// Dove e' arrivata una conversazione.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reading {
+    /// L'ultimo testo dell'agente.
+    pub last_reply: Option<String>,
+    /// Cambia quando la conversazione va avanti.
+    pub mark: String,
 }
 
 impl ChatHub {
@@ -62,6 +72,19 @@ impl ChatHub {
         };
         deliver(&tab, OutgoingMessage::text(text)).map_err(AfarError::Unavailable)?;
         Ok(watch)
+    }
+
+    /// La conversazione di una chat aperta, com'e' adesso.
+    pub fn read_from_afar(&self, tab_id: &str) -> Result<Reading, String> {
+        let tab = self.live_tab(tab_id)?;
+        let state = lock(&tab.live.state);
+        let items = state.items();
+        let last_reply = items.iter().rev().find_map(|item| match item {
+            ChatItem::Assistant { text, .. } if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        });
+        let last_id = items.last().map(ChatItem::id).unwrap_or_default();
+        Ok(Reading { last_reply, mark: format!("{}:{last_id}", items.len()) })
     }
 
     /// La conversazione dice che l'ultimo turno e' finito.

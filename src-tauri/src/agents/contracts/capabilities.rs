@@ -1,9 +1,9 @@
 //! L'elenco dei contratti dichiarati da un'integrazione.
 
 use super::{
-    ChatBridge, EffortLevels, ExplorationDelegation, HookEvents, InputProfileSource, IntegrationPackage,
-    InteractiveLauncher, ModelCatalog, PluginSkills, ProxyRouting, SessionResume, SessionUsageReader, StartupDialogs,
-    UsageLimits, UserSkills, WorkerAutomation, WorkerPermissions,
+    AssistantRuntime, ChatBridge, EffortLevels, ExplorationDelegation, HookEvents, InputProfileSource,
+    IntegrationPackage, InteractiveLauncher, ModelCatalog, PluginSkills, ProxyRouting, SessionResume,
+    SessionUsageReader, StartupDialogs, UsageLimits, UserSkills, WorkerAutomation, WorkerPermissions,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -30,6 +30,7 @@ pub struct Capabilities<'a> {
     pub exploration_delegation: Option<&'a dyn ExplorationDelegation>,
     pub chat_bridge: Option<&'a dyn ChatBridge>,
     pub startup_dialogs: Option<&'a dyn StartupDialogs>,
+    pub assistant: Option<&'a dyn AssistantRuntime>,
 }
 
 /// Nome di un contratto, come lo vede il frontend (kebab-case).
@@ -54,6 +55,7 @@ pub enum Capability {
     ExplorationDelegation,
     ChatBridge,
     StartupDialogs,
+    Assistant,
 }
 
 impl Capabilities<'_> {
@@ -78,6 +80,7 @@ impl Capabilities<'_> {
             exploration_delegation,
             chat_bridge,
             startup_dialogs,
+            assistant,
         } = self;
         [
             (package.is_some(), Capability::Package),
@@ -97,6 +100,7 @@ impl Capabilities<'_> {
             (exploration_delegation.is_some(), Capability::ExplorationDelegation),
             (chat_bridge.is_some(), Capability::ChatBridge),
             (startup_dialogs.is_some(), Capability::StartupDialogs),
+            (assistant.is_some(), Capability::Assistant),
         ]
         .into_iter()
         .filter_map(|(on, capability)| on.then_some(capability))
@@ -128,6 +132,7 @@ mod tests {
         assert_eq!(json(Capability::ExplorationDelegation), "exploration-delegation");
         assert_eq!(json(Capability::ChatBridge), "chat-bridge");
         assert_eq!(json(Capability::StartupDialogs), "startup-dialogs");
+        assert_eq!(json(Capability::Assistant), "assistant");
     }
 
     #[test]
@@ -150,6 +155,7 @@ mod tests {
             exploration_delegation: None,
             chat_bridge: None,
             startup_dialogs: None,
+            assistant: None,
         };
         assert!(none.declared().is_empty());
     }

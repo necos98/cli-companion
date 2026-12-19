@@ -5,13 +5,11 @@ use super::action::{Action, Choice, ProposalChoice, ProposalRef};
 use super::texts;
 use crate::automation::QuestionRef;
 use crate::board::{Proposal, SettingsProposalView, TaskAction, TaskRef, TaskStatus, TaskView};
+use crate::control::{fingerprint, WorkspaceBoard};
 use crate::telegram::alerts::Alert;
 use crate::telegram::message::Message;
-use crate::telegram::port::WorkspaceBoard;
 use crate::telegram::texts::alert as alert_text;
 use crate::validate::clip_with_ellipsis;
-use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 const MINUTE_MS: i64 = 60 * 1000;
 /// Una decisione puo' aspettare: prima di eseguirla si ricontrolla tutto.
@@ -55,12 +53,6 @@ pub(super) fn one_per_row(choices: Vec<Choice>) -> Vec<Vec<Choice>> {
 
 pub(super) fn label(icon: &str, text: &str) -> String {
     format!("{icon} {}", clip_with_ellipsis(text.trim(), LABEL_MAX))
-}
-
-/// L'impronta di cio' che l'utente ha visto.
-pub fn fingerprint(shown: &impl Serialize) -> String {
-    let content = serde_json::to_vec(shown).unwrap_or_default();
-    Sha256::digest(content).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 // --- domande ---

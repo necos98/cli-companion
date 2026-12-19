@@ -4,21 +4,17 @@
 mod workers;
 
 use super::overview::WorkspaceOverview;
-use super::port::{AppPort, Origin, RemoteSession, WorkspaceBoard};
+use super::port::{AppPort, Origin};
 use super::status::TelegramStatus;
 use super::token::BotToken;
 use super::transport::{NoReply, Reply, Transport};
-use crate::agents::testing::FakeIntegration;
-use crate::agents::{ChatContext, TerminalInput};
-use crate::automation::{AnswerError, QuestionRef};
-use crate::board::{
-    AgentGate, Board, BoardView, FailCause, FailReason, Finished, Run, RunPhase, Task, TaskAction, TaskRef, TaskReport,
-    TaskSpec, TaskState, WorkerActivity,
-};
-use crate::chat::{AfarError, ChatHub, OpenSession, RemoteDecision, TurnWatch};
-use crate::platform::Target;
+use crate::board::{TaskAction, TaskRef};
+use crate::chat::RemoteDecision;
+pub use crate::control::testing::{board_view, failed, finished, live, put_task};
+use crate::control::testing::{ControlledFake, FakeControl};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -192,45 +188,9 @@ pub struct FakeApp {
     pub workspaces: Mutex<Vec<WorkspaceOverview>>,
     pub published: Mutex<Vec<TelegramStatus>>,
     news: Condvar,
-    pub boards: Mutex<Vec<WorkspaceBoard>>,
-    /// Le decisioni ricevute, in ordine.
-    pub decisions: Mutex<Vec<String>>,
-    /// Il rifiuto delle prossime decisioni.
-    pub refusal: Mutex<Option<String>>,
-    /// L'esito delle prossime risposte a un worker.
-    pub answer_error: Mutex<Option<AnswerError>>,
-    pub hub: ChatHub,
-    /// L'agente di tutte le sessioni.
-    pub agent: FakeAgent,
-    /// Le sessioni aperte, tutte nel workspace `ws-1`.
-    pub sessions: Mutex<Vec<OpenSession>>,
-    /// I tab il cui agente ha ricevuto un messaggio: l'interfaccia li mostra al lavoro.
-    pub replied: Mutex<Vec<String>>,
+    pub control: FakeControl,
     /// Dove girano le azioni.
     pub workers: Workers,
-}
-
-pub struct FakeAgent(pub FakeIntegration);
-
-impl Default for FakeAgent {
-    fn default() -> Self {
-        Self(FakeIntegration::full("fake"))
-    }
-}
-
-struct NoTerminal;
-
-impl TerminalInput for NoTerminal {
-    fn write(&self, _: &[u8]) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn write_after(&self, _: Duration, _: Vec<u8>) {}
-}
-
-pub fn chat_context(tab_id: &str) -> ChatContext {
-    let terminal = Arc::new(NoTerminal);
-    ChatContext { tab_id: tab_id.to_string(), target: Target::Windows, transcript_path: None, terminal }
 }
 
 impl FakeApp {
@@ -243,22 +203,18 @@ impl FakeApp {
     }
 }
 
-impl FakeApp {
-    /// Mette questa board al posto di quella con lo stesso workspace.
-    pub fn show(&self, name: &str, view: BoardView) {
-        let mut boards = self.boards.lock().unwrap();
-        boards.retain(|board| board.view.workspace_id != view.workspace_id);
-        boards.push(WorkspaceBoard { name: name.into(), view });
-    }
+/// I test leggono e preparano code e sessioni direttamente dall'app finta.
+impl Deref for FakeApp {
+    type Target = FakeControl;
 
-    /// Le decisioni ricevute finora; poi l'elenco riparte vuoto.
-    pub fn decided(&self) -> Vec<String> {
-        std::mem::take(&mut *self.decisions.lock().unwrap())
+    fn deref(&self) -> &FakeControl {
+        &self.control
     }
+}
 
-    fn decide(&self, what: String) -> Result<(), String> {
-        self.decisions.lock().unwrap().push(what);
-        self.refusal.lock().unwrap().clone().map_or(Ok(()), Err)
+impl ControlledFake for Arc<FakeApp> {
+    fn control(&self) -> &FakeControl {
+        &self.control
     }
 }
 
@@ -272,67 +228,16 @@ impl AppPort for Arc<FakeApp> {
         self.news.notify_all();
     }
 
-    fn boards(&self) -> Vec<WorkspaceBoard> {
-        self.boards.lock().unwrap().clone()
-    }
-
-    fn board(&self, workspace_id: &str) -> Option<WorkspaceBoard> {
-        self.boards().into_iter().find(|board| board.view.workspace_id == workspace_id)
-    }
-
     fn run(&self, job: Box<dyn FnOnce() + Send>) {
         self.workers.run(job);
-    }
-
-    fn set_paused(&self, workspace_id: &str, paused: bool) -> Result<(), String> {
-        self.decide(format!("pause {workspace_id} {paused}"))
     }
 
     fn act_on_task(&self, task: &TaskRef, action: TaskAction) -> Result<(), String> {
         self.decide(format!("{action:?} {}/{}", task.workspace_id, task.task_id))
     }
 
-    fn decide_proposal(&self, workspace_id: &str, id: &str, accept: bool, standby: bool) -> Result<(), String> {
-        self.decide(format!("proposal {workspace_id}/{id} accept={accept} standby={standby}"))
-    }
-
     fn decide_settings(&self, workspace_id: &str, id: &str, accept: bool) -> Result<(), String> {
         self.decide(format!("settings {workspace_id}/{id} accept={accept}"))
-    }
-
-    fn answer(&self, question: &QuestionRef, text: &str) -> Result<(), AnswerError> {
-        if let Some(error) = self.answer_error.lock().unwrap().clone() {
-            return Err(error);
-        }
-        let QuestionRef { workspace_id, task_id, question_id } = question;
-        self.decisions.lock().unwrap().push(format!("answer {workspace_id}/{task_id}/{question_id}: {text}"));
-        Ok(())
-    }
-
-    fn sessions(&self) -> Vec<RemoteSession> {
-        let sessions = self.sessions.lock().unwrap().clone();
-        let remote = |session: OpenSession| {
-            let at_rest = self.hub.is_at_rest(&session.tab_id);
-            RemoteSession { session, workspace_id: "ws-1".into(), workspace: "Alfa".into(), at_rest }
-        };
-        sessions.into_iter().map(remote).collect()
-    }
-
-    fn send_to_session(&self, session: &OpenSession, text: &str) -> Result<TurnWatch, AfarError> {
-        let (tab, agent) = (&session.tab_id, &session.agent_id);
-        self.hub.open_unattended(&self.agent.0, agent, chat_context(tab)).map_err(AfarError::Unavailable)?;
-        self.hub.wait_to_send(tab)?;
-        let watch = self.hub.send_from_afar(tab, text)?;
-        self.replied.lock().unwrap().push(tab.clone());
-        Ok(watch)
-    }
-
-    fn interrupt_session(&self, session: &OpenSession) -> Result<bool, String> {
-        self.hub.open_unattended(&self.agent.0, &session.agent_id, chat_context(&session.tab_id))?;
-        if !self.hub.can_interrupt(&session.tab_id) {
-            return Ok(false);
-        }
-        self.hub.interrupt(&session.tab_id).map(|()| true)
     }
 
     fn origin(&self, tab_id: &str, agent_id: &str) -> Origin {
@@ -346,33 +251,6 @@ impl AppPort for Arc<FakeApp> {
     fn release_permissions(&self) {
         self.hub.remote_approver_left();
     }
-}
-
-/// Aggiunge alla board un task "Titolo <id>" in questo stato.
-pub fn put_task(board: &mut Board, id: &str, state: TaskState) {
-    let mut task = board.tasks.iter().position(|t| t.id == id).map(|at| board.tasks.remove(at)).unwrap_or_else(|| {
-        let spec = TaskSpec { id: id.into(), title: format!("Titolo {id}"), ..TaskSpec::default() };
-        Task::from_spec(spec, 0)
-    });
-    task.set_state(state);
-    board.tasks.push(task);
-}
-
-pub fn finished(at: i64, report: Option<TaskReport>) -> Finished {
-    Finished { started_at: Some(0), finished_at: at, report }
-}
-
-pub fn failed(at: i64, reason: FailReason) -> TaskState {
-    TaskState::Failed { finished: finished(at, None), cause: FailCause::Other, reason: Some(reason) }
-}
-
-pub fn live(worker: WorkerActivity) -> TaskState {
-    let phase = RunPhase::Live { session: "tab-1".into(), worker };
-    TaskState::Running(Run { started_at: 0, previous_attempt: None, phase })
-}
-
-pub fn board_view(board: &Board) -> BoardView {
-    board.view_with(None, false, &AgentGate::default())
 }
 
 /// Cartella temporanea che si elimina da sola.

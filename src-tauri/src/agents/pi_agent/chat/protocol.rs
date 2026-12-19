@@ -17,7 +17,6 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::io::{self, BufRead};
 use std::time::Duration;
 
 /// Byte della chiave casuale del ponte (in esadecimale il doppio).
@@ -113,58 +112,4 @@ pub(super) fn checked_command(line: &str) -> Option<String> {
         }
         _ => None,
     }
-}
-
-/// Una riga letta.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Line {
-    Text(String),
-    /// Piu' lunga del tetto: scartata per intero.
-    TooLong,
-}
-
-/// Legge fino a LF (un CR finale si toglie). Oltre `max` byte la riga si
-/// scarta senza tenerla in memoria. `Ok(None)` = fine del flusso.
-pub(super) fn read_line(reader: &mut impl BufRead, max: usize) -> io::Result<Option<Line>> {
-    let mut buf = Vec::new();
-    let mut too_long = false;
-    let mut seen = false;
-    loop {
-        let (used, ended) = {
-            let available = match reader.fill_buf() {
-                Ok(bytes) => bytes,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            };
-            if available.is_empty() {
-                break;
-            }
-            seen = true;
-            let end = available.iter().position(|b| *b == b'\n');
-            let chunk = &available[..end.unwrap_or(available.len())];
-            if !too_long {
-                if buf.len() + chunk.len() > max {
-                    too_long = true;
-                    buf = Vec::new();
-                } else {
-                    buf.extend_from_slice(chunk);
-                }
-            }
-            (end.map_or(chunk.len(), |at| at + 1), end.is_some())
-        };
-        reader.consume(used);
-        if ended {
-            break;
-        }
-    }
-    if !seen {
-        return Ok(None);
-    }
-    if too_long {
-        return Ok(Some(Line::TooLong));
-    }
-    if buf.last() == Some(&b'\r') {
-        buf.pop();
-    }
-    Ok(Some(Line::Text(String::from_utf8_lossy(&buf).into_owned())))
 }

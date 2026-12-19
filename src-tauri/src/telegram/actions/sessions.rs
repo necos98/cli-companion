@@ -4,11 +4,11 @@
 
 use super::action::{Action, Choice};
 use super::offers::{label as button_label, one_per_row, Draft};
-use super::perform::find_question;
 use super::session_texts::{self as texts, SessionLabel};
 use super::{ActionDesk, AnswerWindow, ANSWER_WINDOW_MS};
 use crate::automation::QuestionRef;
 use crate::chat::{TurnWatch, WatchCancel, WatchEnd, WatchLimits};
+use crate::control::find_question;
 use crate::telegram::message::Message;
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -11,8 +11,7 @@
 
 use super::super::package::HOOKS;
 use super::overrides::{parse_hooks_list, HookTrust};
-use super::server::kill_tree;
-use crate::platform::Target;
+use crate::platform::{kill_tree, own_process_group, Target};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -48,8 +47,7 @@ fn probe(dir: &str, overrides: &[String]) -> Result<Vec<HookTrust>, String> {
         command.arg("-c").arg(value);
     }
     command.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    own_process_group(&mut command);
     let mut child = command.spawn().map_err(|e| format!("avvio della sonda degli hook non riuscito: {e}"))?;
     let (Some(reader), Some(writer)) = (child.stdout.take(), child.stdin.take()) else {
         kill_tree(child);

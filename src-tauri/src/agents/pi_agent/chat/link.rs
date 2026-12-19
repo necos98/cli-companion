@@ -2,7 +2,8 @@
 //! `hello` (vedi `protocol`). Un thread legge gli eventi riga per riga; le
 //! scritture (i comandi) passano da `send`.
 
-use super::protocol::{auth_line, read_line, Line, EVENT_LINE_MAX, HANDSHAKE_TIMEOUT, WRITE_TIMEOUT};
+use super::protocol::{auth_line, EVENT_LINE_MAX, HANDSHAKE_TIMEOUT, WRITE_TIMEOUT};
+use crate::platform::{read_line, Line};
 use std::io::{BufReader, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
 use std::sync::Mutex;

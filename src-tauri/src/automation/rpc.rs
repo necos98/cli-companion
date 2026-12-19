@@ -8,6 +8,7 @@
 //! propone (`planner`), senza E2E; la sessione normale, Intake compreso, gestisce
 //! la coda (`boards`), le skill globali (`skills`) e le impostazioni del
 //! workspace (`settings`) e, con il Progetto acceso, il Progetto (`project`).
+//! L'assistente ha solo i suoi strumenti, che esegue il modulo registrato (`assistant`).
 //! `whoami` e' l'handshake del server MCP, non un tool. `ask_user` (worker e
 //! pianificatore) e' sempre disponibile: l'utente risponde nel terminale.
 
@@ -27,11 +28,15 @@ pub fn handle<H: Host>(st: &AutomationState, host: &H, req: &RpcRequest) -> RpcR
 /// Errore di un metodo che il ruolo non puo' chiamare. La sessione normale non
 /// ha un task: i tool dei worker le sono riservati al contrario.
 pub(super) fn denied(method: Method, role: Role) -> String {
+    if matches!(method, Method::Assistant(_)) {
+        return format!("{} is reserved for the assistant", method.name());
+    }
     match role {
         Role::Session => format!("{} is reserved for automated sessions", method.name()),
         Role::Worker | Role::Reviewer | Role::Planner => {
             format!("{} is not available to automated sessions", method.name())
         }
+        Role::Assistant => format!("{} is not available to the assistant", method.name()),
     }
 }
 
@@ -52,7 +57,7 @@ pub fn dispatch<H: Host>(
         return Err("params must be an object".to_string());
     }
     let method = Method::parse(method).ok_or_else(|| format!("unknown method: {method}"))?;
-    let role = Role::of_worker(st.registry().worker_kind(session));
+    let role = role_of(st, session);
     if !method.allows(role) {
         return Err(denied(method, role));
     }
@@ -82,7 +87,7 @@ pub fn dispatch<H: Host>(
         Method::ProposeTasks | Method::GetTaskDetails => match role {
             Role::Session => boards::rpc_session(st, host, session, method.name(), params),
             Role::Reviewer => review::rpc_reviewer(st, host, session, method, params),
-            Role::Worker | Role::Planner => Err(denied(method, role)),
+            Role::Worker | Role::Planner | Role::Assistant => Err(denied(method, role)),
         },
         Method::ListTasks
         | Method::UpdateTask
@@ -93,7 +98,17 @@ pub fn dispatch<H: Host>(
         Method::SaveSkill | Method::ListSkills | Method::DeleteSkill => skills::rpc(host, method, params),
         Method::GetWorkspaceSettings | Method::ProposeSettings => settings::rpc(st, host, session, method, params),
         Method::GetProject | Method::ProposeProjectChanges => project::rpc(st, host, session, method, params),
+        Method::Assistant(tool) => st.assistant.call(session, tool, params),
     }
+}
+
+/// Il ruolo di chi chiama: l'assistente lo e' per la credenziale che gli e' stata emessa, un
+/// tab per il task che sta eseguendo.
+fn role_of(st: &AutomationState, session: &str) -> Role {
+    if st.keys.is_assistant(session) {
+        return Role::Assistant;
+    }
+    Role::of_worker(st.registry().worker_kind(session))
 }
 
 /// Il Progetto e' acceso nel workspace del tab `session`.

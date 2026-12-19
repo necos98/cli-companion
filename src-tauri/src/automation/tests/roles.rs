@@ -7,19 +7,34 @@ use super::*;
 
 const RESERVED: &str = "is reserved for automated sessions";
 const NOT_AVAILABLE: &str = "is not available to automated sessions";
+const ASSISTANT_ONLY: &str = "is reserved for the assistant";
+const NOT_FOR_THE_ASSISTANT: &str = "is not available to the assistant";
+
+/// L'assistente finto: ripete lo strumento chiamato.
+struct Echo;
+
+impl AssistantDesk for Echo {
+    fn call(&self, _: &str, tool: AssistantTool, _: &Value) -> Result<Value, String> {
+        Ok(json!(tool.name()))
+    }
+}
 
 /// Un chiamante per ogni ruolo, sulla stessa board: l'Intake, il worker del
-/// task `a` (concluso, ma ancora un worker per `dispatch`), il revisore e il
-/// pianificatore.
-fn callers() -> (AutomationState, FakeHost, [(Role, String); 4]) {
+/// task `a` (concluso, ma ancora un worker per `dispatch`), il revisore, il
+/// pianificatore e l'assistente.
+fn callers() -> (AutomationState, FakeHost, [(Role, String); 5]) {
     let (st, h, reviewer_tab) = reviewer(DeliveryMode::LocalMerge, true);
     let worker_tab = session_of_done(&st, &h);
     let (_, planner_tab) = started_plan(&st, &h);
+    st.assistant.set(Arc::new(Echo));
+    // Resta valida per tutto il test.
+    let assistant = std::mem::ManuallyDrop::new(st.issue_assistant_credential().unwrap());
     let callers = [
         (Role::Session, INTAKE.to_string()),
         (Role::Worker, worker_tab),
         (Role::Reviewer, reviewer_tab),
         (Role::Planner, planner_tab),
+        (Role::Assistant, assistant.session().to_string()),
     ];
     (st, h, callers)
 }
@@ -27,7 +42,9 @@ fn callers() -> (AutomationState, FakeHost, [(Role, String); 4]) {
 /// Messaggio atteso quando `role` chiama `method` e la tabella lo vieta.
 fn rejection(method: Method, role: Role) -> String {
     let suffix = match role {
+        _ if matches!(method, Method::Assistant(_)) => ASSISTANT_ONLY,
         Role::Session => RESERVED,
+        Role::Assistant => NOT_FOR_THE_ASSISTANT,
         Role::Worker | Role::Reviewer | Role::Planner => NOT_AVAILABLE,
     };
     format!("{} {suffix}", method.name())
@@ -42,7 +59,7 @@ fn every_role_is_rejected_on_the_methods_the_table_forbids() {
             if method.allows(*role) {
                 // Puo' fallire per i parametri o lo stato, non per il ruolo.
                 if let Err(e) = result {
-                    for gate in [RESERVED, NOT_AVAILABLE, "unknown method"] {
+                    for gate in [RESERVED, NOT_AVAILABLE, ASSISTANT_ONLY, NOT_FOR_THE_ASSISTANT, "unknown method"] {
                         assert!(!e.contains(gate), "{} / {}: {e}", role.as_str(), method.name());
                     }
                 }

@@ -9,10 +9,12 @@ use super::*;
 
 /// Byte casuali di un segreto di sessione (256 bit).
 const SECRET_BYTES: usize = 32;
-/// Byte casuali del suffisso dell'id di una sessione di prova.
-const PROBE_SUFFIX_BYTES: usize = 8;
+/// Byte casuali del suffisso dell'id di una sessione senza tab.
+const SUFFIX_BYTES: usize = 8;
 /// Prefisso dell'id delle sessioni di prova (self-test del canale).
 const PROBE_PREFIX: &str = "probe-";
+/// Prefisso dell'id delle sessioni dell'assistente: solo per riconoscerle leggendo, non da' diritti.
+const ASSISTANT_PREFIX: &str = "assistant-";
 /// Versione del protocollo RPC accettata.
 const RPC_VERSION: u32 = 1;
 /// Unico messaggio per ogni credenziale non valida: non deve dire se e' sbagliato
@@ -41,27 +43,50 @@ fn secrets_equal(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
-/// Segreti delle sessioni aperte: id del tab -> segreto.
+/// A chi e' stata data una credenziale: il ruolo dell'assistente viene da qui, non
+/// dall'id che la sessione dichiara.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    Tab,
+    Assistant,
+}
+
+struct Issued {
+    secret: String,
+    holder: Holder,
+}
+
+/// Segreti delle sessioni aperte: id della sessione -> segreto e titolare.
 #[derive(Default)]
 pub struct SessionKeys {
-    secrets: Mutex<HashMap<String, String>>,
+    secrets: Mutex<HashMap<String, Issued>>,
 }
 
 impl SessionKeys {
     /// Emette il segreto della sessione `session`. Se ne esisteva uno (tab
     /// riaperto con lo stesso id) lo sostituisce: quello vecchio non vale piu'.
     pub fn issue(self: &Arc<Self>, session: &str) -> Result<SessionCredential, String> {
+        self.issue_to(Holder::Tab, session)
+    }
+
+    /// Credenziale di una sessione dell'assistente, con un id casuale.
+    pub fn issue_assistant(self: &Arc<Self>) -> Result<SessionCredential, String> {
+        let session = format!("{ASSISTANT_PREFIX}{}", random_hex(SUFFIX_BYTES)?);
+        self.issue_to(Holder::Assistant, &session)
+    }
+
+    fn issue_to(self: &Arc<Self>, holder: Holder, session: &str) -> Result<SessionCredential, String> {
         if !is_valid_tab_id(session) {
             return Err("invalid session id".to_string());
         }
         let secret = generate_secret()?;
-        lock(&self.secrets).insert(session.to_string(), secret.clone());
+        lock(&self.secrets).insert(session.to_string(), Issued { secret: secret.clone(), holder });
         Ok(SessionCredential { keys: Arc::clone(self), session: session.to_string(), secret })
     }
 
     /// Credenziale usa e getta con un id casuale, per il self-test del canale.
     pub fn issue_probe(self: &Arc<Self>) -> Result<SessionCredential, String> {
-        let session = format!("{PROBE_PREFIX}{}", random_hex(PROBE_SUFFIX_BYTES)?);
+        let session = format!("{PROBE_PREFIX}{}", random_hex(SUFFIX_BYTES)?);
         self.issue(&session)
     }
 
@@ -71,7 +96,12 @@ impl SessionKeys {
         if secret.is_empty() {
             return false;
         }
-        lock(&self.secrets).get(session).is_some_and(|expected| secrets_equal(expected, secret))
+        lock(&self.secrets).get(session).is_some_and(|issued| secrets_equal(&issued.secret, secret))
+    }
+
+    /// La credenziale in vigore della sessione e' dell'assistente?
+    pub(super) fn is_assistant(&self, session: &str) -> bool {
+        lock(&self.secrets).get(session).is_some_and(|issued| issued.holder == Holder::Assistant)
     }
 
     /// Toglie il segreto solo se e' ancora esattamente `secret`: la chiusura
@@ -79,7 +109,7 @@ impl SessionKeys {
     /// riaperto con lo stesso id.
     fn revoke(&self, session: &str, secret: &str) {
         let mut secrets = lock(&self.secrets);
-        if secrets.get(session).is_some_and(|current| secrets_equal(current, secret)) {
+        if secrets.get(session).is_some_and(|current| secrets_equal(&current.secret, secret)) {
             secrets.remove(session);
         }
     }
@@ -240,6 +270,21 @@ mod tests {
         let (session, secret) = (a.session().to_string(), a.secret().to_string());
         drop(a);
         assert!(!k.verify(&session, &secret));
+    }
+
+    #[test]
+    fn only_an_issued_assistant_credential_belongs_to_the_assistant() {
+        let k = keys();
+        let assistant = k.issue_assistant().unwrap();
+        assert!(is_valid_tab_id(assistant.session()));
+        assert!(k.verify(assistant.session(), assistant.secret()) && k.is_assistant(assistant.session()));
+        // Un tab con un id che sembra dell'assistente resta un tab.
+        let imitation = format!("{ASSISTANT_PREFIX}0011");
+        let tab = k.issue(&imitation).unwrap();
+        assert!(!k.is_assistant(tab.session()) && !k.is_assistant("unknown"));
+        let session = assistant.session().to_string();
+        drop(assistant);
+        assert!(!k.is_assistant(&session));
     }
 
     #[test]
