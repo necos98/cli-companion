@@ -1944,7 +1944,10 @@ Audio goes in as binary messages on stdin, events come out as JSON lines (`proto
   release when holding to talk. Transcription starts after 200 ms of silence and is thrown away if the user goes on, so
   when the turn closes the text is usually ready. The audio from just before the voice is kept, or the first syllable
   would be lost. Less than 64 ms of voice is noise. A turn lasts a minute at most.
-- *Threads* (`worker.rs`). One hears and never waits; the other transcribes and skips what is out of date.
+- *Threads* (`worker.rs`). One hears and never waits; the other transcribes and skips what is out of date. So the `text` of
+  a turn can arrive after the `heard` of the next one; texts keep the order of the turns.
+- *Reset* (`protocol.rs`). The engine throws the open turn away and always answers with `reset`. Every turn therefore has an
+  end the interface can see: `dropped`, `reset`, or `closed` followed by its `text`.
 - *Library* (`sherpa.rs`). The DLLs are loaded at run time, by full path, only in that process.
 - *Ending.* The user, an engine that dies or falls behind, the PC being locked (`platform/screen_lock.rs`, once a second),
   a page reload, the app closing.
@@ -1958,23 +1961,28 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 | File | What it decides |
 |---|---|
 | `conversation.ts` | whose turn it is. The phase is always derived from what is going on (`refresh`), never set by hand |
+| `turns.ts` | the user's turns as the engine hears them, in order, each with its own data until it ends |
 | `ear.ts`, `uplink.ts` | when the microphone's audio reaches the engine; one send at a time, with a limit on what waits |
 | `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
 | `reader.ts`, `sentences.ts`, `speakable.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
 | `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
 
 - *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
-  was noise, the speech resumes.
+  was noise, the speech resumes. It stays paused as long as any turn is open or waiting for its text.
+- *Closing the ear.* Without audio the engine would never end an open turn, so when listening stops, other than by releasing
+  the key, the app sends `reset` right away and keeps the turn until the engine answers.
 - *Echo.* The microphone is opened with the web view's echo cancellation, and the voice plays in the web view so that it
   can be cancelled. As a second line, a sentence heard while speaking whose words match what was being read isn't
   sent: from then on the app listens only after it has finished speaking, and says so. The user can choose that mode from the
   start.
 - *Confirmations.* When a request opens, the app reads recipient and content, then accepts only "conferma" or "annulla", said
-  alone, matched by the app and not by the model. They count only after that request has been read to the end and not
-  over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay.
+  alone, matched by the app and not by the model. They count only after every sentence of that request has been read to the
+  end and not over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay. If a sentence
+  can't be spoken, the app skips the rest of the request, says and shows that it can't be confirmed by voice, and tries again
+  only after the user does something, never by itself.
 - *Silence.* Two minutes without speech close the conversation and turn the microphone off.
 - *Corrections.* What was understood is shown. "Correggi" stops listening and puts it in the text field; the new text is
-  sent as `corrected`.
+  sent as `corrected`. Whatever was said before "Correggi" is ignored, even if its text arrives after listening again.
 
 **What the assistant knows.** `assistant_ask` takes an `origin`. For a spoken question the app adds the workspace names that
 resemble the words heard (`assistant/names.rs`), as hints: the text is never changed. A hotword list for the engine isn't used, since

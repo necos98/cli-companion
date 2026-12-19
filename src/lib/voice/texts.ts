@@ -8,6 +8,8 @@ export const TOO_SLOW = "L'ascolto non è partito in tempo: riprova.";
 export const IDLE_CLOSED = "Conversazione chiusa dopo due minuti di silenzio: il microfono è spento.";
 export const UPLINK_LOST = "L'ascolto si è fermato: il microfono è spento. Riavvia la conversazione.";
 export const NOTHING_TO_CONFIRM = "Non c'è niente da confermare.";
+export const REQUEST_UNREAD =
+  "Non sono riuscito a leggerti tutta la richiesta, quindi a voce non puoi confermarla: usa i pulsanti nel pannello.";
 export const ECHO_FOUND =
   "Sento la mia voce dalle casse: da ora ascolto solo quando ho finito di parlare. Con le cuffie puoi interrompermi.";
 

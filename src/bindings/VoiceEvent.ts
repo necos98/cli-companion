@@ -2,6 +2,8 @@
 import type { VoiceStop } from "./VoiceStop";
 
 /**
- * Cosa sente chi ascolta, per l'interfaccia. Dopo `closed` arriva sempre `text`.
+ * Cosa sente chi ascolta, per l'interfaccia. Un turno comincia con `heard` e finisce sempre: con
+ * `dropped`, con `reset`, o con `closed` a cui segue il suo `text`. I `text` arrivano nell'ordine dei
+ * `closed`, anche dopo che e' cominciato un altro turno.
  */
-export type VoiceEvent = { "kind": "ready" } | { "kind": "heard" } | { "kind": "speaking" } | { "kind": "dropped" } | { "kind": "closed", silence_ms: number, } | { "kind": "text", text: string, } | { "kind": "stopped", reason: VoiceStop, };
+export type VoiceEvent = { "kind": "ready" } | { "kind": "heard" } | { "kind": "speaking" } | { "kind": "dropped" } | { "kind": "reset" } | { "kind": "closed", silence_ms: number, } | { "kind": "text", text: string, } | { "kind": "stopped", reason: VoiceStop, };

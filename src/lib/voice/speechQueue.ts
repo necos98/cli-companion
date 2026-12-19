@@ -29,6 +29,10 @@ export interface Utterance {
   text: string;
   /** Letta fino in fondo. */
   onRead?: () => void;
+  /** Non si è potuta leggere. */
+  onFailed?: () => void;
+  /** Quando tocca a lei non serve più: si salta. */
+  obsolete?: () => boolean;
 }
 
 interface Entry extends Utterance {
@@ -61,8 +65,12 @@ export function createSpeechQueue(deps: SpeechDeps) {
     const mine = round;
     playing = true;
     while (queue.length > 0) {
-      prepare();
       const entry = queue[0];
+      if (entry.obsolete?.()) {
+        queue.shift();
+        continue;
+      }
+      prepare();
       try {
         const clip = await (entry.clip as Promise<Clip>);
         if (mine === round) await whileNotPaused();
@@ -77,6 +85,7 @@ export function createSpeechQueue(deps: SpeechDeps) {
         if (mine !== round) return;
         queue.shift();
         deps.onError(e);
+        entry.onFailed?.();
       }
       if (mine !== round) return;
     }

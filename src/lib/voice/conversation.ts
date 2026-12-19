@@ -12,12 +12,15 @@ import { createEar } from "./ear.ts";
 import { decisionOf, isEcho } from "./hearing.ts";
 import { createReader, openRequest } from "./reader.ts";
 import { createSpeechQueue } from "./speechQueue.ts";
+import { createTurns } from "./turns.ts";
+import type { Turn } from "./turns.ts";
 import type { ConversationDeps, VoicePhase } from "./types.ts";
 import {
   BUSY_MICROPHONE,
   ECHO_FOUND,
   IDLE_CLOSED,
   NOTHING_TO_CONFIRM,
+  REQUEST_UNREAD,
   STOPPED,
   TOO_SLOW,
   UPLINK_LOST,
@@ -35,21 +38,15 @@ export const RELEASE_TAIL_MS = 200;
 /** Frasi dette di recente, per riconoscere l'eco. */
 const RECENT_SENTENCES = 4;
 
-/** Ciò che l'utente sta dicendo; `over`: sopra la voce dell'assistente. */
-interface Talk {
-  over: boolean;
-}
-
 export function createConversation(deps: ConversationDeps) {
   const hold = deps.settings.mode === "hold";
   const reader = createReader(deps.view()?.items ?? []);
+  const turns = createTurns();
   let closed = false;
   let engineReady = false;
   let microphoneReady = false;
   let interruptible = deps.settings.interrupt && !hold;
   let phase: VoicePhase = "starting";
-  let talk: Talk | null = null;
-  let transcribing = false;
   /** La voce si sente, o si è sentita fino a un attimo fa. */
   let sounding = false;
   let tail: (() => void) | null = null;
@@ -88,7 +85,11 @@ export function createConversation(deps: ConversationDeps) {
       deps.show({ notice: speechFailed(errorMessage(e)) });
     },
   });
-  const confirmation = createConfirmation(speech.say);
+  const confirmation = createConfirmation(speech.say, () => {
+    const tell = () => deps.show({ notice: REQUEST_UNREAD });
+    tell();
+    speech.say({ text: REQUEST_UNREAD, onFailed: tell });
+  });
 
   /** La voce ha smesso: per un attimo la stanza la rimanda ancora. */
   function quiet(): void {
@@ -105,8 +106,8 @@ export function createConversation(deps: ConversationDeps) {
   function currentPhase(): VoicePhase {
     if (!engineReady || !microphoneReady) return "starting";
     if (correcting) return "correcting";
-    if (transcribing) return "transcribing";
-    if (talk || pressed) return "listening";
+    if (turns.transcribing()) return "transcribing";
+    if (turns.busy() || pressed) return "listening";
     if (speech.busy()) return sounding && !tail ? "speaking" : "thinking";
     if (pending !== null || asking || answering()) return "thinking";
     return hold ? "ready" : "listening";
@@ -114,9 +115,13 @@ export function createConversation(deps: ConversationDeps) {
 
   function refresh(): void {
     if (closed) return;
+    // Mentre l'utente parla, e finché non si sa cosa ha detto, la voce aspetta.
+    if (turns.busy()) speech.pause();
+    else speech.resume();
     const next = currentPhase();
     // Una richiesta si legge quando nessuno parla e la risposta che l'ha creata è finita.
-    if ((next === "listening" || next === "ready" || next === "speaking") && !talk && !pressed && !answering()) {
+    const canRead = next === "listening" || next === "ready" || next === "speaking";
+    if (canRead && !turns.busy() && !pressed && !answering()) {
       const open = openRequest(deps.view()?.items ?? []);
       if (open && open.id !== decided && !confirmation.current()) {
         confirmation.read(open);
@@ -124,10 +129,12 @@ export function createConversation(deps: ConversationDeps) {
       }
     }
     if (next !== "starting") {
-      const listens = hold ? pressed || releasing !== null : !correcting && (interruptible || !sounding);
+      const listens = hold
+        ? pressed || releasing !== null
+        : !correcting && (interruptible || !sounding || turns.hearing());
       ear?.setOpen(listens);
       // Conta solo il tempo in cui non succede nulla: ogni altra fase lo azzera.
-      const idle = (next === "listening" && !talk && !pressed) || next === "ready" || next === "correcting";
+      const idle = (next === "listening" && !turns.busy() && !pressed) || next === "ready" || next === "correcting";
       if (next !== phase || !idle) {
         timer?.();
         timer = null;
@@ -213,18 +220,18 @@ export function createConversation(deps: ConversationDeps) {
   }
 
   /** L'utente ha detto qualcosa: una decisione, una domanda, o era la voce dell'assistente. */
-  function understood(text: string, over: boolean): void {
+  function understood(text: string, { over, endedAt }: Turn): void {
     const decision = decisionOf(text);
     if (decision) {
-      deps.show({ heard: null });
+      spokeUntil = endedAt;
+      deps.show({ heard: null, notice: null });
       decide(decision, over);
     } else if (over && isEcho(text, recent.join(" "))) {
       interruptible = false;
-      spokeUntil = null;
       deps.show({ interruptible, notice: ECHO_FOUND });
-      speech.resume();
       speech.say({ text: ECHO_FOUND });
     } else {
+      spokeUntil = endedAt;
       hush();
       confirmation.forget();
       muted = true;
@@ -242,31 +249,24 @@ export function createConversation(deps: ConversationDeps) {
         engineReady = true;
         break;
       case "heard":
-        talk = { over: sounding };
-        speech.pause();
+        turns.heard(sounding);
         break;
       case "speaking":
-        stopAnswer();
+        if (turns.speaking()) stopAnswer();
         break;
       case "dropped":
-        talk = null;
-        transcribing = false;
-        speech.resume();
+        turns.dropped();
+        break;
+      case "reset":
+        turns.resetDone();
         break;
       case "closed":
-        transcribing = true;
-        spokeUntil = deps.now() - event.silence_ms;
-        deps.turnTone();
+        if (turns.ended(deps.now() - event.silence_ms)) deps.turnTone();
         break;
       case "text": {
-        const over = talk?.over ?? false;
-        talk = null;
-        transcribing = false;
-        if (event.text === "") {
-          // Solo rumore: la voce riprende da dove si era fermata, e non c'è una risposta da misurare.
-          spokeUntil = null;
-          speech.resume();
-        } else understood(event.text, over);
+        const turn = turns.transcribed();
+        // Vuoto: era solo rumore, e la voce riprende da dove si era fermata.
+        if (turn && event.text !== "") understood(event.text, turn);
         break;
       }
       case "stopped":
@@ -284,6 +284,7 @@ export function createConversation(deps: ConversationDeps) {
       microphoneReady = true;
       refresh();
     },
+    onReset: turns.resetSent,
     onFailed: close,
     onLost: (e) => {
       deps.onError("audio verso il motore di ascolto", e);
@@ -322,7 +323,7 @@ export function createConversation(deps: ConversationDeps) {
         confirmation.forget();
       }
       // Interrotta dal pannello: anche la voce si ferma. Se è stata la voce ci pensa il testo capito.
-      if (view.phase === "stopping" && !talk && !transcribing && pending === null) stopAll();
+      if (view.phase === "stopping" && !turns.busy() && !turns.transcribing() && pending === null) stopAll();
       const news = reader.news(view.items);
       if (!muted) for (const text of news) speech.say({ text });
       // La risposta superata è finita: ciò che arriva da qui in poi è nuovo.
@@ -349,7 +350,7 @@ export function createConversation(deps: ConversationDeps) {
       if (closed || !pressed) return;
       pressed = false;
       if (phase !== "starting") {
-        transcribing = true;
+        turns.released();
         releasing = deps.later(RELEASE_TAIL_MS, () => {
           finishRelease();
           refresh();
@@ -357,10 +358,15 @@ export function createConversation(deps: ConversationDeps) {
       }
       refresh();
     },
-    /** L'ultima frase capita è sbagliata: si smette di ascoltare finché l'utente la riscrive. */
+    /** L'ultima frase capita è sbagliata: finché l'utente la riscrive non si ascolta, e ciò che ha detto non conta più. */
     correct(): void {
-      if (closed) return;
+      if (closed || phase === "starting") return;
       correcting = true;
+      pressed = false;
+      releasing?.();
+      releasing = null;
+      ear?.reset();
+      turns.discard();
       pending = null;
       stopAll();
       confirmation.forget();
