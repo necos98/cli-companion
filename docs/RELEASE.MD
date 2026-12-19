@@ -477,6 +477,22 @@ below, per version, before the tag.
   button next to + expands or collapses all groups; Home uses the full width. In settings, projects and
   groups share one alphabetical order, with archived ones last.
 
+### v1.7.0 — task proposals by voice, workers' questions in the chat, archived workspaces
+
+- **Workers' questions in the chat that proposed the tasks (#51).** The chat where you planned the work shows,
+  above its composer, the pending questions of the workers on those tasks, and you answer there. You can keep
+  writing to that chat meanwhile, or open the worker's session from the question.
+- **Decide a task proposal by voice (#52), Windows only.** The app reads action, project, number of tasks, every
+  title and a short summary of each (titles only with more than six tasks), then "conferma" accepts, accepts on
+  standby or discards it. It doesn't read the full specifications: they stay in the app. If a title or the
+  project can't be read aloud in full, you decide with the buttons.
+- **New proposals announce themselves (#53), Windows only.** While you are talking with the assistant, a task
+  proposal that has just arrived is read once, as soon as nobody is speaking. "Conferma" accepts it, "annulla"
+  leaves it to decide later in the app.
+- **Restore an archived workspace (#54).** Ask the assistant, in writing or by voice, or use the command palette.
+  The assistant first shows the workspace and what its queue will do, and waits for your confirmation. The
+  workspace returns to its group without restarting the app. The assistant can't archive or remove one.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`
