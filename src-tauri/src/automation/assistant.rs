@@ -22,6 +22,7 @@ pub enum AssistantTool {
     PauseQueue,
     // Agire dopo la conferma dell'utente.
     ResumeQueue,
+    RestoreWorkspace,
     SendMessage,
     AnswerQuestion,
     DecideProposal,
@@ -30,7 +31,7 @@ pub enum AssistantTool {
 }
 
 impl AssistantTool {
-    pub const ALL: [AssistantTool; 15] = [
+    pub const ALL: [AssistantTool; 16] = [
         AssistantTool::Overview,
         AssistantTool::ListWaiting,
         AssistantTool::ListSessions,
@@ -41,6 +42,7 @@ impl AssistantTool {
         AssistantTool::InterruptSession,
         AssistantTool::PauseQueue,
         AssistantTool::ResumeQueue,
+        AssistantTool::RestoreWorkspace,
         AssistantTool::SendMessage,
         AssistantTool::AnswerQuestion,
         AssistantTool::DecideProposal,
@@ -60,6 +62,7 @@ impl AssistantTool {
             AssistantTool::InterruptSession => "interrupt_session",
             AssistantTool::PauseQueue => "pause_queue",
             AssistantTool::ResumeQueue => "resume_queue",
+            AssistantTool::RestoreWorkspace => "restore_workspace",
             AssistantTool::SendMessage => "send_message",
             AssistantTool::AnswerQuestion => "answer_question",
             AssistantTool::DecideProposal => "decide_proposal",

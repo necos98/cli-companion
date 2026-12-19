@@ -71,6 +71,11 @@ export async function removeWorkspace(id: string): Promise<void> {
   turnEndsStore.forget(id);
 }
 
+/** Riporta fra gli attivi un workspace archiviato, nel suo gruppo. Sidebar e Home seguono l'elenco; la pagina non cambia. */
+export async function restoreWorkspace(id: string): Promise<void> {
+  workspaceUpdated(await api.setWorkspaceArchived(id, false));
+}
+
 export async function archiveWorkspace(id: string): Promise<void> {
   // Prima il backend (la coda si ferma), poi la chiusura dei terminali.
   workspaceUpdated(await api.setWorkspaceArchived(id, true));

@@ -110,8 +110,13 @@ impl AssistantService {
         }
         // Solo una trascrizione sbaglia i nomi: chi scrive li scrive come vuole.
         let spoken = origin == AssistantOrigin::Spoken;
-        let heard = if spoken { names::heard(text, &self.app.boards()) } else { Vec::new() };
-        let question = Question { text: text.to_string(), origin, heard };
+        let (heard, heard_archived) = if spoken {
+            // Cercati a parte: gli archiviati non tolgono posto agli attivi.
+            (names::heard(text, &self.app.boards()), names::heard(text, &self.app.archived_boards()))
+        } else {
+            Default::default()
+        };
+        let question = Question { text: text.to_string(), origin, heard, heard_archived };
         self.put(|state| {
             self.journal.user(text);
             state.open_turn(question)

@@ -448,3 +448,38 @@ describe("una richiesta detta per intero", () => {
     });
   }
 });
+
+describe("il ripristino di un workspace archiviato", () => {
+  const restoring = (parts) => ({ title: "Ripristinare il workspace", recipient: "Team building Roma", ...parts });
+
+  // Le frasi sono quelle di `queue_forecast` (assistant/restore.rs).
+  for (const content of [
+    "Nessun task in coda.",
+    "Un task in coda può ripartire.",
+    "12 task in coda possono ripartire.",
+    "La coda è in pausa e non riparte da sola.",
+  ]) {
+    it(`«${content}»: si sente tutta e si conferma a voce`, async () => {
+      const t = await listened(restoring({ content }));
+      assert.deepEqual(voiceOnly(t.log.spoken).slice(-3), [
+        "Da confermare. Ripristinare il workspace. Destinatario: Team building Roma.",
+        `Contenuto: ${content}`,
+        INVITE,
+      ]);
+      await t.says("Conferma");
+      assert.deepEqual(t.log.decided, [["confirm", "r1"]]);
+    });
+  }
+
+  it("«annulla» non lo ripristina", async () => {
+    const t = await listened(restoring({ content: "Nessun task in coda." }));
+    await t.says("Annulla");
+    assert.deepEqual(t.log.decided, [["cancel", "r1"]]);
+  });
+
+  it("un nome che non si dice per intero si conferma solo con i pulsanti", async () => {
+    const t = await listened(restoring({ recipient: "Sito in C#", content: "Nessun task in coda." }));
+    await t.says("Conferma");
+    assert.deepEqual([t.log.spoken.at(-1), t.log.decided], [REQUEST_PARTLY_READ, []]);
+  });
+});

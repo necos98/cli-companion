@@ -12,6 +12,7 @@ use crate::automation::{AssistantDesk, AssistantTool, AutomationState, SessionCr
 use crate::board::Board;
 use crate::chat::{OpenSession, Reading, SessionActivity};
 use crate::control::testing::{board_view, ControlledFake, FakeControl, SESSIONS_WORKSPACE};
+use crate::control::WorkspaceBoard;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::process::Command;
@@ -69,6 +70,8 @@ impl AssistantProcess for FakeProcess {
 
 pub struct FakeApp {
     pub control: FakeControl,
+    /// I workspace archiviati; l'interfaccia finta li ripristina davvero.
+    pub archived: Mutex<Vec<WorkspaceBoard>>,
     pub enabled: AtomicBool,
     pub supported: AtomicBool,
     pub installed: AtomicBool,
@@ -138,6 +141,10 @@ impl AssistantPort for FakeApp {
         Ok(process)
     }
 
+    fn archived_boards(&self) -> Vec<WorkspaceBoard> {
+        self.archived.lock().unwrap().clone()
+    }
+
     fn read_session(&self, _: &OpenSession) -> Result<Reading, String> {
         Ok(self.reading.lock().unwrap().clone())
     }
@@ -146,10 +153,18 @@ impl AssistantPort for FakeApp {
         let reply = match &action {
             AssistantUiAction::PlanLaunch { .. } => AssistantUiReply::Plan { plan: self.plan.lock().unwrap().clone() },
             AssistantUiAction::ListWaiting => self.waiting.lock().unwrap().clone().expect("voci in attesa"),
-            AssistantUiAction::Go { .. } | AssistantUiAction::Open { .. } => AssistantUiReply::Done,
+            AssistantUiAction::Go { .. }
+            | AssistantUiAction::Open { .. }
+            | AssistantUiAction::RestoreWorkspace { .. } => AssistantUiReply::Done,
         };
-        self.ui.lock().unwrap().push(action);
-        self.ui_error.lock().unwrap().clone().map_or(Ok(reply), Err)
+        self.ui.lock().unwrap().push(action.clone());
+        if let Some(error) = self.ui_error.lock().unwrap().clone() {
+            return Err(error);
+        }
+        if let AssistantUiAction::RestoreWorkspace { workspace_id } = &action {
+            self.unarchive(workspace_id);
+        }
+        Ok(reply)
     }
 
     fn publish(&self, event: &AssistantEvent) {
@@ -196,6 +211,21 @@ impl FakeApp {
         std::mem::take(&mut *self.ui.lock().unwrap())
     }
 
+    /// Archivia il workspace `name` con questa board, al posto di quella che aveva.
+    pub fn archive(&self, name: &str, board: &Board) {
+        let mut archived = self.archived.lock().unwrap();
+        archived.retain(|other| other.view.workspace_id != board.workspace_id);
+        archived.push(WorkspaceBoard { name: name.into(), group: None, view: board_view(board) });
+    }
+
+    /// Riporta il workspace fra gli attivi, se e' archiviato.
+    pub fn unarchive(&self, workspace_id: &str) {
+        let mut archived = self.archived.lock().unwrap();
+        if let Some(at) = archived.iter().position(|board| board.view.workspace_id == workspace_id) {
+            self.control.boards.lock().unwrap().push(archived.remove(at));
+        }
+    }
+
     /// Aggiunge una sessione aperta nel workspace `ws-1`.
     pub fn open_tab(&self, tab_id: &str, title: &str) {
         self.control.sessions.lock().unwrap().push(OpenSession {
@@ -229,6 +259,7 @@ pub fn stage() -> Stage {
     let yes = || AtomicBool::new(true);
     let app = Arc::new(FakeApp {
         control,
+        archived: Mutex::default(),
         enabled: yes(),
         supported: yes(),
         installed: yes(),

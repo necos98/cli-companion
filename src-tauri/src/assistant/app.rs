@@ -10,7 +10,7 @@ use crate::agents::{registry, AgentIntegration};
 use crate::automation::{self, ActivityObserver, AutomationState, SessionCredential};
 use crate::board::BoardView;
 use crate::chat::{open_unattended, AfarError, ChatHub, OpenSession, Reading};
-use crate::control::TauriControl;
+use crate::control::{TauriControl, WorkspaceBoard};
 use crate::platform::Target;
 use crate::store::data_dir;
 use std::path::PathBuf;
@@ -66,6 +66,10 @@ impl AssistantPort for TauriControl {
 
     fn spawn(&self, command: Command) -> Result<Arc<dyn AssistantProcess>, String> {
         Ok(Arc::new(ChildProcess::spawn(command)?))
+    }
+
+    fn archived_boards(&self) -> Vec<WorkspaceBoard> {
+        TauriControl::archived_boards(self)
     }
 
     fn read_session(&self, session: &OpenSession) -> Result<Reading, String> {

@@ -46,7 +46,15 @@ pub fn overview(app: &dyn AssistantPort) -> Outcome {
             row
         })
         .collect();
-    Outcome::Done { result: json!({ "workspaces": rows, "total": boards.len() }), about: None }
+    let archived = app.archived_boards();
+    let hidden: Vec<Value> = archived
+        .iter()
+        .take(ROWS_MAX)
+        .map(|board| json!({ "id": board.view.workspace_id, "name": title(&board.name) }))
+        .collect();
+    let result = json!({ "workspaces": rows, "total": boards.len(), "archived": hidden,
+        "archived_total": archived.len() });
+    Outcome::Done { result, about: None }
 }
 
 pub fn waiting(app: &dyn AssistantPort) -> Step<Outcome> {

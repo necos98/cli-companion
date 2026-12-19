@@ -4,6 +4,7 @@
 use super::{Outcome, Step};
 use crate::assistant::names::{find, Found, Named};
 use crate::assistant::port::AssistantPort;
+use crate::assistant::restore::ALREADY_ACTIVE;
 use crate::board::TaskView;
 use crate::chat::SessionActivity;
 use crate::control::{RemoteSession, WorkspaceBoard};
@@ -14,6 +15,8 @@ use serde_json::{json, Value};
 const LISTED_MAX: usize = 12;
 /// Caratteri di un titolo.
 const TITLE_MAX: usize = 120;
+/// Per l'utente che vuole ripristinare.
+const NONE_ARCHIVED: &str = "Non ci sono workspace archiviati.";
 
 /// Quanto deve essere certo un nome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +175,38 @@ pub fn workspace(app: &dyn AssistantPort, asked: Option<&str>, care: Care) -> St
         Some(asked) => pick(asked, &boards, care, "Non trovo quel workspace."),
         None => only(&boards, "Non ci sono workspace."),
     }
+}
+
+/// L'archiviato da ripristinare: quello detto o, se non ne e' stato detto uno, l'unico che c'e'. Si cerca anche fra gli
+/// attivi: il nome di uno di loro non deve finire su un archiviato che gli somiglia.
+pub fn archived(app: &dyn AssistantPort, asked: Option<&str>) -> Step<WorkspaceBoard> {
+    let mut known = app.archived_boards();
+    let count = known.len();
+    let Some(asked) = asked else { return only(&known, NONE_ARCHIVED) };
+    known.extend(app.boards());
+    let archived = &known[..count];
+    let matching = match find(asked, &known) {
+        Found::Sure(one) => vec![one],
+        Found::Unsure(close) => close,
+        Found::Nothing if archived.is_empty() => return Err(not_found(NONE_ARCHIVED, archived)),
+        Found::Nothing => return Err(not_found("Non trovo quel workspace fra gli archiviati.", archived)),
+    };
+    let is_archived = |board: &&WorkspaceBoard| archived.iter().any(|other| other.id() == board.id());
+    let (restorable, active): (Vec<_>, Vec<_>) = matching.into_iter().partition(is_archived);
+    match restorable.as_slice() {
+        [] => Err(already_active(&active, archived)),
+        [one] => Ok((*one).clone()),
+        _ => Err(unclear(restorable.into_iter())),
+    }
+}
+
+/// Il nome detto e' di workspace attivi; il modello puo' dire quali sono invece archiviati.
+fn already_active(active: &[&WorkspaceBoard], archived: &[WorkspaceBoard]) -> Outcome {
+    let active: Vec<Value> = active.iter().take(LISTED_MAX).map(|board| board.row()).collect();
+    let archived: Vec<Value> = archived.iter().take(LISTED_MAX).map(Choice::row).collect();
+    let result = json!({ "status": "failed", "reason": "already active, not archived", "active": active,
+        "archived": archived });
+    Outcome::NotDone { result, told: ALREADY_ACTIVE.to_string() }
 }
 
 /// I workspace indicati: quello detto o, se non ne e' stato detto uno, tutti.

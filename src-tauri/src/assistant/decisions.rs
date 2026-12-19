@@ -4,6 +4,7 @@
 
 use super::events::{AssistantProposedTask, AssistantRequest};
 use super::port::AssistantPort;
+use super::restore;
 use super::summary::summary;
 use super::ui::{AssistantLaunch, AssistantLaunchPlan, AssistantUiAction, AssistantUiReply};
 use crate::automation::QuestionRef;
@@ -37,6 +38,7 @@ pub enum Decision {
     SendMessage { tab_id: String, text: String },
     Answer { question: QuestionRef, text: String },
     ResumeQueue { workspace_id: String },
+    RestoreWorkspace { workspace_id: String },
     DecideProposal { workspace_id: String, id: String, choice: ProposalChoice },
     OpenSession { workspace_id: String, launch: AssistantLaunch, text: Option<String> },
 }
@@ -72,16 +74,16 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(told: &str, reason: &'static str) -> Self {
+    pub(super) fn new(told: &str, reason: &'static str) -> Self {
         Self { told: told.to_string(), reason: reason.into() }
     }
 
     /// L'interfaccia ha detto no: il modello legge lo stesso motivo, cosi' non se lo inventa.
-    fn by_interface(told: String) -> Self {
+    pub(super) fn by_interface(told: String) -> Self {
         Self { reason: told.clone().into(), told }
     }
 
-    fn gone(told: &str) -> Self {
+    pub(super) fn gone(told: &str) -> Self {
         Self::new(told, "it is no longer there")
     }
 }
@@ -113,6 +115,7 @@ pub fn describe(app: &dyn AssistantPort, decision: &Decision) -> Result<Descript
         Decision::SendMessage { tab_id, text } => describe_message(app, tab_id, text),
         Decision::Answer { question, text } => describe_answer(app, question, text),
         Decision::ResumeQueue { workspace_id } => describe_resume(app, workspace_id),
+        Decision::RestoreWorkspace { workspace_id } => restore::describe(app, workspace_id),
         Decision::DecideProposal { workspace_id, id, choice } => describe_proposal(app, workspace_id, id, *choice),
         Decision::OpenSession { workspace_id, launch, text } => {
             let (name, plan) = plan_launch(app, workspace_id, *launch, text.is_some())?;
@@ -143,6 +146,7 @@ pub fn perform(app: &dyn AssistantPort, decision: &Decision) -> Result<&'static 
             app.set_paused(workspace_id, false).map_err(refused_by_app)?;
             Ok("Coda ripresa.")
         }
+        Decision::RestoreWorkspace { workspace_id } => restore::perform(app, workspace_id),
         Decision::DecideProposal { workspace_id, id, choice } => {
             let (accept, standby, told) = match choice {
                 ProposalChoice::Accept => (true, false, "Proposta accettata: i task sono in coda."),
@@ -174,7 +178,12 @@ fn refused_by_app(error: String) -> Refusal {
     Refusal::new("L'app ha rifiutato l'azione: guarda nella sua pagina.", "the app refused the action")
 }
 
-fn request(title: &str, recipient: String, context: Option<String>, content: Option<String>) -> AssistantRequest {
+pub(super) fn request(
+    title: &str,
+    recipient: String,
+    context: Option<String>,
+    content: Option<String>,
+) -> AssistantRequest {
     AssistantRequest { title: title.to_string(), recipient, context, content, proposed_tasks: None }
 }
 

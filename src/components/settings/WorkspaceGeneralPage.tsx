@@ -3,7 +3,7 @@ import { Button } from "../ui/button";
 import { api } from "../../lib/tauri";
 import type { Workspace } from "../../lib/tauri";
 import { openWorkspaceLocation } from "../../app/actions/settings";
-import { archiveWorkspace, openWorkspaceFolder, removeWorkspace, workspaceUpdated } from "../../app/actions/workspaces";
+import { archiveWorkspace, openWorkspaceFolder, removeWorkspace, restoreWorkspace } from "../../app/actions/workspaces";
 import { errorMessage } from "../../lib/errors";
 import { IS_LINUX } from "../../lib/platform";
 import { uiStore } from "../../stores/ui";
@@ -45,11 +45,6 @@ export default function WorkspaceGeneralPage({ workspace }: Props) {
     }
   };
 
-  const restore = () =>
-    act(async () => {
-      workspaceUpdated(await api.setWorkspaceArchived(workspace.id, false));
-    });
-
   return (
     <div className="flex flex-col">
       <SettingRow title="Nome" help="Come compare nella sidebar e nelle impostazioni.">
@@ -87,7 +82,12 @@ export default function WorkspaceGeneralPage({ workspace }: Props) {
       <div className="mt-6 rounded-lg border border-destructive/30 px-3.5">
         {workspace.archived ? (
           <SettingRow title="Ripristina" help="Il workspace torna nella sidebar e la sua coda può ripartire.">
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void restore()}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void act(() => restoreWorkspace(workspace.id))}
+            >
               Ripristina
             </Button>
           </SettingRow>

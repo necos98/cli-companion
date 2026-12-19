@@ -1,5 +1,6 @@
 // Ciò che l'assistente chiede all'interfaccia (`assistant-ui-request`): spostarsi, dire cosa aspetta l'utente, aprire
-// una sessione. L'esito torna sempre al backend, che lo riferisce: un'azione non riuscita non passa per fatta.
+// una sessione, ripristinare un workspace archiviato. L'esito torna sempre al backend, che lo riferisce: un'azione non
+// riuscita non passa per fatta.
 
 import type { AssistantLaunch } from "../bindings/AssistantLaunch";
 import type { AssistantLaunchPlan } from "../bindings/AssistantLaunchPlan";
@@ -26,6 +27,7 @@ import { sendChatMessage } from "./actions/chat";
 import { closeSettings, openAgentSettings, openSettings, openWorkspaceSettings } from "./actions/settings";
 import { intakeLaunchFor, newTabKey, spawnBotFromMenu, spawnTab } from "./actions/tabs";
 import { closePalette, focusTerminal, goHome, goInbox, goTerminals, openManager, openWorkspace } from "./actions/view";
+import { restoreWorkspace } from "./actions/workspaces";
 
 /** Quanto si aspetta il terminale nuovo, se l'agente prepara prima il suo ambiente. */
 const TAB_TIMEOUT_MS = 20_000;
@@ -139,6 +141,17 @@ async function open({ workspace_id, launch: which, plan, text }: OpenAction): Pr
   if (text !== null) await sendFirstMessage(key, text);
 }
 
+async function restore(id: string): Promise<AssistantUiReply> {
+  try {
+    await restoreWorkspace(id);
+    return done;
+  } catch (e) {
+    // Il dettaglio può nominare file del PC: resta nel log, perché il motivo lo legge anche il modello.
+    report("ripristino del workspace", e);
+    return { kind: "failed", reason: "Il ripristino non è riuscito: riprova in Impostazioni › App › Workspace." };
+  }
+}
+
 async function perform(action: AssistantUiAction): Promise<AssistantUiReply> {
   switch (action.kind) {
     case "go":
@@ -156,6 +169,8 @@ async function perform(action: AssistantUiAction): Promise<AssistantUiReply> {
     case "open":
       await open(action);
       return done;
+    case "restore-workspace":
+      return restore(action.workspace_id);
   }
 }
 

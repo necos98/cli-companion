@@ -1879,7 +1879,7 @@ panel says so. Only on the app's own system, not in a WSL distro.
 hooks or instructions of the user or the projects. It isn't taken on trust: the agent lists its real tools at every
 turn, no call is served before that list (`AssistantSignal::ToolsVerified`), and one tool more than ours ends the
 session. On the MCP side the process has the `assistant` role with its own credential (`automation/assistant.rs`): that
-role can call only the 15 methods of `AssistantTool`, and no other role can call them. They are the only methods that
+role can call only the 16 methods of `AssistantTool`, and no other role can call them. They are the only methods that
 cross workspaces. Who answers is a trait, `AssistantDesk`, registered by `assistant::init`: `automation` doesn't
 depend on this module.
 
@@ -1888,10 +1888,19 @@ depend on this module.
 | read | `overview`, `list_waiting`, `list_sessions`, `read_session`, `read_queue`, `read_task` | at once |
 | move | `go_to` | at once |
 | stop | `interrupt_session`, `pause_queue` | at once |
-| act | `send_message`, `answer_question`, `resume_queue`, `decide_proposal`, `open_session`, `open_intake` | after the user's confirmation |
+| act | `send_message`, `answer_question`, `resume_queue`, `restore_workspace`, `decide_proposal`, `open_session`, `open_intake` | after the user's confirmation |
 
 Agents' permissions, trusting a folder, deleting, archiving and settings are out: the assistant says so and goes to
-the right page.
+the right page. Of an archived workspace it can do one thing, ask to restore it.
+
+**Archived workspaces** (`restore.rs`). `AppControl::boards` and `board` leave them out, so Telegram and the other tools
+don't see them; `AssistantPort::archived_boards` reads them apart, for three uses: `overview` lists id and name under
+`archived`, outside the total; `restore_workspace` finds the one to restore; a spoken question gets the archived names that
+resemble the words heard, marked and added after the active ones. The name is matched against active and archived
+workspaces together, so the name of an active one answers "already active" and never opens a request for an archived one that
+resembles it. The request shows the name and one sentence on the queue (no queued task, how many can start again, or
+paused): a number and not the titles, since a path in a title would rule out "conferma". It says "can": time slots and
+limits decide when.
 
 **Confirmations are the app's** (`requests.rs`, `decisions.rs`, `desk.rs`). A tool of the last row does nothing: it
 opens a request and answers `awaiting_confirmation`. The panel shows title, recipient and the exact content, and only
@@ -1900,7 +1909,7 @@ isn't a confirmation.
 - A request is worth one time, for 5 minutes; at most 5 are open. "Nuova conversazione" and withdrawing the consent
   cancel them.
 - `describe` reads the situation twice, when the model asks and when the user confirms, and compares the fingerprints
-  (session, its state and last message; question; proposal; queue; launch). If something changed nothing runs, and the
+  (session, its state and last message; question; proposal; queue; launch; archived workspace with its queue). If something changed nothing runs, and the
   request becomes "outdated".
 - A message goes out with the rules of "Driving a chat from afar" (`control/deliver.rs`, shared with Telegram): never
   while the agent works, has an open dialog or waits for the answer to a worker's question.
@@ -1933,9 +1942,12 @@ move, or for a request the user reads before confirming, but not to interrupt or
 apart from the instructions, which say to treat them as data. That lowers the odds of the model being fooled; what
 protects the user is that a fooled model can still only read, move, pause, interrupt and open requests.
 
-**Interface in the loop** (`ui.rs`). Moving, "In attesa di te" and opening a session exist only in the window. The
-backend emits `assistant-ui-request` with an id and waits for `assistant_ui_reply` (8 s, 90 s to open a session); the
-frontend answers with the real outcome (`app/assistantRequests.ts`), so a failure is never reported as done.
+**Interface in the loop** (`ui.rs`). Moving, "In attesa di te" and opening a session exist only in the window. Restoring
+a workspace goes through it too: it runs the same action as Settings (`restoreWorkspace`), which saves and updates the list
+that sidebar and Home follow; no event does it. The backend emits `assistant-ui-request` with an id and waits for
+`assistant_ui_reply` (8 s; 90 s to open a session; 60 s to restore a workspace, which waits for the save and a scheduler
+round, so that a slow one isn't reported as failed); the frontend answers with the real outcome
+(`app/assistantRequests.ts`), so a failure is never reported as done.
 
 **Events** (`events.rs`, `journal.rs`). The conversation lives in memory, at most 300 items, and never on disk or in
 the logs. Every change is an `assistant-event` with a sequence number: the items (question, answer, action in progress,
@@ -2225,7 +2237,8 @@ src/
   pure logic / non-React modules.
 - **Modules importable from tests.** `lib/` and `stores/` are zero-dependency (no import of React,
   Tauri, or CSS) and import with the `.ts` extension and only `import type` from the bindings:
-  `node --test tests/*.test.mjs` loads them directly with Node's type-stripping, without a bundler.
+  `node --test tests/*.test.mjs` loads them directly with Node's type-stripping, without a bundler. The modules of `src/app/`
+  import without extensions: `tests/support/appModules.mjs` resolves them and fakes the backend.
   The functions that touch the environment (clock, random, `localStorage`) receive it as an argument
   or wrap it in try/catch (`lib/browserStorage.ts`).
 
@@ -2477,7 +2490,7 @@ src/
   General (default launch, notifications with test, usage limits, the assistant's consent, voice conversation, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
-  (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, the folders searched for new projects, then all the workspaces, archived ones too), Telegram (`settings/TelegramPage.tsx`),
+  (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, the folders searched for new projects, then all the workspaces, archived ones too; with at least one archived, the palette has an entry that opens it), Telegram (`settings/TelegramPage.tsx`),
   Backup and transfer (`settings/TransferPage.tsx`), Updates. Workspace: General
   (name, folder, shell, archive, remove), Sessions, Automation, Delivery (with the Plan), Repository. Single save: every change saves itself (switches
   and choices on change, text fields on field exit with `settings/SaveFields.tsx`) and goes through
