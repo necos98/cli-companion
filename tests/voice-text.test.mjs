@@ -42,6 +42,21 @@ describe("testo adatto alla voce", () => {
       ["Solo se a > b", "Solo se a b"],
       ["Solo se a != b", "Solo se a! b"],
       ["Da a → b -> c ⇒ d", "Da a, b - c, d"],
+      ["Cancella ..", "Cancella.."],
+      ["Esegui rm -rf ..", "Esegui rm -rf.."],
+      ["Esegui rm -rf .", "Esegui rm -rf."],
+      ["Esegui git add .", "Esegui git add."],
+      ["Cancella:\n- dist\n- ..", "Cancella: dist.."],
+      ["| A | B |\n|---|---|\n| .. | x |", "A, B, .., x,"],
+      ["Cancella **..** ora", "Cancella.. ora"],
+      ["Imposta il limite a `-1`", "Imposta il limite a 1"],
+      ["Imposta il limite a `-0.5`", "Imposta il limite a 0.5"],
+      ["Clona utente@host/evil/repo", "Clona repo"],
+      ["Clona `utente@host/evil/repo`", "Clona repo"],
+      ["Clona utente@host/a", "Clona utente@host a"],
+      ["Apri localhost/a/b", "Apri b"],
+      ["Esegui gcc -I/usr/lib/x", "Esegui gcc x"],
+      ["Esegui `-rf/tmp/x`", "Esegui x"],
     ];
     for (const [written, spoken] of partly) {
       it(`"${written}"`, () => assert.equal(speakable(written), spoken));
