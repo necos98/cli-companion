@@ -1964,7 +1964,7 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 | `turns.ts` | the user's turns as the engine hears them, in order, each with its own data until it ends |
 | `ear.ts`, `uplink.ts` | when the microphone's audio reaches the engine; one send at a time, with a limit on what waits |
 | `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
-| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `dotFolders.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
+| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `dotFolders.ts`, `silentSigns.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
 | `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
 
 - *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
@@ -1983,14 +1983,23 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
   an identifier; `reader.ts` adds the cut of a long text. These count as left out too, though the app still reads what it can:
   - *a command*: inline code that is more than one name or one path;
   - *a negative number* in inline code (`-1`, `-0.5`, `-10px`), because the sign isn't said; an option (`--force`) is;
+  - *a typographic minus* (`silentSigns.ts`): U+2212 anywhere, and an en or em dash glued to the number after it and not to a
+    letter or digit before it (`–5`). The plain `-5`, a range (`3–5`) and a dash used as a pause are fine;
+  - *a hash* (`silentSigns.ts`) that isn't followed by a digit (`C#`, `#general`; `#12` is fine) and isn't the mark of a
+    heading: at the start of a line, with a space and a text after it, or closing that heading (`## Title ##`). In a list, a
+    quote or a line with a `|` it counts as left out;
   - *an address*: any `scheme://`, a path glued to what comes before it (`user@host:path`, `$HOME/a`), a network folder
     (`\\server\share`), a relative path whose first part looks like a domain (`example.com/a`, even if it's a folder),
-    contains an `@` that isn't its first character (`user@host/a`, but not `@scope/name`) or is `localhost`;
+    contains an `@` that isn't its first character (`user@host/a`, but not `@scope/name`) or is `localhost`. The first part
+    is checked with and without the `_` around it, which may be bold or italics (`__localhost/a/b__`); the same holds for
+    the option below. A real folder such as `_drafts/a/b` is fine;
   - *an option glued to a path* (`-I/usr/lib/x`), when only the last part is read; the same holds for `localhost`, since
     `localhost/a` is read in full;
   - *a path that climbs* (`dist/..`), because the part read isn't where it ends;
-  - *the current or the parent folder* written alone, `.` or `..`, wherever it is (`dotFolders.ts`): the voice doesn't
-    pronounce the dots. The full stop after a word and an ellipsis are punctuation; when in doubt, it's a folder;
+  - *the current folder* written alone, `.`, and *exactly two dots in a row*, alone (`..`) or glued to a name
+    (`main..feature`), in a path (`../a`) and in inline code too (`dotFolders.ts`): the voice doesn't pronounce the dots.
+    The full stop after a word and an ellipsis (three dots or more, `…`) are punctuation; when in doubt, they count as left
+    out. A real path that climbs only in the middle (`a/../b`) is fine;
   - *a symbol*: `*`, `~`, `<`, `>`, `=`, `^`, `\` or `|` that isn't Markdown formatting (`formatting.ts`; when in doubt, it
     isn't).
 
