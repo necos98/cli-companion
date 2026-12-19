@@ -1,8 +1,9 @@
 // Cosa si dice a voce di un testo scritto per essere letto: percorsi, codice, link e simboli non si leggono lettera
 // per lettera. Il testo completo resta nel pannello. Puro.
 
-import { namesDotFolder } from "./dotFolders.ts";
+import { hasTwoDots, namesCurrentFolder } from "./dotFolders.ts";
 import { withoutFormatting } from "./formatting.ts";
+import { hasSilentSign } from "./silentSigns.ts";
 
 const CODE_BLOCK = "Il codice è nel pannello.";
 const LINK = "un link";
@@ -35,6 +36,10 @@ const SILENT_SYMBOL_RE = /[*~<>=^\\|]/;
 const NEGATIVE_NUMBER_RE = /^-\.?\p{N}/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;
 
+/** I trattini bassi attorno a un nome: in Markdown sono un grassetto o un corsivo, e a voce non si dicono. */
+const OUTER_UNDERSCORES_RE = /^_+|(?<!_)_+$/g;
+
+const withoutOuterUnderscores = (name: string): string => name.replace(OUTER_UNDERSCORES_RE, "");
 const withoutPosition = (path: string): string => path.replace(/(?::\d+){1,2}$/, "");
 const isAbsolute = (path: string): boolean => /^(?:[A-Za-z]:|[\\/~.])/.test(path);
 
@@ -58,21 +63,45 @@ function spokenPath(path: string): string {
   return `${words(last.replace(/\.$/, ""))}${stop}`;
 }
 
+/** La prima parte di `path`, così com'è scritta, dice che è un indirizzo o un'opzione, e non se ne sente la fine. */
+function startsElsewhere(path: string, first: string): boolean {
+  if (USER_AT_HOST_RE.test(first) || (!isAbsolute(path) && HOST_RE.test(first))) return true;
+  return LOCALHOST_OR_OPTION_RE.test(first) && !isPair(path, namedParts(path));
+}
+
 /** È un percorso vero, e se ne dice la fine: non un indirizzo, e non uno che risale (`a/..`). `before` lo precede. */
 function saysPath(path: string, before: string): boolean {
   if (!BEFORE_PATH_RE.test(before) || path.startsWith("\\\\")) return false;
   const parts = withoutPosition(path).split(/[\\/]+/);
   const first = parts[0] ?? "";
-  if (USER_AT_HOST_RE.test(first) || (!isAbsolute(path) && HOST_RE.test(first))) return false;
-  if (LOCALHOST_OR_OPTION_RE.test(first) && !isPair(path, namedParts(path))) return false;
+  // Un trattino basso può essere del nome o di un corsivo: basta che una delle due letture sia un indirizzo.
+  if ([first, withoutOuterUnderscores(first)].some((name) => startsElsewhere(path, name))) return false;
   const end = parts.filter((part) => part !== "").pop() ?? "";
-  return !/^\.{2,}$/.test(end);
+  return !/^\.{2,}$/.test(withoutOuterUnderscores(end));
 }
 
-/** Tolta la formattazione, restano simboli che non si dicono (fuori dai percorsi) o cartelle fatte di soli punti. */
+/** Il percorso senza i `..` fra due cartelle con un nome (`a/../b`): se ne dice la fine, che non cambia. */
+function withoutInnerClimbs(path: string): string {
+  const parts = path.split(/[\\/]+/);
+  const named = parts.map((part) => AUDIBLE_RE.test(part) && !/^[A-Za-z]:$/.test(part));
+  const first = named.indexOf(true);
+  const last = named.lastIndexOf(true);
+  return parts.filter((part, index) => part !== ".." || index < first || index > last).join("/");
+}
+
+/** Due punti di fila che non si dicono, fuori dai percorsi che risalgono solo nel mezzo. */
+const hasSilentDots = (text: string): boolean => hasTwoDots(text.replace(PATH_RE, withoutInnerClimbs));
+
+/** Oltre alla formattazione ci sono simboli, segni o punti che non si dicono. */
 function hasSilentParts(prose: string): boolean {
   const content = withoutFormatting(prose);
-  return SILENT_SYMBOL_RE.test(content.replace(PATH_RE, " ")) || namesDotFolder(content);
+  return (
+    SILENT_SYMBOL_RE.test(content.replace(PATH_RE, " ")) ||
+    namesCurrentFolder(content) ||
+    hasSilentSign(prose) ||
+    // Anche prima di togliere la formattazione: in `**main..**.` il punto finale ne farebbe dei puntini.
+    [prose, content].some(hasSilentDots)
+  );
 }
 
 /** Un nome scritto da programmatori, a parole: `open_turn` → "open turn". */
@@ -91,12 +120,13 @@ function spokenCode(code: string): string | null {
 }
 
 /**
- * Il codice in linea è un solo nome o un solo percorso: un comando con dei percorsi ne perde dei pezzi, e un numero
- * negativo il segno.
+ * Il codice in linea è un solo nome o un solo percorso: un comando con dei percorsi ne perde dei pezzi, un numero
+ * negativo il segno, e `main..` i punti (guardati qui: dopo, un punto di fine frase ne farebbe dei puntini).
  */
 function saysCode(code: string): boolean {
   const name = code.trim();
-  return /[\\/]/.test(name) ? ONLY_PATH_RE.test(name) : !NEGATIVE_NUMBER_RE.test(name);
+  if (hasSilentDots(name)) return false;
+  return /[\\/]/.test(name) ? ONLY_PATH_RE.test(name) : !NEGATIVE_NUMBER_RE.test(withoutOuterUnderscores(name));
 }
 
 export interface Speech {

@@ -16,6 +16,9 @@ const TABLE_RULE_CELL_RE = /^\s*:?-+:?\s*$/;
 const EMPHASIS_RE =
   /(?<=^|[\s("'«“‘[{_*~—–])(\*{1,3}|~~)(?![\s*~/\\.<>=|^?-])([^*~\n]+)(?<![\s/\\<>=|^-])\1(?=[_*~.,:;!?)\]}"'»”’…—–]{0,8}(?:\s|$))/gmu;
 const ARROW_RE = /->/g;
+/** L'inizio di un titolo, `## `, con qualcosa dopo; e la sua chiusura facoltativa, ` ##`. */
+const HEADING_RE = /^ {0,3}#{1,6}[ \t]+(?=\S)/;
+const HEADING_END_RE = /[ \t]#+$/;
 
 /** Toglie il segno a inizio riga; una citazione vuota lo è solo dentro una citazione. */
 function withoutLineMarker(line: string, index: number, lines: readonly string[]): string {
@@ -44,7 +47,16 @@ function withoutTables(lines: readonly string[]): string[] {
   return out;
 }
 
-/** Il testo senza i segni di formattazione: quelli che restano fanno parte di ciò che dice. */
+/** Toglie i `#` di un titolo; una riga con una barra può essere di una tabella, e allora il suo `#` è una cella. */
+function withoutHeadingMark(line: string): string {
+  if (line.includes("|") || !HEADING_RE.test(line)) return line;
+  return line.replace(HEADING_RE, "").trimEnd().replace(HEADING_END_RE, "");
+}
+
+/** Il testo senza i `#` dei titoli: quelli che restano fanno parte di ciò che dice. */
+export const withoutHeadingMarks = (text: string): string => text.split(/\r?\n/).map(withoutHeadingMark).join("\n");
+
+/** Il testo senza gli altri segni di formattazione: quelli che restano fanno parte di ciò che dice. */
 export function withoutFormatting(text: string): string {
   const lines = text.split(/\r?\n/).map(withoutLineMarker);
   return (

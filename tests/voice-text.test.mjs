@@ -57,6 +57,23 @@ describe("testo adatto alla voce", () => {
       ["Apri localhost/a/b", "Apri b"],
       ["Esegui gcc -I/usr/lib/x", "Esegui gcc x"],
       ["Esegui `-rf/tmp/x`", "Esegui x"],
+      ["Apri __localhost/a/b__", "Apri b"],
+      ["Apri _localhost/a/b_", "Apri b"],
+      ["Apri __localhost__/a/b", "Apri b"],
+      ["Apri __`localhost/a/b`__", "Apri b"],
+      ["Apri __10.0.0.1/a/b__", "Apri b"],
+      ["Esegui gcc __-I/usr/lib/x__", "Esegui gcc x"],
+      ["Esegui gcc _-I/usr/lib/x_", "Esegui gcc x"],
+      ["Scrivi in C#", "Scrivi in C"],
+      ["Cancella # ora", "Cancella ora"],
+      ["Apri canale #generale", "Apri canale generale"],
+      ["Fai il merge di main..feature", "Fai il merge di main..feature"],
+      ["Fai il merge di ..feature", "Fai il merge di..feature"],
+      ["Fai il merge di main..", "Fai il merge di main.."],
+      ["Fai il merge di origin/main..HEAD", "Fai il merge di main..HEAD"],
+      ["Imposta il limite a \u22125", "Imposta il limite a \u22125"],
+      ["Imposta il limite a \u20135", "Imposta il limite a, 5"],
+      ["Imposta il limite a \u20145", "Imposta il limite a, 5"],
     ];
     for (const [written, spoken] of partly) {
       it(`"${written}"`, () => assert.equal(speakable(written), spoken));
