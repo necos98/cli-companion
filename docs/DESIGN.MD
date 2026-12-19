@@ -1905,6 +1905,16 @@ isn't a confirmation.
 - A message goes out with the rules of "Driving a chat from afar" (`control/deliver.rs`, shared with Telegram): never
   while the agent works, has an open dialog or waits for the answer to a worker's question.
 - What happened to the requests reaches the model with the next question.
+- A proposal has one open decision: a new one on the same proposal (`Decision::replaces`) cancels the one before. The voice
+  reads the first open request, so "conferma" would otherwise do the opposite of what the user has just asked.
+- The decision on a proposal also carries `proposed_tasks`: title and summary of each task, what the voice reads before
+  "conferma" (see "Confirmations" under `voice/`). Only `describe_proposal` fills it, never the model. The content shows every
+  title with the first 400 characters of its specification.
+- *Summary* (`summary.rs`, `outline.rs`, pure). Fixed rules, no model: the first paragraph or list item of the goal section
+  (`## Goal`, `**Goal**:`, `- **Goal**: …`, `## Obiettivo`), otherwise the first useful text. At most two sentences and 200
+  characters, cut at the end of a sentence or between words. Section names, code blocks, tables, lines of only code or paths
+  and invisible characters never get in; with nothing left there is no summary. With more than 6 tasks there are none, or
+  the reading would outlast the request.
 
 **Names** (`names.rs`, `tools/lookup.rs`). The model passes the name as the user said it and the app matches it,
 ignoring case, accents and small mistakes. One clear match goes ahead; several
@@ -1969,7 +1979,7 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 | `turns.ts` | the user's turns as the engine hears them, in order, each with its own data until it ends |
 | `ear.ts`, `uplink.ts` | when the microphone's audio reaches the engine; one send at a time, with a limit on what waits |
 | `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
-| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `slashGroups.ts`, `sayable.ts`, `dotFolders.ts`, `silentSigns.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
+| `reader.ts`, `proposal.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `slashGroups.ts`, `sayable.ts`, `dotFolders.ts`, `silentSigns.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
 | `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
 
 - *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
@@ -1983,7 +1993,18 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 - *Confirmations.* When a request opens, the app reads recipient and content, then accepts only "conferma" or "annulla", said
   alone, matched by the app and not by the model. They count only after every sentence of that request has been read to the
   end and not over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay.
-  "Conferma" also needs the reading to have said all that the panel shows. `speakable.ts` (`toSpeech`), which prepares the
+  "Conferma" also needs the reading to have said all that the panel shows, with one exception.
+
+  *The exception: deciding a task proposal* (`proposal.ts`). Its specifications are full of paths, commands and code, so the rule
+  would always leave only the buttons; the user decided that titles and summaries are enough. The app reads action, project,
+  number of tasks, every title and the summaries, says that the full specifications are in the Task panel, then invites to say
+  "conferma". Action, project and *all* the titles must still be said in full, or only the buttons confirm; a summary may leave
+  things out. The backend chooses these requests with `proposed_tasks`: the interface doesn't guess from the title. Each text is
+  prepared on its own and each task is numbered, and "conferma" counts only after the last sentence, so a title or a
+  summary that imitates the app can't skip the tasks after it. The fingerprint covers the whole proposal: if it changed after
+  the reading, nothing runs.
+
+  For every other request the rule holds. `speakable.ts` (`toSpeech`), which prepares the
   text, reports whether something was left out: a part with nothing to read, or a generic word in place of code, a link or
   an identifier; `reader.ts` adds the cut of a long text. The rule is a list of what the voice is known to say, not of what it
   skips: once formatting, emoji, arrows (`→`, `⇒`, `->`) and the `\` and `~` of real paths are set aside, *every character

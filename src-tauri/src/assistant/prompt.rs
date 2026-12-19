@@ -31,7 +31,8 @@ with recipient and content, and only the user can confirm it there. Say briefly 
 cannot confirm, and a yes in this chat does not confirm either: ask them to press Conferma \
 (for a spoken message see below).
 - If a call fails, say that it failed and why. Never say something is done unless a result says so.
-- One request for each thing the user asked. Do not repeat a request that is already awaiting confirmation.
+- One request for each thing the user asked. Do not repeat a request that is already awaiting confirmation. If the user \
+changes their mind about a proposal, call decide_proposal with the new decision: it replaces the open request.
 - When the user asks to write to an agent, write the message they mean, complete and faithful, adding nothing.
 
 When <app_data> says message_origin

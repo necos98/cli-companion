@@ -1,9 +1,9 @@
 // La richiesta che l'utente può decidere a voce: vale solo dopo che l'app ne ha letto ogni frase fino in fondo, e si
-// conferma solo se quelle frasi dicono tutto ciò che il pannello mostra. Una alla volta.
+// conferma solo se quelle frasi bastano a deciderla (`readRequest`). Una alla volta.
 
 import type { AssistantItem } from "../../bindings/AssistantItem.ts";
 import type { Decision } from "./hearing.ts";
-import { readsWhole, requestSpeech } from "./reader.ts";
+import { readRequest } from "./reader.ts";
 import type { Utterance } from "./speechQueue.ts";
 import { REQUEST_PARTLY_READ, REQUEST_UNREAD } from "./texts.ts";
 
@@ -11,7 +11,7 @@ type RequestItem = Extract<AssistantItem, { kind: "request" }>;
 
 interface Reading {
   id: string;
-  /** Le frasi dicono tutta la richiesta; se no l'ultima è `REQUEST_PARTLY_READ`. */
+  /** Le frasi bastano per confermarla; se no l'ultima è `REQUEST_PARTLY_READ`. */
   whole: boolean;
   /** Frasi non ancora lette fino in fondo. */
   left: number;
@@ -35,8 +35,7 @@ export function createConfirmation(say: (utterance: Utterance) => void, show: (n
   return {
     /** Legge la richiesta; da quando ha finito si può rispondere. */
     read(item: RequestItem): void {
-      const sentences = requestSpeech(item.request);
-      const whole = readsWhole(item.request);
+      const { sentences, whole } = readRequest(item.request);
       const reading: Reading = { id: item.id, whole, left: sentences.length, failed: false };
       current = reading;
       if (!whole) show(REQUEST_PARTLY_READ);

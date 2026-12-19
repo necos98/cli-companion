@@ -4,6 +4,7 @@
 import type { AssistantItem } from "../../bindings/AssistantItem.ts";
 import type { AssistantRequest } from "../../bindings/AssistantRequest.ts";
 import { requestOutcome } from "../assistant.ts";
+import { proposalReading } from "./proposal.ts";
 import { splitSentences } from "./sentences.ts";
 import { speakable, toSpeech } from "./speakable.ts";
 import type { Speech } from "./speakable.ts";
@@ -23,32 +24,38 @@ function clipped(text: string | null): Speech {
   return { text: `${speech.text.slice(0, CONTENT_MAX)}… Il resto è nel pannello.`, whole: false };
 }
 
-const requestParts = (request: AssistantRequest) => ({
-  title: toSpeech(request.title),
-  recipient: toSpeech(request.recipient),
-  context: clipped(request.context),
-  content: clipped(request.content),
-});
+/** Cosa si legge di una richiesta, senza l'invito finale, e se dopo averlo sentito si può confermare a voce. */
+interface RequestReading {
+  sentences: string[];
+  whole: boolean;
+}
 
-/** La lettura dice tutto ciò che il pannello mostra della richiesta: solo così si conferma a voce. */
-export const readsWhole = (request: AssistantRequest): boolean =>
-  Object.values(requestParts(request)).every((part) => part.whole);
-
-/** Il testo da leggere di una richiesta: destinatario e contenuto, poi le parole che valgono. */
-export function requestSpeech(request: AssistantRequest): string[] {
-  const { title, recipient, context, content } = requestParts(request);
+/** Destinatario e contenuto: si conferma a voce solo se la lettura dice tutto ciò che il pannello mostra. */
+function exactReading(request: AssistantRequest): RequestReading {
+  const title = toSpeech(request.title);
+  const recipient = toSpeech(request.recipient);
+  const context = clipped(request.context);
+  const content = clipped(request.content);
   const part = (label: string, { text }: Speech): string[] =>
     text === "" ? [] : splitSentences(`${label}: ${text}`, 0, true).sentences;
   const heading = ["Da confermare."];
   if (title.text !== "") heading.push(`${title.text}.`);
   if (recipient.text !== "") heading.push(`Destinatario: ${recipient.text}.`);
-  return [
-    heading.join(" "),
-    ...part("Risponde a", context),
-    ...part("Contenuto", content),
-    readsWhole(request) ? CONFIRM_OR_CANCEL : REQUEST_PARTLY_READ,
-  ];
+  return {
+    sentences: [heading.join(" "), ...part("Risponde a", context), ...part("Contenuto", content)],
+    whole: [title, recipient, context, content].every(({ whole }) => whole),
+  };
 }
+
+/** Le frasi di una richiesta, poi le parole che valgono; `whole`: fra queste c'è "conferma". */
+export function readRequest(request: AssistantRequest): RequestReading {
+  const tasks = request.proposed_tasks;
+  const { sentences, whole } = tasks ? proposalReading(request, tasks) : exactReading(request);
+  return { sentences: [...sentences, whole ? CONFIRM_OR_CANCEL : REQUEST_PARTLY_READ], whole };
+}
+
+/** Il testo da leggere di una richiesta. */
+export const requestSpeech = (request: AssistantRequest): string[] => readRequest(request).sentences;
 
 const REQUEST_OVER = new Set(["done", "failed", "cancelled", "expired", "outdated"]);
 

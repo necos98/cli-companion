@@ -2,6 +2,8 @@
 
 import { ROOM_TAIL_MS, createConversation } from "../../src/lib/voice/conversation.ts";
 
+/** Frasi di una lettura: oltre, la voce non finirebbe mai. */
+const CLIPS_MAX = 60;
 export const settle = () => new Promise((resolve) => setImmediate(resolve));
 const SETTINGS = { mode: "dialogue", pause_ms: 700, voice: null, rate: 100, interrupt: true, global_shortcut: false };
 
@@ -181,7 +183,7 @@ export async function talk({
     },
     /** Si sente tutto fino in fondo, e la stanza torna zitta. */
     async listenAll() {
-      for (let i = 0; i < 20 && shown.phase === "speaking"; i++) await api.endClip();
+      for (let i = 0; i < CLIPS_MAX && shown.phase === "speaking"; i++) await api.endClip();
       await time.advance(ROOM_TAIL_MS);
       await settle();
     },

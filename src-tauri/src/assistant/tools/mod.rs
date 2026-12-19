@@ -13,7 +13,7 @@ mod read;
 use super::decisions::Decision;
 use super::port::AssistantPort;
 use crate::automation::AssistantTool;
-use crate::validate::{is_deceptive, req_text};
+use crate::validate::{req_text, visible_text};
 use serde_json::{json, Map, Value};
 
 /// Caratteri di un nome cercato.
@@ -137,13 +137,7 @@ impl<'a> Params<'a> {
     /// Il testo da mandare, com'e' mostrato: senza caratteri che non si vedono.
     fn text(&self) -> Result<Option<String>, String> {
         let Some(text) = self.word("text")? else { return Ok(None) };
-        let visible: String = text
-            .replace("\r\n", "\n")
-            .chars()
-            .map(|c| if c == '\t' { ' ' } else { c })
-            .filter(|c| *c == '\n' || !is_deceptive(*c))
-            .collect();
-        req_text("text", &visible, MESSAGE_MAX).map(Some)
+        req_text("text", &visible_text(text), MESSAGE_MAX).map(Some)
     }
 
     fn required_text(&self) -> Result<String, String> {

@@ -41,6 +41,12 @@ impl Requests {
         self.0.iter().any(|p| p.expires_at > now && p.decision == *decision && p.seen == seen)
     }
 
+    /// Toglie la richiesta ancora aperta di cui `decision` prende il posto.
+    pub fn take_replaced(&mut self, decision: &Decision, now: i64) -> Option<Pending> {
+        let at = self.0.iter().position(|p| p.expires_at > now && decision.replaces(&p.decision))?;
+        Some(self.0.swap_remove(at))
+    }
+
     pub fn add(&mut self, pending: Pending) {
         self.0.push(pending);
     }
@@ -64,6 +70,7 @@ impl Requests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assistant::decisions::ProposalChoice;
 
     fn pending(id: &str, expires_at: i64) -> Pending {
         let decision = Decision::ResumeQueue { workspace_id: id.into() };
@@ -95,6 +102,20 @@ mod tests {
         assert!(requests.already_open(&decision, "visto", 50));
         assert!(!requests.already_open(&decision, "cambiato", 50));
         assert!(!requests.already_open(&decision, "visto", 100));
+    }
+
+    #[test]
+    fn a_proposal_has_one_open_decision() {
+        let decide = |id: &str, choice| Decision::DecideProposal { workspace_id: "w".into(), id: id.into(), choice };
+        let mut requests = Requests::default();
+        requests.add(pending("1", 100));
+        requests.add(Pending { decision: decide("p1", ProposalChoice::Accept), ..pending("2", 100) });
+        let discard = decide("p1", ProposalChoice::Discard);
+        assert_eq!(requests.take_replaced(&decide("p2", ProposalChoice::Discard), 0), None);
+        assert_eq!(requests.take_replaced(&pending("1", 0).decision, 0), None);
+        assert_eq!(requests.take_replaced(&discard, 100), None, "scaduta");
+        assert_eq!(requests.take_replaced(&discard, 0).map(|p| p.id), Some("2".into()));
+        assert_eq!(requests.take("2", 0), Taken::Unknown);
     }
 
     #[test]

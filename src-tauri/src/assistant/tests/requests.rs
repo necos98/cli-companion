@@ -5,7 +5,7 @@ use crate::assistant::requests::{OPEN_MAX, REQUEST_TTL_MS};
 use crate::assistant::testing::{answering, Stage};
 use crate::assistant::ui::AssistantUiAction;
 use crate::automation::{AnswerError, AssistantTool};
-use crate::board::{AgentGate, Board, Proposal, TaskQuestion, TaskSpec, TaskState, WorkerActivity};
+use crate::board::{AgentGate, Board, TaskQuestion, TaskState, WorkerActivity};
 use crate::chat::{Reading, SessionActivity};
 use crate::control::testing::{board_view, live, put_task, SESSIONS_WORKSPACE};
 use serde_json::json;
@@ -28,19 +28,14 @@ fn replied(stage: &Stage) -> Vec<String> {
     stage.app.control.replied.lock().unwrap().clone()
 }
 
-fn settled(stage: &Stage) -> Settled {
+pub(super) fn settled(stage: &Stage) -> Settled {
     stage.requests()[0].1
 }
 
-fn show_board(stage: &Stage, edit: impl FnOnce(&mut Board)) {
+pub(super) fn show_board(stage: &Stage, edit: impl FnOnce(&mut Board)) {
     let mut board = Board::new(SESSIONS_WORKSPACE);
     edit(&mut board);
     stage.app.control.show("Alfa", board_view(&board));
-}
-
-fn proposal(id: &str, title: &str) -> Proposal {
-    let task = TaskSpec { id: "n1".into(), title: title.into(), task: "Cosa fare".into(), ..TaskSpec::default() };
-    Proposal { id: id.into(), source_tab: "tab".into(), source_task: None, created_at: 0, tasks: vec![task] }
 }
 
 #[test]
@@ -197,28 +192,6 @@ fn a_queue_resumes_after_the_confirmation_and_only_if_it_is_still_the_same() {
     changed.service.confirm(&id).unwrap();
     assert_eq!(settled(&changed), Settled::Outdated);
     assert!(changed.app.control.decided().is_empty());
-}
-
-#[test]
-fn a_proposal_is_decided_as_it_was_read() {
-    for (decision, expected) in [
-        ("accept", "proposal ws-1/p1 accept=true standby=false"),
-        ("accept_standby", "proposal ws-1/p1 accept=true standby=true"),
-        ("discard", "proposal ws-1/p1 accept=false standby=false"),
-    ] {
-        let stage = answering();
-        show_board(&stage, |board| board.proposals.push(proposal("p1", "Primo")));
-        stage.call(AssistantTool::DecideProposal, json!({ "decision": decision })).unwrap();
-        assert!(stage.app.control.decided().is_empty());
-        stage.service.confirm(&stage.requests()[0].0).unwrap();
-        assert_eq!(stage.app.control.decided(), [expected]);
-    }
-    let stage = answering();
-    show_board(&stage, |board| board.proposals.push(proposal("p1", "Primo")));
-    stage.call(AssistantTool::DecideProposal, json!({ "decision": "accept" })).unwrap();
-    show_board(&stage, |board| board.proposals.push(proposal("p1", "Cambiato")));
-    stage.service.confirm(&stage.requests()[0].0).unwrap();
-    assert!(stage.app.control.decided().is_empty() && settled(&stage) == Settled::Outdated);
 }
 
 #[test]

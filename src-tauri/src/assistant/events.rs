@@ -82,6 +82,20 @@ pub struct AssistantRequest {
     pub context: Option<String>,
     /// Cio' che parte, parola per parola.
     pub content: Option<String>,
+    /// Solo per la decisione su una proposta di task: cosa ne sente l'utente. Se c'e', a voce si
+    /// conferma dopo i titoli e le sintesi, senza la lettura di `content`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub proposed_tasks: Option<Vec<AssistantProposedTask>>,
+}
+
+/// Un task di una proposta, come lo sente chi la decide a voce.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct AssistantProposedTask {
+    pub title: String,
+    /// Cosa fara', in una o due frasi; `None` se la specifica non lo dice, o se i task sono troppi.
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
