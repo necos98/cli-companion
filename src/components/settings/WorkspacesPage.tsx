@@ -1,9 +1,8 @@
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Button } from "../ui/button";
-import { api } from "../../lib/tauri";
 import type { Workspace } from "../../lib/tauri";
-import { removeWorkspace, workspaceUpdated } from "../../app/actions/workspaces";
+import { removeWorkspace, restoreWorkspace } from "../../app/actions/workspaces";
 import { trackSave } from "../../app/actions/settingsSave";
 import { errorMessage } from "../../lib/errors";
 import { settingsWorkspaces } from "../../lib/settingsWorkspaces";
@@ -31,7 +30,7 @@ export default function WorkspacesPage() {
 
   const restore = (id: string) => {
     setConfirmingId(null);
-    void trackSave("ripristino del workspace", async () => workspaceUpdated(await api.setWorkspaceArchived(id, false)));
+    void trackSave("ripristino del workspace", () => restoreWorkspace(id));
   };
 
   const remove = async (id: string) => {

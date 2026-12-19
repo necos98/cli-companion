@@ -44,8 +44,9 @@ long-running team around your repositories:
   workers use the workspace permission policy.
 - **Assistant** (optional, with Claude Code) — press <kbd>Ctrl+Shift+A</kbd> on any page and ask in your own words:
   what is waiting for you, how the last task went, open a project, pause a queue. Writing to an agent, answering it,
-  starting a session, resuming a queue or deciding a proposal only happens after you confirm the exact text and
-  recipient. It has no shell or file access. Questions and what it reads to answer go to the agent's service and
+  starting a session, resuming a queue, deciding a proposal or restoring an archived workspace only happens after you
+  confirm the exact text and recipient. It can tell you which workspaces are archived and bring one back, not archive
+  or remove one. It has no shell or file access. Questions and what it reads to answer go to the agent's service and
   consume your plan, so it starts only with your consent; the conversation stays in memory.
 - **Talk to the assistant** (Windows) — press **Parla** in the assistant's panel, or <kbd>Ctrl+Shift+Space</kbd> anywhere in
   the app, then speak and listen by turns without touching anything. Talk over an answer to stop it. Before writing to

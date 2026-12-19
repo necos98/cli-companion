@@ -59,6 +59,11 @@ pub fn resume(app: &dyn AssistantPort, workspace: Option<&str>) -> Step<Outcome>
     Ok(Outcome::Ask(Decision::ResumeQueue { workspace_id: board.view.workspace_id }))
 }
 
+pub fn restore(app: &dyn AssistantPort, workspace: Option<&str>) -> Step<Outcome> {
+    let board = lookup::archived(app, workspace)?;
+    Ok(Outcome::Ask(Decision::RestoreWorkspace { workspace_id: board.view.workspace_id }))
+}
+
 /// La coda detta dall'utente o, se non ne ha detta una, l'unica a cui si applica.
 fn queue(
     app: &dyn AssistantPort,

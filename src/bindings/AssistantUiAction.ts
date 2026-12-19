@@ -3,4 +3,4 @@ import type { AssistantLaunch } from "./AssistantLaunch";
 import type { AssistantLaunchPlan } from "./AssistantLaunchPlan";
 import type { AssistantPlace } from "./AssistantPlace";
 
-export type AssistantUiAction = { "kind": "go", place: AssistantPlace, } | { "kind": "list-waiting" } | { "kind": "plan-launch", workspace_id: string, launch: AssistantLaunch, } | { "kind": "open", workspace_id: string, launch: AssistantLaunch, plan: AssistantLaunchPlan, text: string | null, };
+export type AssistantUiAction = { "kind": "go", place: AssistantPlace, } | { "kind": "list-waiting" } | { "kind": "plan-launch", workspace_id: string, launch: AssistantLaunch, } | { "kind": "open", workspace_id: string, launch: AssistantLaunch, plan: AssistantLaunchPlan, text: string | null, } | { "kind": "restore-workspace", workspace_id: string, };

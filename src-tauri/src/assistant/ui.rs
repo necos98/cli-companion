@@ -1,5 +1,6 @@
 //! Cio' che solo l'interfaccia sa fare: spostarsi, dire cosa aspetta l'utente, aprire una
-//! sessione. Il backend chiede con un evento e aspetta l'esito vero, con un limite di tempo.
+//! sessione. Da qui passa anche il ripristino di un workspace, perche' l'elenco mostrato si aggiorni subito.
+//! Il backend chiede con un evento e aspetta l'esito vero, con un limite di tempo.
 
 use super::lock;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,9 @@ use ts_rs::TS;
 const QUICK_TIMEOUT: Duration = Duration::from_secs(8);
 /// Aprire una sessione e scriverle aspetta l'avvio dell'agente.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(90);
+/// Ripristinare un workspace aspetta il salvataggio e un giro dello scheduler: scritture su disco e lock, senza git ne'
+/// avvii di processi, che partono dopo. Di solito e' un attimo; il margine evita di dire fallito un ripristino lento.
+const RESTORE_TIMEOUT: Duration = Duration::from_secs(60);
 const NO_REPLY: &str = "L'interfaccia non ha risposto in tempo.";
 
 /// Dove andare.
@@ -89,6 +93,10 @@ pub enum AssistantUiAction {
         plan: AssistantLaunchPlan,
         text: Option<String>,
     },
+    /// Riporta fra gli attivi un workspace archiviato, senza cambiare pagina.
+    RestoreWorkspace {
+        workspace_id: String,
+    },
 }
 
 /// Payload di `assistant-ui-request`.
@@ -135,6 +143,7 @@ impl AssistantUiAction {
     fn timeout(&self) -> Duration {
         match self {
             Self::Open { .. } => OPEN_TIMEOUT,
+            Self::RestoreWorkspace { .. } => RESTORE_TIMEOUT,
             Self::Go { .. } | Self::ListWaiting | Self::PlanLaunch { .. } => QUICK_TIMEOUT,
         }
     }

@@ -10,7 +10,7 @@
 //! - `prompt`: cosa legge il modello; `problems`: i problemi detti all'utente.
 //!
 //! Sopra la porta (`port`), con un'app finta nei test:
-//! - `tools`: gli strumenti; `decisions`: le azioni da confermare;
+//! - `tools`: gli strumenti; `decisions`: le azioni da confermare; `restore`: quella sui workspace archiviati;
 //! - `service`, `state`: domande e risposte; `session`: la vita del processo;
 //! - `desk`: le chiamate del modello e le conferme dell'utente;
 //! - `announce`: le proposte che l'app annuncia da sola a chi sta parlando con l'assistente.
@@ -31,6 +31,7 @@ mod problems;
 mod process;
 mod prompt;
 mod requests;
+mod restore;
 mod service;
 mod session;
 mod settings;

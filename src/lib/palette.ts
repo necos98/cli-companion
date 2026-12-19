@@ -18,6 +18,19 @@ export interface PaletteEntry {
   keywords?: string;
 }
 
+/** La voce che porta agli archiviati, dove si ripristinano: solo se ce n'è almeno uno. */
+export function archivedEntries(workspaces: readonly { archived?: boolean }[]): PaletteEntry[] {
+  if (!workspaces.some((ws) => ws.archived)) return [];
+  return [
+    {
+      id: "restore-ws",
+      group: "Azioni",
+      label: "Ripristina un workspace archiviato",
+      keywords: "archivio archiviati riattiva",
+    },
+  ];
+}
+
 /** Quante voci mostra al massimo la lista. */
 export const PALETTE_MAX = 40;
 

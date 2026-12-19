@@ -134,7 +134,7 @@ const ASKERS: &[Role] = &[Role::Worker, Role::Planner];
 const ASSISTANT_ONLY: &[Role] = &[Role::Assistant];
 
 impl Method {
-    pub const ALL: [Method; 36] = [
+    pub const ALL: [Method; 37] = [
         Method::Whoami,
         Method::GetTask,
         Method::CompleteTask,
@@ -166,6 +166,7 @@ impl Method {
         Method::Assistant(AssistantTool::InterruptSession),
         Method::Assistant(AssistantTool::PauseQueue),
         Method::Assistant(AssistantTool::ResumeQueue),
+        Method::Assistant(AssistantTool::RestoreWorkspace),
         Method::Assistant(AssistantTool::SendMessage),
         Method::Assistant(AssistantTool::AnswerQuestion),
         Method::Assistant(AssistantTool::DecideProposal),

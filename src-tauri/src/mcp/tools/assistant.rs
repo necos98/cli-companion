@@ -100,6 +100,11 @@ fn definition(which: AssistantTool) -> Value {
             json!({ "workspace": name("Workspace name as the user said it. Omit if the user named none.") }),
             &[],
         ),
+        AssistantTool::RestoreWorkspace => define(
+            &format!("Ask to bring an archived workspace back among the active ones. {CONFIRMED}"),
+            json!({ "workspace": name("Name as the user said it, or id. Omit if none was named.") }),
+            &[],
+        ),
         AssistantTool::SendMessage => define(
             &format!("Ask to write a message to a session's agent. {CONFIRMED}"),
             json!({
@@ -154,8 +159,8 @@ fn definition(which: AssistantTool) -> Value {
 mod tests {
     use super::*;
 
-    /// Le definizioni viaggiano con ogni domanda: restano corte (misurate 7_321).
-    const ASSISTANT_TOOLS_CEILING: usize = 7_600;
+    /// Le definizioni viaggiano con ogni domanda: restano corte (misurate 7_896).
+    const ASSISTANT_TOOLS_CEILING: usize = 7_900;
 
     #[test]
     fn size_budget_of_the_assistant_tools() {
@@ -166,7 +171,11 @@ mod tests {
     #[test]
     fn no_tool_lets_the_model_confirm_or_decide_permissions() {
         for tool in assistant_tools() {
-            let text = tool.to_string().to_lowercase();
+            let mut text = tool.to_string().to_lowercase();
+            if tool["name"] == AssistantTool::RestoreWorkspace.name() {
+                // Dice com'e' il workspace da ripristinare, non che lo si puo' archiviare.
+                text = text.replace("archived", "");
+            }
             assert!(tool["inputSchema"]["properties"].get("confirm").is_none(), "{text}");
             for word in ["approve", "trust", "delete", "archive"] {
                 assert!(!text.contains(word), "{word}: {text}");
@@ -177,7 +186,9 @@ mod tests {
     #[test]
     fn every_tool_that_acts_on_an_agent_says_that_the_user_confirms() {
         use AssistantTool::*;
-        for which in [ResumeQueue, SendMessage, AnswerQuestion, DecideProposal, OpenSession, OpenIntake] {
+        for which in
+            [ResumeQueue, RestoreWorkspace, SendMessage, AnswerQuestion, DecideProposal, OpenSession, OpenIntake]
+        {
             let description = definition(which)["description"].as_str().unwrap().to_string();
             assert!(description.ends_with(CONFIRMED), "{}", which.name());
         }

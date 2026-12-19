@@ -68,6 +68,7 @@ pub fn label(tool: AssistantTool) -> &'static str {
         AssistantTool::InterruptSession => "Interrompo la sessione",
         AssistantTool::PauseQueue => "Metto in pausa la coda",
         AssistantTool::ResumeQueue => "Preparo la ripresa della coda",
+        AssistantTool::RestoreWorkspace => "Preparo il ripristino",
         AssistantTool::SendMessage => "Preparo il messaggio",
         AssistantTool::AnswerQuestion => "Preparo la risposta",
         AssistantTool::DecideProposal => "Preparo la decisione",
@@ -90,6 +91,7 @@ pub fn run(app: &dyn AssistantPort, tool: AssistantTool, params: &Value) -> Resu
         AssistantTool::InterruptSession => act::interrupt(app, params.name("workspace")?, params.name("session")?),
         AssistantTool::PauseQueue => act::pause(app, params.name("workspace")?),
         AssistantTool::ResumeQueue => act::resume(app, params.name("workspace")?),
+        AssistantTool::RestoreWorkspace => act::restore(app, params.name("workspace")?),
         AssistantTool::SendMessage => {
             act::send(app, params.name("workspace")?, params.name("session")?, params.required_text()?)
         }

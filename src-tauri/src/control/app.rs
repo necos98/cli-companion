@@ -14,6 +14,13 @@ impl TauriControl {
         self.0.state::<WorkspaceStore>().all().into_iter().filter(|ws| !ws.archived)
     }
 
+    /// Le code dei workspace archiviati, nell'ordine dell'elenco. Non fa parte di `AppControl`: chi comanda code e
+    /// sessioni non li vede.
+    pub fn archived_boards(&self) -> Vec<WorkspaceBoard> {
+        let all = self.0.state::<WorkspaceStore>().all();
+        all.iter().filter(|ws| ws.archived).filter_map(|ws| self.workspace_board(ws)).collect()
+    }
+
     /// `None` se il workspace e' stato tolto nel frattempo.
     pub fn workspace_board(&self, ws: &Workspace) -> Option<WorkspaceBoard> {
         let view = self.0.state::<AutomationState>().view(&TauriHost(self.0.clone()), &ws.id).ok()?;

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { PALETTE_MAX, filterPalette, movePaletteIndex } from "../src/lib/palette.ts";
+import { PALETTE_MAX, archivedEntries, filterPalette, movePaletteIndex } from "../src/lib/palette.ts";
 import { workspaceFolderPath } from "../src/lib/platform.ts";
 
 const entry = (id, group, label, extra = {}) => ({ id, group, label, ...extra });
@@ -52,6 +52,21 @@ describe("palette: filtro", () => {
   it("al massimo PALETTE_MAX voci", () => {
     const many = Array.from({ length: PALETTE_MAX + 10 }, (_, i) => entry(`s${i}`, "Sessioni", `sessione ${i}`));
     assert.equal(filterPalette(many, "").length, PALETTE_MAX);
+  });
+});
+
+describe("palette: workspace archiviati", () => {
+  it("una sola voce, trovabile, solo se c'è almeno un archiviato", () => {
+    assert.deepEqual(archivedEntries([]), []);
+    assert.deepEqual(archivedEntries([{ archived: false }]), []);
+    const entries = archivedEntries([{ archived: true }, { archived: false }, { archived: true }]);
+    assert.deepEqual(
+      entries.map((e) => e.label),
+      ["Ripristina un workspace archiviato"],
+    );
+    for (const query of ["ripristina", "archiviati", "riattiva workspace"]) {
+      assert.deepEqual(filterPalette([...ENTRIES, ...entries], query), entries, query);
+    }
   });
 });
 

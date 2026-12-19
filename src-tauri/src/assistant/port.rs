@@ -6,7 +6,7 @@ use super::ui::{AssistantUiAction, AssistantUiReply};
 use crate::agents::AssistantRuntime;
 use crate::automation::SessionCredential;
 use crate::chat::{OpenSession, Reading};
-use crate::control::AppControl;
+use crate::control::{AppControl, WorkspaceBoard};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
@@ -52,6 +52,9 @@ pub trait AssistantPort: AppControl {
     /// L'eseguibile dell'app.
     fn exe(&self) -> Result<String, String>;
     fn spawn(&self, command: Command) -> Result<Arc<dyn AssistantProcess>, String>;
+
+    /// I workspace archiviati, con la loro coda ferma: `boards` e `board` non li danno.
+    fn archived_boards(&self) -> Vec<WorkspaceBoard>;
 
     /// La conversazione di una sessione com'e' adesso.
     fn read_session(&self, session: &OpenSession) -> Result<Reading, String>;

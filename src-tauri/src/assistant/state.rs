@@ -65,6 +65,8 @@ pub struct Question {
     pub origin: AssistantOrigin,
     /// I nomi di workspace a cui somigliano le parole sentite.
     pub heard: Vec<Heard>,
+    /// Lo stesso, fra i workspace archiviati.
+    pub heard_archived: Vec<Heard>,
 }
 
 /// Una domanda e la sua risposta.

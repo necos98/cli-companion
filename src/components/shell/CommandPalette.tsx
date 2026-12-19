@@ -11,6 +11,7 @@ import {
   openSettings,
   openTransferSettings,
   openWorkspaceSettings,
+  openWorkspaceListSettings,
 } from "../../app/actions/settings";
 import { spawnTab } from "../../app/actions/tabs";
 import {
@@ -27,7 +28,7 @@ import { storeBoard } from "../../app/boards";
 import { useStore } from "../../hooks/useStore";
 import { useHeadroomEnabled } from "../../hooks/useView";
 import { report } from "../../lib/errors";
-import { filterPalette, movePaletteIndex } from "../../lib/palette";
+import { archivedEntries, filterPalette, movePaletteIndex } from "../../lib/palette";
 import type { PaletteEntry } from "../../lib/palette";
 import { OPEN_IN_FILE_MANAGER } from "../../lib/platform";
 import { api } from "../../lib/tauri";
@@ -118,6 +119,7 @@ function buildItems(headroom: boolean): PaletteItem[] {
       run: openTransferSettings,
     },
     { id: "add-ws", group: "Azioni", label: "Aggiungi workspace", run: openAddWorkspace },
+    ...archivedEntries(workspacesStore.getState().list).map((entry) => ({ ...entry, run: openWorkspaceListSettings })),
   );
   if (ws) {
     items.push({

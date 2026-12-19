@@ -19,6 +19,11 @@ export function openAgentSettings(): void {
   uiStore.openSettings("agents");
 }
 
+/** Impostazioni sulla pagina dei workspace (tutti, archiviati compresi). */
+export function openWorkspaceListSettings(): void {
+  uiStore.openSettings("workspaces");
+}
+
 /** Impostazioni sulla pagina per esportare e importare la configurazione. */
 export function openTransferSettings(): void {
   uiStore.openSettings("transfer");

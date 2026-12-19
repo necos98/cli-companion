@@ -4,4 +4,5 @@ mod announcements;
 mod conversation;
 mod proposals;
 mod requests;
+mod restore;
 mod tools;
