@@ -123,7 +123,7 @@ pub fn transcribe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dictation::testing::TempDir;
+    use crate::packages::testing::TempDir;
 
     #[test]
     fn half_of_the_cores_at_most_four() {

@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { ArrowUp, Square } from "lucide-react";
-import { askAssistant, interruptAssistant } from "../../app/actions/assistant";
+import { interruptAssistant } from "../../app/actions/assistant";
+import { sendDraft } from "../../app/actions/voice";
 import { QUESTION_MAX, isAnswering } from "../../lib/assistant";
 import { useStore } from "../../hooks/useStore";
 import type { AssistantPhase } from "../../bindings/AssistantPhase";
 import { assistantStore } from "../../stores/assistant";
+import { voiceStore } from "../../stores/voice";
 import { Button } from "../ui/button";
 
 /** Altezza massima del campo (px): oltre, scorre. */
@@ -18,7 +20,10 @@ export default function AssistantComposer({ phase }: { phase: AssistantPhase }) 
   const answering = isAnswering(phase);
   const canSend = !answering && draft.trim() !== "";
 
-  useEffect(() => input.current?.focus(), []);
+  const correcting = useStore(voiceStore, (s) => s.phase === "correcting");
+
+  // All'apertura, e quando una frase capita male torna qui da correggere.
+  useEffect(() => input.current?.focus(), [correcting]);
   useEffect(() => {
     const el = input.current;
     if (!el) return;
@@ -27,7 +32,7 @@ export default function AssistantComposer({ phase }: { phase: AssistantPhase }) 
   }, [draft]);
 
   const send = () => {
-    if (canSend) void askAssistant(draft);
+    if (canSend) void sendDraft(draft);
   };
 
   const interrupt = () => {

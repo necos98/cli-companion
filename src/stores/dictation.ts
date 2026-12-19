@@ -3,7 +3,7 @@
 // l'installazione. Funzioni pure + archivio. Il testo dettato non passa di qui.
 
 import { createStore } from "../lib/store.ts";
-import type { DictationInstallProgress } from "../bindings/DictationInstallProgress.ts";
+import type { InstallProgress } from "../bindings/InstallProgress.ts";
 import type { DictationModel } from "../bindings/DictationModel.ts";
 import type { DictationStatus } from "../bindings/DictationStatus.ts";
 
@@ -18,7 +18,7 @@ export type DictationPhase =
 export interface DictationInstall {
   model: DictationModel;
   /** `null` finché il backend non manda il primo avanzamento. */
-  progress: DictationInstallProgress | null;
+  progress: InstallProgress | null;
 }
 
 export interface DictationState {
@@ -69,7 +69,7 @@ export function installStarted(s: DictationState, model: DictationModel): Dictat
 }
 
 /** Un avanzamento arrivato dopo la fine non riapre l'installazione. */
-export function installAdvanced(s: DictationState, progress: DictationInstallProgress): DictationState {
+export function installAdvanced(s: DictationState, progress: InstallProgress): DictationState {
   return s.install ? { ...s, install: { ...s.install, progress } } : s;
 }
 
@@ -88,7 +88,7 @@ export function createDictationStore() {
     failed: (tabId: string, message: string) => store.update((s) => dictationFailed(s, tabId, message)),
     problemDismissed: (tabId: string) => store.update((s) => problemDismissed(s, tabId)),
     installStarted: (model: DictationModel) => store.update((s) => installStarted(s, model)),
-    installAdvanced: (progress: DictationInstallProgress) => store.update((s) => installAdvanced(s, progress)),
+    installAdvanced: (progress: InstallProgress) => store.update((s) => installAdvanced(s, progress)),
     installEnded: (error: string | null) => store.update((s) => installEnded(s, error)),
   };
 }

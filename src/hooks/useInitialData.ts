@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { refreshDictationStatus } from "../app/actions/dictation";
+import { refreshVoiceStatus } from "../app/actions/voice";
 import { loadHeadroomSettings } from "../app/actions/headroom";
 import { loadNotifySounds } from "../app/actions/notifySounds";
 import { api } from "../lib/tauri";
@@ -50,6 +51,9 @@ export function useInitialData(): void {
 
   // Dettatura: se qui funziona e cosa è installato (il microfono del composer).
   useEffect(refreshDictationStatus, []);
+
+  // Conversazione a voce: se qui funziona e come si avvia.
+  useEffect(refreshVoiceStatus, []);
 
   // Versione dell'app (footer della sidebar).
   useEffect(() => {

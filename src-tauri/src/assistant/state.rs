@@ -1,5 +1,7 @@
 //! Lo stato dell'assistente: la sessione, la risposta in corso, le richieste aperte.
 
+use super::events::AssistantOrigin;
+use super::names::Heard;
 use super::port::{Agent, AssistantProcess};
 use super::requests::Requests;
 use crate::automation::SessionCredential;
@@ -20,7 +22,7 @@ pub struct State {
     /// Cresce a ogni uso: un'attesa di inattivita' vale solo se non e' cambiato.
     pub uses: u64,
     /// La domanda rimasta senza risposta per un problema, da rifare con "Riprova".
-    pub unanswered: Option<String>,
+    pub unanswered: Option<Question>,
     pub requests: Requests,
     /// Com'e' finita ogni richiesta dopo l'ultima domanda, per il modello.
     notes: Vec<String>,
@@ -56,10 +58,19 @@ impl Session {
     }
 }
 
+/// Una domanda, con cio' che il modello deve sapere oltre al testo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub text: String,
+    pub origin: AssistantOrigin,
+    /// I nomi di workspace a cui somigliano le parole sentite.
+    pub heard: Vec<Heard>,
+}
+
 /// Una domanda e la sua risposta.
 pub struct Turn {
     pub id: u64,
-    pub question: String,
+    pub question: Question,
     pub sent: bool,
     /// L'elemento della conversazione che sta crescendo.
     pub answer: Option<String>,
@@ -93,7 +104,7 @@ impl State {
         }
     }
 
-    pub fn open_turn(&mut self, question: String) -> u64 {
+    pub fn open_turn(&mut self, question: Question) -> u64 {
         self.last_turn += 1;
         self.uses += 1;
         self.unanswered = None;

@@ -1,4 +1,4 @@
-//! Lavori lunghi annullabili, uno per posto: l'installazione e la trascrizione.
+//! Lavori lunghi annullabili, uno per posto: un'installazione, una trascrizione.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -19,7 +19,7 @@ impl CancelToken {
 
 /// Posto per un solo lavoro alla volta.
 #[derive(Debug, Default)]
-pub struct JobSlot(Mutex<Option<CancelToken>>);
+pub(crate) struct JobSlot(Mutex<Option<CancelToken>>);
 
 impl JobSlot {
     fn lock(&self) -> MutexGuard<'_, Option<CancelToken>> {
@@ -64,7 +64,7 @@ impl JobSlot {
 
 /// Un lavoro in corso: libera il posto quando finisce, comunque finisca.
 #[derive(Debug)]
-pub struct Job<'a> {
+pub(crate) struct Job<'a> {
     slot: &'a JobSlot,
     token: CancelToken,
 }

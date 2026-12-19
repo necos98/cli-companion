@@ -2,10 +2,12 @@ import { useEffect } from "react";
 import { toggleAssistant } from "../app/actions/assistant";
 import { stepDashboardPane } from "../app/actions/dashboard";
 import { toggleMaximizeActivePane, toggleManager } from "../app/actions/view";
+import { pressVoice, releaseVoice } from "../app/actions/voice";
 import { layoutStore, viewWorkspaceId } from "../stores/layout";
 import { navStore } from "../stores/nav";
 import { modalOpen, uiStore } from "../stores/ui";
 import { dashboardShown } from "../stores/view";
+import { voiceStore } from "../stores/voice";
 
 /** Ctrl+Maiusc+<key> senza altri modificatori. */
 function isChord(e: KeyboardEvent, key: string): boolean {
@@ -61,12 +63,40 @@ function onToggleAssistantKey(e: KeyboardEvent): void {
 }
 
 /**
- * Scorciatoie globali: Ctrl+Maiusc+B (sezione Task), +M (massimizza), +A (assistente), +PagGiù e +PagSu (dashboard dei
- * terminali).
+ * Ctrl+Maiusc+Spazio: avvia o chiude la conversazione a voce, da ogni pagina. Con "Tieni premuto per parlare" ascolta
+ * finché non si rilascia lo spazio. La stessa combinazione, se l'utente vuole, vale con l'app in secondo piano.
+ */
+function onVoiceKey(e: KeyboardEvent): void {
+  if (!isChord(e, " ")) return;
+  // Un dialogo aperto non impedisce di spegnere il microfono.
+  if (modalOpen(uiStore.getState()) && voiceStore.getState().phase === "off") return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) pressVoice();
+}
+
+/** Rilasciare lo spazio, o lasciare la finestra, finisce la frase. */
+function watchVoiceRelease(): () => void {
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === " ") releaseVoice();
+  };
+  window.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("blur", releaseVoice);
+  return () => {
+    window.removeEventListener("keyup", onKeyUp, true);
+    window.removeEventListener("blur", releaseVoice);
+  };
+}
+
+/**
+ * Scorciatoie globali: Ctrl+Maiusc+B (sezione Task), +M (massimizza), +A (assistente), +Spazio (conversazione a voce),
+ * +PagGiù e +PagSu (dashboard dei terminali).
  */
 export function useShortcuts(): void {
   useCaptureShortcut(onToggleManagerKey);
   useCaptureShortcut(onToggleMaximizeKey);
   useCaptureShortcut(onStepPaneKey);
   useCaptureShortcut(onToggleAssistantKey);
+  useCaptureShortcut(onVoiceKey);
+  useEffect(watchVoiceRelease, []);
 }

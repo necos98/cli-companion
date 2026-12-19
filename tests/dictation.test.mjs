@@ -107,6 +107,8 @@ describe("dettatura: installazione e pulsante", () => {
   it("è fermo se detta un altro tab, se il microfono è in uso o se non si può scrivere", () => {
     assert.equal(button({ phase: { kind: "transcribing", tabId: "b" } }).disabled, true);
     assert.equal(button({ microphoneBusy: true }).disabled, true);
+    const conversing = button({ microphoneBusy: true, conversing: true });
+    assert.ok(conversing.disabled && conversing.title.includes("conversazione con l'assistente"), conversing.title);
     assert.equal(button({ writable: false }).disabled, true);
   });
 

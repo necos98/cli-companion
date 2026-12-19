@@ -1,8 +1,20 @@
 //! Cio' che l'interfaccia vede della conversazione: gli elementi e i cambiamenti. Una voce
 //! che ascolta la stessa conversazione usa gli stessi eventi.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+/// Come e' arrivata una domanda.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AssistantOrigin {
+    Typed,
+    /// Detta a voce e trascritta: qualche parola puo' essere sbagliata.
+    Spoken,
+    /// Scritta al posto di quella appena detta, capita male.
+    Corrected,
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]

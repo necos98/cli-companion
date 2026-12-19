@@ -76,6 +76,7 @@ pub(super) fn collect(
         notify_sounds: Some(state.notify_sounds),
         sounds: extras.sounds,
         dictation: Some(state.dictation),
+        voice: Some(state.voice),
         // L'eseguibile e' un percorso di questo PC.
         headroom: Some(HeadroomSettings { executable: String::new(), ..state.headroom }),
         search_folders: Some(state.search_folders),

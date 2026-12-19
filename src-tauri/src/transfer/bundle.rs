@@ -101,6 +101,7 @@ macro_rules! config_files {
             schedule: &crate::schedule::SCHEDULE_FILE,
             notify_sounds: notify_sounds::file(),
             dictation: crate::dictation::file(),
+            voice: crate::voice::file(),
             headroom: crate::headroom::json_store().file(),
             search_folders: &workspaces::SEARCH_FOLDERS_FILE,
         )
@@ -274,6 +275,7 @@ fn check_settings(config: &mut Config, notices: &mut Vec<String>) -> Result<(), 
         headroom.executable.clear();
         headroom.validate()?;
     }
+    config.voice = config.voice.take().map(crate::voice::VoiceSettings::normalized);
     if let Some(integrations) = &mut config.integrations {
         for id in integrations.enabled.iter().filter(|id| registry::find(id).is_err()) {
             notices.push(format!("L'agente “{}” non c'è in questa versione dell'app", clip(id)));

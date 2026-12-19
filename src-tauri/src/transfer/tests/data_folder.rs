@@ -73,7 +73,7 @@ fn the_export_holds_exactly_the_included_files() {
 #[test]
 fn account_data_and_histories_stay_here() {
     let excluded: HashSet<&str> = DATA_ENTRIES.iter().filter(|e| e.role == Role::Excluded).map(|e| e.name).collect();
-    for name in ["telegram.json", "session.json", "scrollback", "boards", "projects", "dictation"] {
+    for name in ["telegram.json", "session.json", "scrollback", "boards", "projects", "dictation", "voice"] {
         assert!(excluded.contains(name), "{name}");
     }
 }

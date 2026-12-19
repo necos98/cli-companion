@@ -1,60 +1,15 @@
-//! Cartelle temporanee e un catalogo finto per i test: nessuna rete e nessun motore vero.
+//! Un catalogo finto per i test: nessuna rete e nessun motore vero.
 
-use super::catalog::{Asset, Catalog, DictationModel, EngineFile};
+use super::catalog::{Catalog, DictationModel};
 use super::layout::Layout;
 use crate::net::DownloadError;
-use sha2::{Digest, Sha256};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use zip::write::SimpleFileOptions;
-
-/// Cartella temporanea che si elimina da sola.
-pub struct TempDir(PathBuf);
-
-impl TempDir {
-    pub fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("cc-dictation-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-pub fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, content) in entries {
-        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
-        zip.write_all(content).unwrap();
-    }
-    zip.finish().unwrap().into_inner()
-}
+use crate::packages::testing::{asset, fingerprint, zip_of};
+use crate::packages::{Asset, PackedFile};
+use std::path::Path;
 
 const ENGINE_FILES: [(&str, &[u8]); 2] = [("whisper-cli.exe", b"programma finto"), ("ggml.dll", b"libreria finta")];
 const BASE: &[u8] = b"modello base";
 const SMALL: &[u8] = b"modello small, piu' grande";
-
-/// Testo che vive quanto i test: il catalogo contiene solo riferimenti.
-fn leaked(text: String) -> &'static str {
-    Box::leak(text.into_boxed_str())
-}
-
-fn fingerprint(content: &[u8]) -> &'static str {
-    leaked(Sha256::digest(content).iter().map(|b| format!("{b:02x}")).collect())
-}
-
-fn asset(url: &'static str, content: &[u8]) -> Asset<'static> {
-    Asset { url, bytes: content.len() as u64, sha256: fingerprint(content) }
-}
 
 /// Un catalogo con due file del motore e due modelli di pochi byte.
 pub struct FakeCatalog {
@@ -68,7 +23,7 @@ impl FakeCatalog {
         let entries: Vec<(&str, &[u8])> =
             names.iter().zip(ENGINE_FILES).map(|(name, (_, content))| (name.as_str(), content)).collect();
         let archive = zip_of(&entries);
-        let files = ENGINE_FILES.map(|(name, content)| EngineFile { name, sha256: fingerprint(content) });
+        let files = ENGINE_FILES.map(|(name, content)| PackedFile { name, sha256: fingerprint(content) });
         let catalog = Catalog {
             engine_archive: asset("https://example.test/engine.zip", &archive),
             engine_prefix: "Release/",

@@ -1,0 +1,180 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { decisionOf, isEcho } from "../src/lib/voice/hearing.ts";
+import { levelOf, soundStart } from "../src/lib/voice/pcm.ts";
+import { CHECKING, createReader, openRequest, requestSpeech } from "../src/lib/voice/reader.ts";
+import { splitSentences } from "../src/lib/voice/sentences.ts";
+import { speakable } from "../src/lib/voice/speakable.ts";
+
+describe("testo adatto alla voce", () => {
+  const cases = [
+    ["Ho aperto **Panchina**: è _pronto_.", "Ho aperto Panchina: è pronto."],
+    ["Il file C:\\Projects\\cli-companion\\src\\main.rs è cambiato.", "Il file main.rs è cambiato."],
+    ["Guarda src/lib/voice/speakable.ts:12:3.", "Guarda speakable.ts."],
+    ["Vedi `src/lib/open_turn.rs` ora.", "Vedi open turn.rs ora."],
+    ["Chiama `open_turn()` due volte.", "Chiama open turn due volte."],
+    ["Commit 83b5f2a su https://github.com/x/y/pull/4 fatto.", "Commit un codice su un link fatto."],
+    ["Leggi [la guida](https://esempio.it/a).", "Leggi la guida."],
+    ["Sì e/o no.", "Sì e o no."],
+    ["Fatto ✅ 🎉", "Fatto"],
+    ["| Nome | Stato |\n|------|:----:|\n| Alfa | fermo |", "Nome, Stato, Alfa, fermo,"],
+    ["## Titolo\n- uno\n- due", "Titolo uno due"],
+    ["---", ""],
+    ["", ""],
+  ];
+  for (const [written, spoken] of cases) {
+    it(`"${written.slice(0, 40).replaceAll("\n", "⏎")}"`, () => assert.equal(speakable(written), spoken));
+  }
+
+  it("un blocco di codice non si legge, nemmeno se non è ancora chiuso", () => {
+    for (const code of ["Prova:\n```sh\nrm -rf x\n```\nFatto.", "Prova:\n```sh\nrm -rf x"]) {
+      const spoken = speakable(code);
+      assert.ok(spoken.includes("Il codice è nel pannello") && !spoken.includes("rm"), spoken);
+    }
+  });
+
+  it("numeri, orari e parole con il trattino restano come sono", () => {
+    const text = "Alle 10:30 la versione 1.5.0 di cli-companion aveva 12 task, il 40% in più.";
+    assert.equal(speakable(text), text);
+  });
+});
+
+describe("frasi di una risposta che arriva a pezzi", () => {
+  it("consegna ogni frase appena è finita, una volta sola", () => {
+    const text = "Ciao. Ci sono due task! Il primo è";
+    const first = splitSentences(text, 0, false);
+    assert.deepEqual(first.sentences, ["Ciao.", "Ci sono due task!"]);
+    const rest = splitSentences(`${text} fermo`, first.next, true);
+    assert.deepEqual(rest.sentences, ["Il primo è fermo"]);
+    assert.deepEqual(splitSentences(`${text} fermo`, rest.next, true).sentences, []);
+  });
+
+  it("un punto in fondo può essere l'inizio di un numero: si aspetta", () => {
+    assert.deepEqual(splitSentences("Versione 1.", 0, false).sentences, []);
+    assert.deepEqual(splitSentences("Versione 1.5 pronta.", 0, false).sentences, []);
+    assert.deepEqual(splitSentences("Versione 1.5 pronta.\n", 0, false).sentences, ["Versione 1.5 pronta."]);
+  });
+
+  it("abbreviazioni e numeri di elenco non chiudono la frase", () => {
+    assert.deepEqual(splitSentences("Un esempio, es. questo. Poi\n1. Primo punto\n", 0, false).sentences, [
+      "Un esempio, es. questo.",
+      "Poi",
+      "1. Primo punto",
+    ]);
+  });
+
+  it("un blocco di codice resta intero", () => {
+    const open = "```js\na. b. c\n\nd";
+    assert.deepEqual(splitSentences(open, 0, false).sentences, []);
+    assert.deepEqual(splitSentences(`${open}\n\`\`\`\nFine.`, 0, true).sentences, [`${open}\n\`\`\``, "Fine."]);
+  });
+
+  it("una frase lunghissima si spezza senza perdere parole", () => {
+    const long = Array.from({ length: 120 }, (_, i) => `parola${i}`).join(" ");
+    const { sentences } = splitSentences(long, 0, true);
+    assert.ok(sentences.length > 1 && sentences.every((s) => s.length <= 240));
+    assert.equal(sentences.join(" "), long);
+    assert.equal(splitSentences("x".repeat(600), 0, true).sentences.join(""), "x".repeat(600));
+  });
+});
+
+describe("ciò che si è sentito", () => {
+  it("solo le due parole esplicite decidono", () => {
+    assert.equal(decisionOf("Conferma."), "confirm");
+    assert.equal(decisionOf(" ANNULLA! "), "cancel");
+    for (const other of [
+      "Sì",
+      "ok",
+      "Confermo",
+      "non conferma",
+      "conferma tutto",
+      "Conferma, annulla",
+      "",
+      "toString",
+    ]) {
+      assert.equal(decisionOf(other), null, other);
+    }
+  });
+
+  it("riconosce la voce dell'assistente anche trascritta male, non una frase dell'utente", () => {
+    const spoken = "Ci sono due task in attesa. Il primo è di Panchina, il secondo di Gecoexpo.";
+    assert.equal(isEcho("sono due task in attesa il primo", spoken), true);
+    assert.equal(isEcho("il primo è di panchine il secondo di ge", spoken), true);
+    assert.equal(isEcho("Fermati, apri il secondo", spoken), false);
+    assert.equal(isEcho("Basta", spoken), false);
+    assert.equal(isEcho("...", spoken), false);
+  });
+});
+
+describe("campioni audio", () => {
+  it("il livello va da zero a uno", () => {
+    assert.equal(levelOf(new Int16Array(0)), 0);
+    assert.equal(levelOf(new Int16Array(512)), 0);
+    assert.equal(levelOf(new Int16Array(512).fill(32767)), 1);
+    const voice = levelOf(new Int16Array(512).fill(1000));
+    assert.ok(voice > 0.4 && voice < 0.8, String(voice));
+  });
+
+  it("salta il silenzio iniziale della voce, non l'attacco", () => {
+    const samples = new Float32Array(1600).fill(0.1, 800);
+    assert.ok(Math.abs(soundStart(samples, 16_000) - 0.04) < 1e-9);
+    assert.equal(soundStart(new Float32Array(100), 16_000), 0);
+    assert.equal(soundStart(new Float32Array(100).fill(0.5), 16_000), 0);
+  });
+});
+
+const REQUEST = { title: "Scrivi a una sessione", recipient: "Alfa", context: null, content: "Esegui i test." };
+const request = (state, outcome = null) => ({
+  kind: "request",
+  id: "r1",
+  request: REQUEST,
+  state,
+  outcome,
+  expires_at: 0,
+});
+const user = (id) => ({ kind: "user", id, text: "Domanda?" });
+const answer = (text, streaming, id = "a1") => ({ kind: "answer", id, text, streaming });
+const action = (id) => ({ kind: "action", id, label: "Legge", state: "running", detail: null });
+
+describe("cosa si legge della conversazione", () => {
+  it("ciò che c'era prima non si legge", () => {
+    const before = [user("u0"), answer("Vecchia risposta. ", false, "a0"), request("done", "Fatto.")];
+    assert.deepEqual(createReader(before).news(before), []);
+  });
+
+  it("legge le frasi nuove mentre arrivano, mai due volte", () => {
+    const reader = createReader([]);
+    assert.deepEqual(reader.news([user("u1"), answer("Uno. Du", true)]), ["Uno."]);
+    assert.deepEqual(reader.news([user("u1"), answer("Uno. Due. Tr", true)]), ["Due."]);
+    assert.deepEqual(reader.news([user("u1"), answer("Uno. Due. Tre", false)]), ["Tre"]);
+    assert.deepEqual(reader.news([user("u1"), answer("Uno. Due. Tre", false)]), []);
+  });
+
+  it("dice che controlla solo se non ha ancora detto nulla, una volta per domanda", () => {
+    const reader = createReader([]);
+    assert.deepEqual(reader.news([user("u1"), action("t1")]), [CHECKING]);
+    assert.deepEqual(reader.news([user("u1"), action("t1"), action("t2")]), []);
+    const second = [user("u1"), action("t1"), action("t2"), user("u2"), answer("Ora guardo. ", true), action("t3")];
+    assert.deepEqual(reader.news(second), ["Ora guardo."]);
+    assert.deepEqual(reader.news([...second, user("u3"), action("t4")]), [CHECKING]);
+  });
+
+  it("di una richiesta legge l'esito, quando c'è", () => {
+    const reader = createReader([]);
+    assert.deepEqual(reader.news([request("open")]), []);
+    assert.deepEqual(reader.news([request("running")]), []);
+    assert.deepEqual(reader.news([request("expired")]), ["Scaduta: non è stato fatto nulla."]);
+    assert.deepEqual(reader.news([request("expired")]), []);
+    assert.equal(openRequest([request("running")]), undefined);
+    assert.equal(openRequest([request("open")]).id, "r1");
+  });
+
+  it("la lettura di una richiesta dice destinatario, contenuto e le due parole", () => {
+    const spoken = requestSpeech({ ...REQUEST, context: "Posso procedere?" }).join(" ");
+    for (const part of ["Scrivi a una sessione", "Alfa", "Posso procedere?", "Esegui i test.", "conferma", "annulla"]) {
+      assert.ok(spoken.includes(part), part);
+    }
+    const long = requestSpeech({ ...REQUEST, content: "parola ".repeat(400) }).join(" ");
+    assert.ok(long.includes("Il resto è nel pannello") && long.length < 1000);
+  });
+});

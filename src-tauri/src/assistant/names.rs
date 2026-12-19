@@ -6,6 +6,8 @@
 const SIMILAR_MIN: f64 = 0.75;
 /// Sotto questa lunghezza una lettera diversa e' un'altra parola.
 const SIMILAR_WORD_MIN: usize = 4;
+/// Nomi suggeriti per una frase sentita.
+const HEARD_MAX: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found<T> {
@@ -57,6 +59,33 @@ pub fn find<'a, T: Named>(asked: &str, items: &'a [T]) -> Found<&'a T> {
     }
 }
 
+/// Parole sentite che somigliano al nome di un progetto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heard {
+    pub words: String,
+    pub name: String,
+}
+
+/// I nomi di `items` che si riconoscono in una frase trascritta. Sono suggerimenti: anche una
+/// frase comune puo' somigliare a un nome, quindi il testo non si cambia mai.
+pub fn heard<T: Named>(text: &str, items: &[T]) -> Vec<Heard> {
+    let said = words(text);
+    let best_match = |item: &T| -> Option<(f64, Heard)> {
+        let name = words(item.name());
+        let joined = name.concat();
+        // Una trascrizione unisce o divide le parole: si provano anche una in piu' e una in meno.
+        let sizes = name.len().saturating_sub(1).max(1)..=name.len() + 1;
+        let windows = sizes.flat_map(|size| said.windows(size));
+        let scored = windows.map(|window| (similarity(&window.concat(), &joined), window));
+        let (score, window) = scored.max_by(|a, b| a.0.total_cmp(&b.0))?;
+        (score >= SIMILAR_MIN).then(|| (score, Heard { words: window.join(" "), name: item.name().to_string() }))
+    };
+    let mut found: Vec<(f64, Heard)> = items.iter().filter_map(best_match).collect();
+    // A pari somiglianza vince il nome piu' lungo: "Panchina Web" contiene anche "Panchina".
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.name.len().cmp(&a.1.name.len())));
+    found.into_iter().take(HEARD_MAX).map(|(_, heard)| heard).collect()
+}
+
 /// Le parole di un nome, minuscole e senza accenti; simboli ed emoji separano.
 fn words(text: &str) -> Vec<String> {
     let folded: String = text.to_lowercase().chars().map(without_accent).collect();
@@ -77,12 +106,17 @@ fn without_accent(c: char) -> char {
 }
 
 fn similar(a: &str, b: &str) -> bool {
+    similarity(a, b) >= SIMILAR_MIN
+}
+
+/// Da 0 a 1, dove 1 e' la stessa parola.
+fn similarity(a: &str, b: &str) -> f64 {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let longest = a.len().max(b.len());
     if a.len().min(b.len()) < SIMILAR_WORD_MIN {
-        return a == b;
+        return if a == b { 1.0 } else { 0.0 };
     }
-    1.0 - distance(&a, &b) as f64 / longest as f64 >= SIMILAR_MIN
+    1.0 - distance(&a, &b) as f64 / longest as f64
 }
 
 /// Distanza di Levenshtein.
@@ -171,6 +205,20 @@ mod tests {
         for asked in ["", "  ", "!!!", "zelo", "w", "sm"] {
             assert_eq!(ids(asked), (false, vec![]), "{asked:?}");
         }
+    }
+
+    #[test]
+    fn a_misheard_name_is_suggested_with_the_words_that_resemble_it() {
+        let of = |text: &str| -> Vec<(String, String)> {
+            heard(text, &ITEMS).into_iter().map(|h| (h.words, h.name)).collect()
+        };
+        let pair = |words: &str, name: &str| (words.to_string(), name.to_string());
+        assert!(of("Apri il progetto panca china, per favore.").contains(&pair("panca china", "Panchina")));
+        assert_eq!(of("Scrivi a cliccompanion"), [pair("cliccompanion", "cli-companion")]);
+        assert_eq!(of("Vai su esseemme citta")[..], [] as [(String, String); 0]);
+        assert!(of("Cosa mi sta aspettando?").is_empty() && of("").is_empty());
+        // Il piu' simile viene prima.
+        assert_eq!(of("apri panchina web")[0].1, "Panchina Web");
     }
 
     #[test]

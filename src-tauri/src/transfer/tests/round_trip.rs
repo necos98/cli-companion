@@ -137,7 +137,7 @@ fn the_preview_says_what_the_file_holds_and_flags_suspects() {
     let config = pc.config(&|_| cloneable());
     let (preview, export) = prepare("1".into(), &config, chrono::Local::now(), Vec::new()).unwrap();
     assert_eq!((preview.workspaces.len(), preview.skills), (3, vec!["note".to_string()]));
-    assert_eq!(preview.settings.len(), 9);
+    assert_eq!(preview.settings.len(), 10);
     let places: Vec<&str> = preview.suspects.iter().map(|s| s.place.as_str()).collect();
     assert_eq!(places, ["Altro › avvio “Dev”"]);
     assert!(!format!("{:?}", preview.suspects).contains("abcdef123456"));

@@ -44,17 +44,35 @@ sha2 = "0.10"
 # Archivio dei binari ufficiali di whisper.cpp, scaricato su richiesta per la dettatura
 # vocale (gia' nel grafo, via tauri-plugin-updater).
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
+# Archivi `.tar.bz2` di sherpa-onnx e dei suoi modelli, per la conversazione a voce
+# (`tar` gia' nel grafo, via tauri-plugin-updater; `bzip2` e' in Rust puro).
+tar = { version = "0.4", default-features = false }
+bzip2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
-# Job Object che lega i server di chat alla vita dell'app (`platform::lifetime`).
+# Job Object che lega i processi figli alla vita dell'app (`platform::lifetime`), schermo
+# bloccato (`platform::screen_lock`), librerie del motore di ascolto (`voice::engine`).
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
     "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
     "Win32_System_Power",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Threading",
 ] }
+# Le voci di Windows, per la conversazione a voce (gia' nel grafo, via tauri).
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Core",
+    "Media_SpeechSynthesis",
+    "Storage_Streams",
+] }
+# Scorciatoia della conversazione a voce con l'app in secondo piano, facoltativa.
+tauri-plugin-global-shortcut = "2"
 
 [profile.release]
 # LTO "thin" e codegen-units di default (16): build molto piu' veloce

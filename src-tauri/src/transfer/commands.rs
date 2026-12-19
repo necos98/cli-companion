@@ -22,6 +22,7 @@ use crate::notify_sounds::NotifySoundsStore;
 use crate::platform::TargetKind;
 use crate::store::{data_dir, write_atomic};
 use crate::telegram::TelegramService;
+use crate::voice::VoiceStore;
 use crate::workspaces::{
     unsaved_workspace, ProjectDiscovery, WorkspaceDefaultsStore, WorkspaceStore, WORKSPACE_ID_PREFIX,
 };
@@ -48,6 +49,7 @@ fn stores(app: &AppHandle) -> Stores<'_> {
         integrations: agents::integrations_json(),
         notify_sounds: app.state::<NotifySoundsStore>().inner(),
         dictation: app.state::<DictationStore>().inner(),
+        voice: app.state::<VoiceStore>().inner(),
         headroom: headroom::json_store(),
         search_folders: app.state::<ProjectDiscovery>().inner().json(),
     }
@@ -163,6 +165,7 @@ pub async fn transfer_import_apply(
         let (merged, backup, paused) = change_everything(&app, &config, &request)?;
         state.forget_import();
         agents::announce_integrations(&app);
+        crate::voice::settings_replaced(&app);
         crate::automation::skills::restore_in_background(TauriHost(app.clone()));
         let workspaces = app.state::<WorkspaceStore>();
         let names = paused.into_iter().map(|id| workspaces.find(&id).map_or(id, |ws| ws.name)).collect();

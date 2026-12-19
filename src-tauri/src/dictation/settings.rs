@@ -62,7 +62,7 @@ pub fn load_from_disk(app: &tauri::App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dictation::testing::TempDir;
+    use crate::packages::testing::TempDir;
 
     #[test]
     fn the_defaults_are_italian_and_the_base_model() {

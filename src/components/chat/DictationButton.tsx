@@ -18,7 +18,8 @@ export default function DictationButton({ tabId, writable, className }: Props) {
   const phase = useStore(dictationStore, (s) => s.phase);
   const status = useStore(dictationStore, (s) => s.status);
   const microphoneBusy = useStore(microphone.busy);
-  const view = dictationButton({ tabId, phase, status, microphoneBusy, writable });
+  const conversing = useStore(microphone.listening);
+  const view = dictationButton({ tabId, phase, status, microphoneBusy, conversing, writable });
   return (
     <button
       type="button"

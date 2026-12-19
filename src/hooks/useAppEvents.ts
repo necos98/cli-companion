@@ -5,6 +5,7 @@ import { startSubscriptions } from "../lib/subscription";
 import type { Unlisten } from "../lib/subscription";
 import type { TauriEvents } from "../lib/tauri";
 import { onAssistantEvent } from "../app/actions/assistant";
+import { onVoiceShortcut } from "../app/actions/voice";
 import { onAssistantUiRequest } from "../app/assistantRequests";
 import { openCompletion, watchCompletionNotifications } from "../app/completionNotifications";
 import {
@@ -54,6 +55,7 @@ export function useAppEvents(): boolean {
         subscribeTo("user-replied", onUserReplied),
         subscribeTo("assistant-event", onAssistantEvent),
         subscribeTo("assistant-ui-request", (request) => void onAssistantUiRequest(request)),
+        subscribeTo("voice-shortcut", onVoiceShortcut),
       ],
       (err) => report("registrazione degli ascoltatori degli eventi", err),
     );

@@ -13,6 +13,7 @@ import {
 import { startRecording, stopRecording } from "../../app/actions/soundRecording";
 import { SOUND_FILE_ACCEPT, formatSeconds, recordingSecondsLeft } from "../../lib/soundClip";
 import { microphone } from "../../app/microphone";
+import { MICROPHONE_CONVERSING } from "../../lib/dictation";
 import { useNow } from "../../hooks/useNow";
 import { useStore } from "../../hooks/useStore";
 import { notifySoundsStore } from "../../stores/notifySounds";
@@ -37,6 +38,7 @@ export default function NotifySoundRow({ kind }: { kind: NotifySoundKind }) {
   const slot = useStore(notifySoundsStore, (s) => s.slots[kind]);
   const custom = useStore(notifySoundsStore, (s) => s.sounds[kind]);
   const microphoneBusy = useStore(microphone.busy);
+  const conversing = useStore(microphone.listening);
   const fileInput = useRef<HTMLInputElement>(null);
   const recording = slot.recordingSince !== null;
   const now = useNow(recording, COUNTDOWN_TICK_MS);
@@ -127,6 +129,8 @@ export default function NotifySoundRow({ kind }: { kind: NotifySoundKind }) {
           </Button>
         </div>
       )}
+
+      {conversing && <p className="text-[12px] text-muted-foreground">{MICROPHONE_CONVERSING}</p>}
 
       {slot.error && (
         <p id={errorId} role="alert" className="whitespace-pre-wrap text-xs text-destructive">

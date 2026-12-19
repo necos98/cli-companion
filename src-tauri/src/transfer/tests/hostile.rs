@@ -41,6 +41,17 @@ fn damaged_foreign_and_oversized_files_are_refused() {
 }
 
 #[test]
+fn voice_choices_travel_and_wild_ones_are_brought_back_within_the_limits() {
+    let mut export = exported();
+    export["files"]["voice.json"]["data"] = json!({ "mode": "hold", "pause_ms": 60000, "rate": 1, "voice": "Elsa" });
+    let pc = target();
+    pc.import(&export.to_string(), &replacing()).unwrap();
+    let voice = pc.voice.get();
+    assert_eq!((voice.mode, voice.pause_ms, voice.rate), (crate::voice::VoiceMode::Hold, 1000, 70));
+    assert_eq!(voice.voice.as_deref(), Some("Elsa"));
+}
+
+#[test]
 fn newer_formats_and_newer_files_are_refused() {
     let mut newer = exported();
     newer["version"] = json!(2);

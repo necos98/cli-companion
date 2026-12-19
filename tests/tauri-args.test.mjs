@@ -56,6 +56,7 @@ function rustCommands() {
     "headroom/commands.rs",
     "telegram/commands.rs",
     "assistant/commands.rs",
+    "voice/commands.rs",
     "transfer/commands.rs",
   ]) {
     const src = readFileSync(path.join(RS, file), "utf8");

@@ -21,7 +21,7 @@ on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
   `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
   one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
 - Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
-  `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `telegram-actions.json`, `assistant.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `voice.json`, `telegram.json`, `telegram-actions.json`, `assistant.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
   `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
   `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
   concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
@@ -82,14 +82,14 @@ committed in `src/bindings/` (one file per type, flat folder). They're never mod
 The crate is a library (`cli_companion_lib`, `lib.rs`) plus a thin binary (`main.rs`) that, before
 starting the GUI, dispatches the command-line branches: `--help`, `--version`, `--notify <event>
 [agent]` (the hook client, `ipc::run_notify`), `--chat-bridge <agent>` (the chat bridge process,
-`ipc::run_chat_relay`), `--mcp` (the stdio MCP server, `mcp::run_stdio`), and `--check-update`
-(`updater`). Each branch exits without opening windows.
+`ipc::run_chat_relay`), `--mcp` (the stdio MCP server, `mcp::run_stdio`), `--voice-engine` (the process
+that listens during a voice conversation, `voice::engine::run`), and `--check-update` (`updater`). Each branch exits without opening windows.
 
 ### Layers and dependencies
 
 ```text
  7  lib.rs · main.rs      composition: plugins, managed state, `setup`, commands, CLI branches
- 6  telegram  assistant  transfer   personal Telegram bot / the assistant / export and import of the configuration
+ 6  telegram  assistant  voice  transfer   personal Telegram bot / the assistant / talking to it / export and import
  5  control               what can be done on the app from outside its pages: queues and open sessions
  4  automation   mcp      worker orchestration (registry, scheduler, git, E2E) / MCP shim to the app
  3  pty          ipc      channels with terminals and agents
@@ -115,7 +115,9 @@ modules: an upward arrow is the exception and must be justified. The real depend
 | `control` | `automation` (`AutomationState::view`, `TauriHost` and the decisions of `automation/remote.rs`), `chat` (`ChatHub`, `OpenSession`), `agents` (`registry::find`, for the agent's name), `pty` (`workspace_of_tab`), all in `app.rs` only; `board` (the views), `workspaces` | `ipc`, `mcp`, `telegram`, `assistant` |
 | `assistant` | `control`, `automation` (`AssistantDesk`, `AssistantTool`, the session credential), `agents` (the `AssistantRuntime` contract), `chat` (`Reading`), `board` (the views), `store`, `platform`, `validate` | `ipc`, `pty`, `mcp`, `telegram`; only `lib.rs` depends on `assistant` |
 | `telegram` | `control`, `automation` (`AutomationState::view`, `ActivityObserver`, `TauriHost` and the decisions of `automation/remote.rs`, in `app.rs` only; `QuestionRef` and `AnswerError`), `chat` (`ChatHub` in `app.rs` only; the `RemoteApprover` contract, `OpenSession` and the `TurnWatch` of a reply), `agents` (`registry::find`, for the agent's name) and `pty` (`workspace_of_tab`), both in `app.rs` only, `board` (the views), `workspaces` (`WorkspaceStore`), `project` (the number of pending proposals), `secrets`, `store`, `net`, `validate` | `ipc`, `mcp`; only `lib.rs` and `transfer` depend on `telegram` |
-| `transfer` | every module that owns a configuration file (`workspaces`, `bots`, `agents`, `schedule`, `launch_settings`, `notify_sounds`, `dictation`, `headroom`, `user_skills`, `telegram`), `git` (addresses and clones), `automation` (`change_configuration`, `reconcile`, `TauriHost`), `store`, `platform`, `wsl`, `validate` | `ipc`, `pty`, `mcp`, `chat`; only `lib.rs` depends on `transfer` |
+| `transfer` | every module that owns a configuration file (`workspaces`, `bots`, `agents`, `schedule`, `launch_settings`, `notify_sounds`, `dictation`, `voice`, `headroom`, `user_skills`, `telegram`), `git` (addresses and clones), `automation` (`change_configuration`, `reconcile`, `TauriHost`), `store`, `platform`, `wsl`, `validate` | `ipc`, `pty`, `mcp`, `chat`; only `lib.rs` depends on `transfer` |
+| `packages` | `platform` (nothing else of the app: who downloads is passed by the caller) | everything else; only `dictation` and `voice` depend on it |
+| `voice` | `packages`, `platform`, `net`, `store` | `assistant`, `dictation`, `automation`, `ipc`, `pty`: the frontend connects listening, assistant and voice; only `lib.rs` and `transfer` depend on `voice` |
 | `mcp` | `automation` (`Role`, `Gates`, `lock`, method names), `agents`, `workspaces`, `project` (operation names and limits, in the `propose_project_changes` schema), `ipc` (RPC client) | `tauri` |
 | `project` | `store`, `validate` (typed errors, `valid_workspace_id`), `board` (`valid_id`, `ID_MAX`, and `id_from_title`: the task id rule; the `TaskStatus` of linked tasks), `workspaces` (`Workspace` for the switch, `WorkspaceStore` in the commands to know whether the workspace exists, `now_millis`, `de_double_option`); the tasks linked to the goals come from a `TaskSource` registered by `lib.rs` (`automation::goal_tasks`) | `automation`, `agents`, `ipc`, `pty`, `mcp`; only `lib.rs`, `workspaces/commands.rs` (`project::forget_workspace` on workspace removal), `automation` (MCP tools and tasks' goal, `automation/project.rs`), and `mcp` (tool schema) depend on `project` |
 
@@ -177,6 +179,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 | `attachments/` | the files attached to a session: save, list, and cleanup, in an app data folder and never in the user's repository. Extracted in 0.32 from the Agents HUB attachments, which no longer exist |
 | `secrets.rs` | secrets in the OS keychain (the `keyring` crate) behind the `SecretStore` trait; an in-memory fake for tests. It holds the Telegram bot's token (`telegram/`) and deletes at startup the Agents HUB key and the old connectors' secrets (`legacy_cleanup`) |
 | `dictation/` | local voice dictation for the chat composer (Windows): consented download of whisper.cpp and its models, verification, transcription in a separate process, settings in `dictation.json` |
+| `packages/` | large components downloaded with the user's consent, shared by `dictation/` and `voice/`: download with progress, size and SHA-256 fixed in the code, extraction of the listed files only, staging folder, cancellation |
+| `voice/` | talking to the assistant (Windows): the process that listens (`--voice-engine`), the Windows voice that speaks, the optional global shortcut, settings in `voice.json` |
 | `telegram/` | the link with a personal Telegram bot: pairing with one account, alerts about the queues, commands, decisions taken from the phone and the chat with an open session (`actions/`), settings in `telegram.json`, log of the decisions in `telegram-actions.json`, token in the keychain |
 | `control/` | commanding the app from outside its pages, shared by `telegram/` and `assistant/`: the port (`AppControl`), the real app behind it (`TauriControl`), finding a session, question or proposal as it is now, sending a message only when the session can receive it |
 | `assistant/` | the assistant of the panel: a dedicated session of an agent with only the app's tools, name matching, requests that the user confirms, conversation in memory, consent in `assistant.json` |
@@ -196,8 +200,8 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 2. `setup`, in this order: `store::install_emitter` (from here a store warning becomes a
    `store-warning` event), `store::legacy::migrate_legacy_data` (copy of the old identifiers),
    `transfer::recover_at_startup` (undoes an import interrupted halfway, before any file is read),
-   loading of `workspaces.json`, `pending_workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`
-   (with the background cleanup of interrupted dictation installs), `bots.json`, the cleanup of the Agents HUB
+   loading of `workspaces.json`, `pending_workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `launch_settings.json`, `notify_sounds.json`, `dictation.json`, `voice.json`
+   (with the background cleanup of interrupted installs of both), `bots.json`, the cleanup of the Agents HUB
    and connector data left by 0.31 (see "Agents HUB and connector data" in `store/`),
    `launch_migration::reconcile_at_startup` (after workspaces, launch settings, and bots: creates
    once, idempotently, the "derived Bot" `<bot>-<agent>` that a migrated default launch points at, a
@@ -224,7 +228,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    `automation-spawn` events find the listeners already registered.
 5. On exit (`RunEvent::Exit`) the E2E runs are cancelled, the boards are saved with a still-queued
    save (`automation::flush_on_exit`), the dictation engine and downloads are stopped
-   (`dictation::stop_on_exit`), the assistant's session is ended (`assistant::close`), the Telegram link is stopped (`telegram::close`), and all the terminals are closed (`pty::close_all_on_exit`).
+   (`dictation::stop_on_exit`), a voice conversation is closed (`voice::stop_on_exit`), the assistant's session is ended (`assistant::close`), the Telegram link is stopped (`telegram::close`), and all the terminals are closed (`pty::close_all_on_exit`).
 
 ### Terminal session
 
@@ -1450,7 +1454,7 @@ active the app blocks standby (Windows `SetThreadExecutionState`, a dedicated th
 
 ### `store/` — common JSON persistence
 
-A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `notify_sounds.json`, `dictation.json`, `telegram.json`, `launch_settings.json`,
+A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `search_folders.json`, `notify_sounds.json`, `dictation.json`, `voice.json`, `telegram.json`, `launch_settings.json`,
 `bots.json`, `schedule.json`, one board per workspace (`boards/<workspace_id>.json`), and a
 workspace's Project (`projects/<workspace_id>.json`, only if the Project was enabled and modified). A
 file is described by a static `JsonFile<T>` (name + migration chain, and optionally
@@ -1677,7 +1681,7 @@ are in the repository or the installer.
 **Install** (`install.rs`). Only `dictation_install` downloads, and only after the user accepts in
 `DictationInstallDialog.tsx`, which shows sizes and sources. Files go to
 `<app_data>/dictation/staging-<pid>`, are checked against the catalog and then renamed into
-`engine-<version>/` and `models/`. `archive.rs` extracts only the files the catalog lists, by name, so an
+`engine-<version>/` and `models/`. The mechanics are in `packages/`: its `archive.rs` extracts only the files the catalog lists, by name, so an
 archive path can't escape the folder. Cancelling or failing deletes the staging folder; the startup
 cleanup removes what a crash left behind. `verify.rs` rechecks the fingerprints before the files are
 used, once per app run unless they change on disk.
@@ -1686,14 +1690,15 @@ used, once per app run unless they change on disk.
 most five minutes (`audio.rs`) and pipes it to the engine's stdin: **no temporary audio file is ever
 written**, so there is none to clean up. The model path is relative to the engine folder because the
 engine crashes on absolute paths with accented characters. The process is tied to the app, uses only
-part of the cores, and has a timeout proportional to the duration. `jobs.rs` holds the cancellation
+part of the cores, and has a timeout proportional to the duration. `packages/jobs.rs` holds the cancellation
 of the install and of the transcription; a new transcription supersedes the previous one.
 
 **Availability.** `dictation_status` returns `unavailable_reason` on Linux and on Windows PCs without
 the Microsoft Visual C++ runtime; the button stays clickable and shows the reason.
 
-**Frontend.** `lib/microphone.ts` is the app's only access to the microphone: one recording at a time,
-notification sounds included, always released on completion, error, cancel and window close.
+**Frontend.** `lib/microphone.ts` is the app's only access to the microphone: one use at a time, whether a
+recording, a notification sound or a voice conversation, always released on completion, error, cancel and window
+close. During a conversation the dictation button says who is using the microphone.
 `lib/dictationSession.ts` is the sequence (record, decode, silence check, transcribe, insert) with its
 I/O injected by `app/actions/dictation.ts`; the silence check matters because Whisper invents words
 when there are none. `stores/dictation.ts` holds phase, problem and install progress, never the text.
@@ -1918,6 +1923,77 @@ the number it is up to, so a reader that misses an event reads it again.
 consume its plan. Kept in `assistant.json`, which `transfer/` doesn't export: it is given on each PC. It is withdrawn in
 Settings → App → General.
 
+### `voice/` — talking to the assistant
+
+Started once, the conversation goes on by turns without touching anything: the app understands when the user has
+finished, the assistant answers aloud, the app listens again. Talking over the answer stops it. Audio stays in memory:
+never on disk, in the logs or on the network. Only the transcribed text reaches the assistant, through the same
+`assistant_ask` as the keyboard, so everything said is also written in the panel. The choices come from the measurements in
+[analisi/assistente-vocale.md](analisi/assistente-vocale.md).
+
+**Components** (`catalog.rs`, `files.rs`). sherpa-onnx 2.0.4 without its speech synthesis (Apache 2.0, with
+ONNX Runtime, MIT), Parakeet TDT 0.6b v3 int8 (NVIDIA, CC BY 4.0) and Silero VAD v6.3 (MIT). Address, size and SHA-256
+of every file are in the code; the consent dialog shows size, source and licence. They go to `<app_data>/voice` and are
+checked again before each use, like those of dictation.
+
+**Listening** (`engine/`, `session.rs`). `voice_start` runs this same executable with `--voice-engine`, so a crash of the
+native library doesn't touch the app and closing the conversation gives back all its memory. The process is tied to the
+app, works in the components' folder and has no window; its stderr is discarded, because it could quote what was said.
+Audio goes in as binary messages on stdin, events come out as JSON lines (`protocol.rs`).
+- *Turns* (`turns.rs`, pure). Blocks of 32 ms. A turn closes after 700 ms of silence (the user chooses, 500–1000), or on
+  release when holding to talk. Transcription starts after 200 ms of silence and is thrown away if the user goes on, so
+  when the turn closes the text is usually ready. The audio from just before the voice is kept, or the first syllable
+  would be lost. Less than 64 ms of voice is noise. A turn lasts a minute at most.
+- *Threads* (`worker.rs`). One hears and never waits; the other transcribes and skips what is out of date.
+- *Library* (`sherpa.rs`). The DLLs are loaded at run time, by full path, only in that process.
+- *Ending.* The user, an engine that dies or falls behind, the PC being locked (`platform/screen_lock.rs`, once a second),
+  a page reload, the app closing.
+
+**Speaking** (`speech.rs`). `voice_speak` returns a sentence as WAV, made in memory by the Windows voices. The chosen voice,
+or the first Italian one if it's gone; with none, the app says where to add it. The rest knows only `voices` and
+`speak`: another engine would change this file alone.
+
+**The conversation** (`src/lib/voice/`, dependencies injected, tested with fake microphone, engine, voice and assistant).
+
+| File | What it decides |
+|---|---|
+| `conversation.ts` | whose turn it is. The phase is always derived from what is going on (`refresh`), never set by hand |
+| `ear.ts`, `uplink.ts` | when the microphone's audio reaches the engine; one send at a time, with a limit on what waits |
+| `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
+| `reader.ts`, `sentences.ts`, `speakable.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
+| `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
+
+- *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
+  was noise, the speech resumes.
+- *Echo.* The microphone is opened with the web view's echo cancellation, and the voice plays in the web view so that it
+  can be cancelled. As a second line, a sentence heard while speaking whose words match what was being read isn't
+  sent: from then on the app listens only after it has finished speaking, and says so. The user can choose that mode from the
+  start.
+- *Confirmations.* When a request opens, the app reads recipient and content, then accepts only "conferma" or "annulla", said
+  alone, matched by the app and not by the model. They count only after that request has been read to the end and not
+  over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay.
+- *Silence.* Two minutes without speech close the conversation and turn the microphone off.
+- *Corrections.* What was understood is shown. "Correggi" stops listening and puts it in the text field; the new text is
+  sent as `corrected`.
+
+**What the assistant knows.** `assistant_ask` takes an `origin`. For a spoken question the app adds the workspace names that
+resemble the words heard (`assistant/names.rs`), as hints: the text is never changed. A hotword list for the engine isn't used, since
+the analysis measured the name matching and found it enough.
+
+**Always visible.** While the microphone is on, the title bar shows state, level and "Spegni il microfono", with the panel
+closed too. Screen-reader announcements of the answers are silent while the voice reads them.
+Start from the panel, the palette or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>; the same keys with the app in the background
+are optional, off by default, and the settings say if another app has taken them (`shortcut.rs`).
+
+**Timing.** Measured on 2026-12-19 in the app (debug build, synthetic sentences in place of the microphone, muted output, no
+build or test running, Claude Code as the assistant), from the end of the last word to the first sound of the answer:
+**1.59 s median (1.51–1.76, 5 turns)**, against 1.83 s (1.65–2.04, 4 turns) of the prototype in
+`docs/analisi/assistente-vocale.md` with the same early transcription, and 2.20 s without it. When the assistant uses a
+tool the first sound came after 1.96 s (one turn; 2.92 and 4.98 s in the prototype), because the app says that it is
+checking. The delay of the sound card is not included. Talking over an answer silenced it 0.34 s after the new sentence
+began. Opening a conversation takes about 3 s; the first one after the app starts also checks the fingerprints of the
+components.
+
 ### `transfer/` — moving the configuration to another PC
 
 Settings → App → "Backup e trasferimento" writes the configuration to one file and reads it back on another PC.
@@ -1930,7 +2006,7 @@ excluded; a test scans the sources for `JsonFile`s and fails if one is missing f
 |---|---|
 | workspaces with groups, archived state, rules, launches, repositories; the workspaces still waiting for a folder | tokens and passwords (keychain) |
 | defaults of new workspaces, default launch, roles (`bots.json`), active agents, hours, search folders | the Telegram link (`telegram.json`): only the chosen alerts are exported |
-| notification sounds (with the WAV files), dictation settings, Headroom settings without the path of its executable | the dictation engine and models; the consent to the assistant, given on each PC |
+| notification sounds (with the WAV files), dictation and voice settings, Headroom settings without the path of its executable | the engines and models of dictation and voice; the consent to the assistant, given on each PC |
 | the user's skills | open sessions, scrollback, boards, Project data, attachments, logs, caches |
 | per repository: the address of `origin` and the default branch | the projects' code; the configuration of Claude Code, Git, and `gh` |
 
@@ -2284,10 +2360,13 @@ src/
   `AssistantRequestCard` (Conferma · Annulla), `AssistantComposer`. The model's text is shown as plain text, never as
   HTML or links. A hidden `role="status"` announces finished answers and requests, not the pieces. Pure rules in
   `lib/assistant.ts`, state in `stores/assistant.ts` (`tests/assistant.test.mjs`), actions in `app/actions/assistant.ts`.
+  `VoiceBar` (start, state, what was understood, "Correggi") and `VoiceIndicator` (title bar) show the voice conversation: rules in
+  `lib/voice/`, state in `stores/voice.ts`, browser audio in `app/voice/`, actions in `app/actions/voice.ts` and `voiceSetup.ts`
+  (`tests/voice-*.test.mjs`).
 - `components/SettingsDialog.tsx`: a dialog with the App · Workspace switch and the pages of the
   chosen scope (defined in `lib/settingsPages.ts`, tested by `tests/settings-pages.test.mjs`). The
   requested page and workspace are in `uiStore.settings` (`openSettings(tab, workspaceId)`). App:
-  General (default launch, notifications with test, usage limits, the assistant's consent, voice dictation, sounds), Agents
+  General (default launch, notifications with test, usage limits, the assistant's consent, voice conversation, voice dictation, sounds), Agents
   (`settings/IntegrationsPage.tsx`: one box per agent with active, default, and, per environment,
   Install/Update; under "Advanced", Headroom), Roles (`settings/bots/`), Schedule, Workspace
   (`settings/WorkspacesPage.tsx`: the defaults for new workspaces, the folders searched for new projects, then all the workspaces, archived ones too), Telegram (`settings/TelegramPage.tsx`),
@@ -2445,6 +2524,8 @@ src/
 - The assistant's agent runs on the app's own system, not in a WSL distro, and today only Claude Code declares the
   contract. Its conversation ends with the app.
 - Voice dictation is Windows-only: the app pins only the official Windows x64 build of whisper.cpp.
+- The voice conversation is Windows-only too, for its engine and for the voice. A very short "Sì" is often
+  misheard; the words that decide, "conferma" and "annulla", are not.
 - JS bundle ~1.2 MB (React, xterm.js, React Flow): acceptable for a desktop app, code-splitting worth
   evaluating if it grows.
 

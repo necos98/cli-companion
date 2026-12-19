@@ -25,6 +25,7 @@ export const DICTATION_READY = "Dettatura pronta: premi il microfono nel compose
 export const NOTHING_HEARD = "Non ho sentito nulla: controlla il microfono e riprova.";
 export const NO_WORDS = "Non ho riconosciuto parole: riprova parlando più vicino al microfono.";
 export const MICROPHONE_BUSY = "Il microfono è già in uso nell'app: ferma prima l'altra registrazione.";
+export const MICROPHONE_CONVERSING = "Il microfono serve alla conversazione con l'assistente: chiudila per usarlo qui.";
 export const UNREADABLE_RECORDING = "La registrazione non è leggibile: riprova.";
 
 /**
@@ -96,6 +97,8 @@ export interface DictationButtonInput {
   status: DictationStatus | null;
   /** Il microfono registra per qualcuno (questa dettatura compresa). */
   microphoneBusy: boolean;
+  /** Il microfono serve alla conversazione a voce con l'assistente. */
+  conversing?: boolean;
   /** Il composer accetta testo. */
   writable: boolean;
 }
@@ -122,6 +125,7 @@ export function dictationButton(input: DictationButtonInput): DictationButtonVie
   }
   const idle = { icon: "microphone", label: "Detta il messaggio" } as const;
   if (phase.kind !== "idle") return { ...idle, title: "Dettatura in corso in un'altra chat", disabled: true };
+  if (input.conversing) return { ...idle, title: MICROPHONE_CONVERSING, disabled: true };
   if (input.microphoneBusy) return { ...idle, title: "Il microfono è in uso nell'app", disabled: true };
   if (!input.writable) return { ...idle, title: idle.label, disabled: true };
   // Attivo anche dove non si può usare: il clic mostra il motivo, leggibile anche da tastiera.

@@ -15,7 +15,7 @@ use crate::transfer::pending::{self, PendingStore};
 use crate::transfer::places::{Host, Place, RootMapping};
 use crate::transfer::plan::{checked_mappings, plan, Action, ImportRequest, PlannedWorkspace, WorkspaceChoice};
 use crate::workspaces::{Launch, Workspace};
-use crate::{agents, bots, dictation, headroom, launch_settings, notify_sounds, user_skills, workspaces};
+use crate::{agents, bots, dictation, headroom, launch_settings, notify_sounds, user_skills, voice, workspaces};
 use chrono::{DateTime, TimeZone, Utc};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -39,6 +39,7 @@ pub(super) struct Pc {
     pub integrations: JsonStore<agents::IntegrationsState>,
     pub sounds: notify_sounds::NotifySoundsStore,
     pub dictation: dictation::DictationStore,
+    pub voice: voice::VoiceStore,
     pub headroom: JsonStore<headroom::HeadroomSettings>,
     pub search: workspaces::ProjectDiscovery,
     pub schedule: RefCell<Schedule>,
@@ -73,6 +74,7 @@ impl Pc {
             integrations: agents::new_integrations_store(),
             sounds: notify_sounds::new_store(),
             dictation: dictation::new_store(),
+            voice: voice::new_store(),
             headroom: headroom::new_store(),
             search: Default::default(),
             schedule: RefCell::default(),
@@ -100,6 +102,7 @@ impl Pc {
             integrations: &self.integrations,
             notify_sounds: &self.sounds,
             dictation: &self.dictation,
+            voice: &self.voice,
             headroom: &self.headroom,
             search_folders: self.search.json(),
         }

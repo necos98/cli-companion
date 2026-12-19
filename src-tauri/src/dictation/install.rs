@@ -1,85 +1,28 @@
 //! Installazione del motore e di un modello: download, controllo dell'impronta ed
 //! estrazione avvengono in una cartella di lavoro; nelle cartelle definitive si arriva
-//! solo con un rename, a file completi e verificati. Il download e' una funzione
-//! passata da chi chiama, cosi' i test non usano la rete.
+//! solo con un rename, a file completi e verificati.
 
-use super::archive::extract_engine;
-use super::catalog::{Asset, Catalog, DictationModel};
-use super::layout::{remove_dir_if_present, Layout};
-use super::verify::sha256_file;
-use crate::net::{DownloadError, DISK_WRITE_FAILED};
+use super::catalog::{Catalog, DictationModel};
+use super::layout::Layout;
+use crate::packages::{
+    extract_zip, remove_dir_if_present, Asset, Downloads, Fetch, InstallError, InstallProgress, Wanted,
+};
 use crate::store::rename_retrying;
-use serde::Serialize;
-use std::cell::Cell;
-use std::io;
 use std::path::{Path, PathBuf};
-use ts_rs::TS;
 
 const ARCHIVE_FILE: &str = "engine.zip";
 const MODEL_FILE: &str = "model.bin";
 const EXTRACTED_DIR: &str = "engine";
-
-/// Cosa sta facendo l'installazione.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum DictationInstallStep {
-    Downloading,
-    /// Controllo dell'impronta ed estrazione.
-    Verifying,
-}
-
-/// Avanzamento dell'installazione, su tutti i file da scaricare.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[ts(export)]
-pub struct DictationInstallProgress {
-    pub step: DictationInstallStep,
-    pub done_bytes: u64,
-    pub total_bytes: u64,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum InstallError {
-    Cancelled,
-    /// Messaggio per l'interfaccia.
-    Failed(String),
-}
-
-impl From<DownloadError> for InstallError {
-    fn from(error: DownloadError) -> Self {
-        match error {
-            DownloadError::Cancelled => Self::Cancelled,
-            DownloadError::Failed(message) => Self::Failed(message),
-        }
-    }
-}
-
-impl From<io::Error> for InstallError {
-    fn from(error: io::Error) -> Self {
-        match error.kind() {
-            io::ErrorKind::Interrupted => Self::Cancelled,
-            io::ErrorKind::StorageFull => Self::Failed(DISK_WRITE_FAILED.to_string()),
-            _ => Self::Failed(format!("Installazione della dettatura non riuscita: {error}.")),
-        }
-    }
-}
-
-/// Scarica `asset` in `dir/file_name`, riferendo i byte scritti e fermandosi se annullato.
-pub type Fetch<'a> = dyn Fn(&Asset<'_>, &Path, &str, &dyn Fn(u64), &dyn Fn() -> bool) -> Result<(), DownloadError> + 'a;
+/// Dimensione massima di un singolo file del motore (il piu' grande e' circa 1,4 MB).
+const MAX_ENGINE_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Un'installazione: cosa puo' essere scaricato, come, e chi la segue.
 pub struct Installer<'a> {
     pub layout: &'a Layout,
     pub catalog: &'a Catalog<'a>,
     pub fetch: &'a Fetch<'a>,
-    pub on_progress: &'a dyn Fn(DictationInstallProgress),
+    pub on_progress: &'a dyn Fn(InstallProgress),
     pub cancelled: &'a dyn Fn() -> bool,
-}
-
-/// I byte gia' scaricati per intero e quelli da scaricare in tutto.
-struct Totals {
-    done: Cell<u64>,
-    total: u64,
 }
 
 impl Installer<'_> {
@@ -90,20 +33,20 @@ impl Installer<'_> {
         if engine.is_none() && weights.is_none() {
             return Ok(());
         }
-        let totals =
-            Totals { done: Cell::new(0), total: [engine, weights].iter().flatten().map(|asset| asset.bytes).sum() };
+        let total = [engine, weights].iter().flatten().map(|asset| asset.bytes).sum();
+        let downloads = Downloads::new(self.fetch, self.on_progress, self.cancelled, total);
         let staging = self.layout.create_staging()?;
 
         let engine = match engine {
-            Some(asset) => Some(self.prepare_engine(&asset, staging.path(), &totals)?),
+            Some(asset) => Some(self.prepare_engine(&downloads, &asset, staging.path())?),
             None => None,
         };
         let weights = match weights {
-            Some(asset) => Some(self.download(&asset, staging.path(), MODEL_FILE, &totals)?),
+            Some(asset) => Some(downloads.get(&asset, staging.path(), MODEL_FILE)?),
             None => None,
         };
 
-        self.stop_if_cancelled()?;
+        downloads.stop_if_cancelled()?;
         if let Some(prepared) = engine {
             // Un motore a cui manca qualche file non si ripara: si sostituisce.
             remove_dir_if_present(&self.layout.engine_dir())?;
@@ -117,60 +60,29 @@ impl Installer<'_> {
     }
 
     /// Scarica l'archivio e ne estrae il motore, controllando ogni file.
-    fn prepare_engine(&self, asset: &Asset<'_>, staging: &Path, totals: &Totals) -> Result<PathBuf, InstallError> {
-        let archive = self.download(asset, staging, ARCHIVE_FILE, totals)?;
-        let dest = staging.join(EXTRACTED_DIR);
-        std::fs::create_dir(&dest)?;
-        extract_engine(&archive, &dest, self.catalog)?;
-        for file in self.catalog.engine_files {
-            self.expect_fingerprint(&dest.join(file.name), file.sha256)?;
-        }
-        Ok(dest)
-    }
-
-    /// Scarica un file e ne controlla l'impronta.
-    fn download(
+    fn prepare_engine(
         &self,
+        downloads: &Downloads<'_>,
         asset: &Asset<'_>,
         staging: &Path,
-        name: &str,
-        totals: &Totals,
     ) -> Result<PathBuf, InstallError> {
-        let before = totals.done.get();
-        let report = |step, done_bytes| {
-            (self.on_progress)(DictationInstallProgress { step, done_bytes, total_bytes: totals.total });
-        };
-        let on_bytes = |written: u64| report(DictationInstallStep::Downloading, before + written.min(asset.bytes));
-        (self.fetch)(asset, staging, name, &on_bytes, self.cancelled)?;
-        totals.done.set(before + asset.bytes);
-        report(DictationInstallStep::Verifying, totals.done.get());
-        let path = staging.join(name);
-        self.expect_fingerprint(&path, asset.sha256)?;
-        Ok(path)
-    }
-
-    fn expect_fingerprint(&self, path: &Path, sha256: &str) -> Result<(), InstallError> {
-        if sha256_file(path, self.cancelled)? == sha256 {
-            return Ok(());
-        }
-        Err(InstallError::Failed(
-            "Il file scaricato non corrisponde all'impronta attesa: non è stato installato nulla. Riprova.".to_string(),
-        ))
-    }
-
-    fn stop_if_cancelled(&self) -> Result<(), InstallError> {
-        if (self.cancelled)() {
-            Err(InstallError::Cancelled)
-        } else {
-            Ok(())
-        }
+        let archive = downloads.get(asset, staging, ARCHIVE_FILE)?;
+        let dest = staging.join(EXTRACTED_DIR);
+        std::fs::create_dir(&dest)?;
+        let files = self.catalog.engine_files;
+        let wanted = Wanted { prefix: self.catalog.engine_prefix, files, max_file_bytes: MAX_ENGINE_FILE_BYTES };
+        extract_zip(&archive, &dest, &wanted, self.cancelled)?;
+        downloads.expect_files(&dest, files)?;
+        Ok(dest)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dictation::testing::{FakeCatalog, TempDir};
+    use crate::dictation::testing::FakeCatalog;
+    use crate::net::DownloadError;
+    use crate::packages::testing::TempDir;
     use std::cell::RefCell;
 
     /// Installa il modello base con un download finto; restituisce l'esito e l'avanzamento ricevuto.
@@ -179,7 +91,7 @@ mod tests {
         fake: &FakeCatalog,
         fetch: &Fetch<'_>,
         cancelled: &dyn Fn() -> bool,
-    ) -> (Result<(), InstallError>, Vec<DictationInstallProgress>) {
+    ) -> (Result<(), InstallError>, Vec<InstallProgress>) {
         let seen = RefCell::new(Vec::new());
         let catalog = fake.catalog();
         let on_progress = |p| seen.borrow_mut().push(p);
@@ -279,11 +191,5 @@ mod tests {
         let (result, _) = install(&layout, &fake, &|a, d, n, p, _| fake.serve(a, d, n, p), &|| true);
         assert_eq!(result, Err(InstallError::Cancelled));
         assert_nothing_installed(&layout);
-    }
-
-    #[test]
-    fn a_full_disk_is_explained() {
-        let full = InstallError::from(io::Error::from(io::ErrorKind::StorageFull));
-        assert!(matches!(full, InstallError::Failed(m) if m.contains("spazio libero")));
     }
 }

@@ -3,6 +3,8 @@ import type { KeyboardEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search } from "lucide-react";
 import { openAssistant } from "../../app/actions/assistant";
+import { startVoiceInPanel, stopVoice } from "../../app/actions/voice";
+import { voiceStore } from "../../stores/voice";
 import { openHeadroomDashboard } from "../../app/actions/headroom";
 import {
   openAddWorkspace,
@@ -97,6 +99,15 @@ function buildItems(headroom: boolean): PaletteItem[] {
       hint: "Ctrl+Maiusc+A",
       keywords: "chiedi domanda aiuto jarvis",
       run: openAssistant,
+    },
+    {
+      id: "voice",
+      group: "Azioni",
+      hint: "Ctrl+Maiusc+Spazio",
+      keywords: "voce microfono conversazione assistente jarvis",
+      ...(voiceStore.getState().phase === "off"
+        ? { label: "Parla con l'assistente", run: startVoiceInPanel }
+        : { label: "Spegni il microfono", run: stopVoice }),
     },
     { id: "app-settings", group: "Azioni", label: "Impostazioni dell'app", run: openSettings },
     {

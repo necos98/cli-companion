@@ -10,6 +10,7 @@ import NewGroupDialog from "./NewGroupDialog";
 import NoticeCenter from "./NoticeCenter";
 import PluginUpdateDialog from "./PluginUpdateDialog";
 import SettingsDialog from "./SettingsDialog";
+import VoiceInstallDialog from "./VoiceInstallDialog";
 import WorkspaceLocationDialog from "./WorkspaceLocationDialog";
 
 /** Avvisi e dialoghi dell'app: ognuno legge il proprio stato dagli archivi. */
@@ -24,6 +25,7 @@ export default function AppDialogs() {
       <PluginUpdateDialog outdated={outdatedPlugins} onClose={closePluginUpdate} onBeforeRestart={flushBeforeExit} />
       <SettingsDialog />
       <DictationInstallDialog />
+      <VoiceInstallDialog />
       <WorkspaceLocationDialog />
       <NewGroupDialog />
       <CommandPalette />

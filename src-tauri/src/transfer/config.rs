@@ -13,6 +13,7 @@ use crate::schedule::Schedule;
 use crate::store::JsonStore;
 use crate::telegram::TelegramAlerts;
 use crate::user_skills::SkillInput;
+use crate::voice::VoiceSettings;
 use crate::workspaces::{SavedFolders, Workspace, WorkspaceDefaults};
 use std::collections::BTreeMap;
 
@@ -29,6 +30,7 @@ pub(super) struct Stores<'a> {
     pub integrations: &'a JsonStore<IntegrationsState>,
     pub notify_sounds: &'a JsonStore<NotifySounds>,
     pub dictation: &'a JsonStore<DictationSettings>,
+    pub voice: &'a JsonStore<VoiceSettings>,
     pub headroom: &'a JsonStore<HeadroomSettings>,
     pub search_folders: &'a JsonStore<SavedFolders>,
 }
@@ -45,6 +47,7 @@ pub(super) struct AppState {
     pub schedule: Schedule,
     pub notify_sounds: NotifySounds,
     pub dictation: DictationSettings,
+    pub voice: VoiceSettings,
     pub headroom: HeadroomSettings,
     pub search_folders: SavedFolders,
 }
@@ -61,6 +64,7 @@ impl Stores<'_> {
             schedule: schedule.clone(),
             notify_sounds: self.notify_sounds.get(),
             dictation: self.dictation.get(),
+            voice: self.voice.get(),
             headroom: self.headroom.get(),
             search_folders: self.search_folders.get(),
         }
@@ -81,6 +85,7 @@ pub(super) struct Config {
     pub notify_sounds: Option<NotifySounds>,
     pub sounds: CustomSounds,
     pub dictation: Option<DictationSettings>,
+    pub voice: Option<VoiceSettings>,
     pub headroom: Option<HeadroomSettings>,
     pub search_folders: Option<SavedFolders>,
     pub telegram_alerts: Option<TelegramAlerts>,

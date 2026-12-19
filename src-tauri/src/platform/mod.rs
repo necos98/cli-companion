@@ -13,6 +13,7 @@ mod lifetime;
 mod lines;
 mod paths;
 mod process_tree;
+mod screen_lock;
 mod target;
 
 pub(crate) use command::{hide_window, wsl_exe, wsl_run_command, WSL_EXE};
@@ -25,6 +26,7 @@ pub use paths::{
     windows_to_wsl_path, wsl_to_windows_path,
 };
 pub(crate) use process_tree::{drain_stderr, kill_tree, own_process_group};
+pub(crate) use screen_lock::screen_locked;
 pub use target::{Target, TargetKind, WINDOWS_KEY};
 
 mod login_path;
