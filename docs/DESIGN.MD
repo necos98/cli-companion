@@ -1964,7 +1964,7 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
 | `turns.ts` | the user's turns as the engine hears them, in order, each with its own data until it ends |
 | `ear.ts`, `uplink.ts` | when the microphone's audio reaches the engine; one send at a time, with a limit on what waits |
 | `speechQueue.ts` | sentences in order, the next one prepared while one plays; pause, resume, drop |
-| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `dotFolders.ts`, `silentSigns.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
+| `reader.ts`, `sentences.ts`, `speakable.ts`, `formatting.ts`, `slashGroups.ts`, `sayable.ts`, `dotFolders.ts`, `silentSigns.ts` | what is read: each sentence as it is complete, without paths, code and symbols |
 | `hearing.ts`, `confirmation.ts` | echo, and the two words that decide |
 
 - *Interruption.* At the first hint of a voice the speech pauses; once it's surely a voice the generation stops too. If it
@@ -1980,11 +1980,19 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
   end and not over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay.
   "Conferma" also needs the reading to have said all that the panel shows. `speakable.ts` (`toSpeech`), which prepares the
   text, reports whether something was left out: a part with nothing to read, or a generic word in place of code, a link or
-  an identifier; `reader.ts` adds the cut of a long text. These count as left out too, though the app still reads what it can:
+  an identifier; `reader.ts` adds the cut of a long text. The rule is a list of what the voice is known to say, not of what it
+  skips: once formatting, emoji, arrows (`→`, `⇒`, `->`) and the `\` and `~` of real paths are set aside, *every character
+  left must be in the list* of `sayable.ts`, in every part of a path and in inline code too. The list has Latin letters with
+  their accents, `0-9`, spaces, common punctuation and a few signs (`+ % & @ $ € £ § ° ± × ÷ ≠ ≤ ≥ ² ½ º`, and `ª` after a
+  digit). Other alphabets, typographic hyphens and minuses, other arrows and currencies, full-width forms and invisible
+  characters aren't in it. A letter or a sign is added only if both Italian Windows voices say it: the in-memory synthesis
+  of a sentence must change size without it. They skip some accented Latin letters (`ø`, `đ`, `ā`, `š`, `ș`), which
+  are therefore out.
+  These count as left out too, though the app still reads what it can:
   - *a command*: inline code that is more than one name or one path;
   - *a negative number* in inline code (`-1`, `-0.5`, `-10px`), because the sign isn't said; an option (`--force`) is;
-  - *a typographic minus* (`silentSigns.ts`): U+2212 anywhere, and an en or em dash glued to the number after it and not to a
-    letter or digit before it (`–5`). The plain `-5`, a range (`3–5`) and a dash used as a pause are fine;
+  - *a dash used as a minus* (`silentSigns.ts`): an en or em dash glued to the number after it and not to a letter or digit
+    before it (`–5`). The plain `-5`, a range (`3–5`) and a dash used as a pause are fine;
   - *a hash* (`silentSigns.ts`) that isn't followed by a digit (`C#`, `#general`; `#12` is fine) and isn't the mark of a
     heading: at the start of a line, with a space and a text after it, or closing that heading (`## Title ##`). In a list, a
     quote or a line with a `|` it counts as left out;
@@ -2002,6 +2010,14 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
     out. A real path that climbs only in the middle (`a/../b`) is fine;
   - *a symbol*: `*`, `~`, `<`, `>`, `=`, `^`, `\` or `|` that isn't Markdown formatting (`formatting.ts`; when in doubt, it
     isn't).
+
+  Numbers separated by `/` aren't a path (`slashGroups.ts`) and every part is said: two integers without the slash
+  (`24/7`, `1/2`), anything else as written (`3/4/2026`, which the voice reads as a date, `1.5/2`). An IP address with a mask
+  (`10.0.0.1/24`) is still an address. Both parts of a pair of words (`e/o`) are said too, also inside `_` or `__` used as
+  italics or bold (`_e/o_`, `_A/B test_`), that is when the opening `_` has a closing one in the same paragraph; the `_` of
+  a real name (`_drafts/a`, `open_turn/a`) has none. Outside `_`, a pair of words with a full stop after it (`sì/no.`) is still
+  read as a path, so only its last part is said. Three or more words (`sì/no/forse`) can't be told from folders and stay
+  a path.
 
   A change of form alone (paired bold, italics and strikethrough, headings, quotes, lists, tables with their dashed row,
   arrows, an emoji next to words, the last part of a real path) leaves nothing out. If something was, the app
