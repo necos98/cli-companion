@@ -47,6 +47,15 @@ struct Answer {
     about: Option<String>,
 }
 
+/// Com'e' finita una richiesta confermata.
+struct Executed {
+    state: AssistantRequestState,
+    /// Per l'utente.
+    told: String,
+    /// Per il modello, con la prossima domanda.
+    outcome: String,
+}
+
 impl Answer {
     fn failed(result: Value, told: String) -> Self {
         Self { result, state: AssistantActionState::Failed, about: Some(told) }
@@ -81,7 +90,7 @@ impl AssistantService {
     fn propose(&self, turn: u64, decision: Decision) -> Result<Answer, String> {
         let description = match describe(&*self.app, &decision) {
             Ok(description) => description,
-            Err(Refusal { told, reason }) => return Ok(Answer::refused(reason, &told)),
+            Err(Refusal { told, reason }) => return Ok(Answer::refused(&reason, &told)),
         };
         let recipient = description.request.recipient.clone();
         let state = &mut *lock(&self.state);
@@ -122,26 +131,34 @@ impl AssistantService {
                 Taken::Unknown => return Err(NO_LONGER_VALID.to_string()),
             }
         };
-        let (settled, told) = self.execute(&pending);
-        let outcome = match settled {
-            AssistantRequestState::Done => "confirmed by the user and done",
-            AssistantRequestState::Outdated => "not done, the situation changed in the meantime",
-            _ => "confirmed by the user, but it failed",
-        };
-        self.settle(&mut lock(&self.state), id, settled, Some(told), outcome);
+        let Executed { state, told, outcome } = self.execute(&pending);
+        self.settle(&mut lock(&self.state), id, state, Some(told), &outcome);
         Ok(())
     }
 
     /// Rilegge la situazione ed esegue solo se e' quella che l'utente ha letto.
-    fn execute(&self, pending: &Pending) -> (AssistantRequestState, String) {
+    fn execute(&self, pending: &Pending) -> Executed {
+        let outdated = |told: String, why: &str| Executed {
+            state: AssistantRequestState::Outdated,
+            told,
+            outcome: format!("not done: {why}"),
+        };
         match describe(&*self.app, &pending.decision) {
             Ok(now) if now.seen == pending.seen => {}
-            Ok(_) => return (AssistantRequestState::Outdated, CHANGED.to_string()),
-            Err(refusal) => return (AssistantRequestState::Outdated, refusal.told),
+            Ok(_) => return outdated(CHANGED.to_string(), "the situation changed in the meantime"),
+            Err(refusal) => return outdated(refusal.told, &refusal.reason),
         }
         match perform(&*self.app, &pending.decision) {
-            Ok(told) => (AssistantRequestState::Done, told.to_string()),
-            Err(refusal) => (AssistantRequestState::Failed, refusal.told),
+            Ok(told) => Executed {
+                state: AssistantRequestState::Done,
+                told: told.to_string(),
+                outcome: "confirmed by the user and done".to_string(),
+            },
+            Err(Refusal { told, reason }) => Executed {
+                state: AssistantRequestState::Failed,
+                told,
+                outcome: format!("confirmed by the user, but it failed: {reason}"),
+            },
         }
     }
 

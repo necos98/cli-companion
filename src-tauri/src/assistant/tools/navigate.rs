@@ -70,7 +70,7 @@ pub fn go_to(app: &dyn AssistantPort, to: &Destination) -> Step<Outcome> {
     let (place, about) = place(app, to)?;
     match app.ask_ui(AssistantUiAction::Go { place }) {
         Ok(_) => Ok(Outcome::done(about)),
-        Err(told) => Err(Outcome::failed("the app did not open that page", told)),
+        Err(told) => Err(Outcome::failed_in_interface(told)),
     }
 }
 

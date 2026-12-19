@@ -132,7 +132,10 @@ fn definition(which: AssistantTool) -> Value {
             &["decision"],
         ),
         AssistantTool::OpenSession => define(
-            &format!("Ask to start a new session with the workspace's default launch. {CONFIRMED}"),
+            &format!(
+                "Ask to start a new session with the workspace's default launch. Without text its agent starts, and can \
+                 be written to, only after the user's first message. {CONFIRMED}"
+            ),
             json!({ "workspace": name(WORKSPACE), "text": text("First message for its agent, if any.") }),
             &["workspace"],
         ),

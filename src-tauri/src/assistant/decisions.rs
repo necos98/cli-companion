@@ -11,6 +11,7 @@ use crate::control::{
     deliver, find_proposal, find_question, find_session, fingerprint, readiness, NotSent, RemoteSession,
 };
 use crate::validate::clip_with_ellipsis;
+use std::borrow::Cow;
 
 /// Righe di un elenco dentro una richiesta.
 const LINES_MAX: usize = 12;
@@ -45,13 +46,18 @@ pub struct Description {
 pub struct Refusal {
     /// Per l'utente.
     pub told: String,
-    /// Per il modello, in inglese.
-    pub reason: &'static str,
+    /// Per il modello: in inglese, o le parole dell'interfaccia.
+    pub reason: Cow<'static, str>,
 }
 
 impl Refusal {
     fn new(told: &str, reason: &'static str) -> Self {
-        Self { told: told.to_string(), reason }
+        Self { told: told.to_string(), reason: reason.into() }
+    }
+
+    /// L'interfaccia ha detto no: il modello legge lo stesso motivo, cosi' non se lo inventa.
+    fn by_interface(told: String) -> Self {
+        Self { reason: told.clone().into(), told }
     }
 
     fn gone(told: &str) -> Self {
@@ -128,10 +134,15 @@ pub fn perform(app: &dyn AssistantPort, decision: &Decision) -> Result<&'static 
         Decision::OpenSession { workspace_id, launch, text } => {
             let (_, plan) = plan_launch(app, workspace_id, *launch, text.is_some())?;
             let text = text.clone();
-            let sent = text.is_some();
+            // Una chat senza messaggio e' una bozza: l'agente parte quando ne riceve uno.
+            let told = match (text.is_some(), plan.takes_message) {
+                (true, _) => "Sessione aperta, messaggio inviato.",
+                (false, true) => "Sessione aperta: l'agente parte con il primo messaggio.",
+                (false, false) => "Sessione aperta.",
+            };
             let open = AssistantUiAction::Open { workspace_id: workspace_id.clone(), launch: *launch, plan, text };
-            app.ask_ui(open).map_err(|told| Refusal { told, reason: "the session was not opened as asked" })?;
-            Ok(if sent { "Sessione aperta, messaggio inviato." } else { "Sessione aperta." })
+            app.ask_ui(open).map_err(Refusal::by_interface)?;
+            Ok(told)
         }
     }
 }
@@ -244,7 +255,7 @@ fn plan_launch(
     let plan = match app.ask_ui(action) {
         Ok(AssistantUiReply::Plan { plan }) => plan,
         Ok(_) => return Err(Refusal::new("L'interfaccia non ha risposto come previsto.", "unexpected reply")),
-        Err(told) => return Err(Refusal { told, reason: "this session cannot be started now" }),
+        Err(told) => return Err(Refusal::by_interface(told)),
     };
     if with_text && !plan.takes_message {
         return Err(Refusal::new(

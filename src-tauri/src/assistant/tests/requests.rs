@@ -274,3 +274,14 @@ fn a_launch_without_a_chat_cannot_take_a_message() {
     assert_eq!(open(json!({ "workspace": "alfa", "text": "Ciao" })), "failed");
     assert_eq!(open(json!({ "workspace": "alfa" })), "awaiting_confirmation");
 }
+
+#[test]
+fn the_model_reads_why_the_interface_refused() {
+    let stage = answering();
+    let why = "Il pacchetto dell'agente è da aggiornare.";
+    *stage.app.ui_error.lock().unwrap() = Some(why.into());
+    let refused = stage.call(AssistantTool::OpenSession, json!({ "workspace": "alfa" })).unwrap();
+    assert_eq!(refused, json!({ "status": "failed", "reason": why }));
+    let moved = stage.call(AssistantTool::GoTo, json!({ "page": "home" })).unwrap();
+    assert_eq!(moved, json!({ "status": "failed", "reason": why }));
+}

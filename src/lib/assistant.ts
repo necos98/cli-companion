@@ -103,8 +103,9 @@ export function announcement(items: readonly AssistantItem[]): string {
     case "answer":
       return last.streaming ? "" : last.text;
     case "request": {
+      // L'esito lo annuncia la sua scheda, che puo' non essere l'ultima.
       const { title, recipient } = last.request;
-      return requestOutcome(last) ?? `Da confermare. ${title}: ${recipient}.`;
+      return last.state === "open" ? `Da confermare. ${title}: ${recipient}.` : "";
     }
     case "action":
       return last.state === "failed" ? `${last.label}: ${last.detail ?? "non riuscito"}` : "";

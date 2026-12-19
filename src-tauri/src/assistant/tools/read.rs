@@ -53,7 +53,7 @@ pub fn waiting(app: &dyn AssistantPort) -> Step<Outcome> {
     let (items, total) = match app.ask_ui(AssistantUiAction::ListWaiting) {
         Ok(AssistantUiReply::Waiting { items, total }) => (items, total),
         Ok(_) => return Err(Outcome::failed("unexpected reply", "L'interfaccia non ha risposto come previsto.")),
-        Err(told) => return Err(Outcome::failed("the app did not answer", told)),
+        Err(told) => return Err(Outcome::failed_in_interface(told)),
     };
     let rows: Vec<Value> = items
         .iter()
@@ -157,7 +157,7 @@ fn task_details(found: &Placed, now: i64) -> Value {
         out["outcome"] = json!(report.status);
         out["untrusted_report"] = json!(clip(&report.summary, TEXT_MAX));
     } else if let Some(note) = task.note() {
-        out["note"] = json!(clip(note, DETAIL_MAX));
+        out["untrusted_note"] = json!(clip(note, DETAIL_MAX));
     }
     out
 }

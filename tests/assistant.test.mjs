@@ -86,10 +86,8 @@ describe("stato e annunci", () => {
     assert.equal(announcement([answer("1", { text: "Tut" })]), "");
     assert.equal(announcement([answer("1", { text: "Tutto fermo.", streaming: false })]), "Tutto fermo.");
     assert.equal(announcement([request()]), "Da confermare. Scrivi: Panchina.");
-    assert.equal(
-      announcement([request({ state: "failed", outcome: "La sessione è chiusa." })]),
-      "La sessione è chiusa.",
-    );
+    // L'esito lo annuncia la scheda della richiesta.
+    assert.equal(announcement([request({ state: "failed", outcome: "La sessione è chiusa." })]), "");
   });
 
   it("ogni esito di una richiesta è diverso, e nessuno passa per fatto se non lo è", () => {

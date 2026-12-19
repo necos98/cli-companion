@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef } from "react";
+import type { MouseEvent } from "react";
 import { Check, LoaderCircle, X } from "lucide-react";
 import { askAssistant, retryAssistant } from "../../app/actions/assistant";
 import { openAgentSettings } from "../../app/actions/settings";
@@ -107,10 +108,16 @@ export default function AssistantConversation({ view }: { view: AssistantView })
     if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
   };
 
+  // I bottoni della conversazione spariscono una volta usati: la tastiera resta nel pannello.
+  const onClick = (e: MouseEvent) => {
+    if (e.target instanceof Element && e.target.closest("button")) scroller.current?.focus();
+  };
+
   return (
     <div
       ref={scroller}
       onScroll={onScroll}
+      onClick={onClick}
       role="region"
       aria-label="Conversazione"
       tabIndex={0}

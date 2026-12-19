@@ -38,7 +38,7 @@ export default function AssistantRequestCard({ item }: { item: RequestItem }) {
       </p>
       {context !== null && <p className={cn(CONTENT, "text-text-secondary")}>{context}</p>}
       {content !== null && <p className={CONTENT}>{content}</p>}
-      {outcome === null ? (
+      {outcome === null && (
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" onClick={() => confirmRequest(item.id)}>
             Conferma
@@ -48,11 +48,18 @@ export default function AssistantRequestCard({ item }: { item: RequestItem }) {
           </Button>
           <span className="ml-auto text-[11px] text-faint">Scade alle {clock(item.expires_at)}</span>
         </div>
-      ) : (
-        <p className={cn("text-xs", item.state === "failed" ? "text-destructive" : "text-muted-foreground")}>
-          {outcome}
-        </p>
       )}
+      {/* C'è anche da vuoto: un lettore di schermo annuncia l'esito solo se l'elemento esisteva già. */}
+      <p
+        role="status"
+        className={cn(
+          "text-xs",
+          outcome === null && "sr-only",
+          item.state === "failed" ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        {outcome}
+      </p>
     </section>
   );
 }

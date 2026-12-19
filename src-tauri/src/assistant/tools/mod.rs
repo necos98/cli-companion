@@ -45,6 +45,11 @@ impl Outcome {
     pub fn failed(reason: &str, told: impl Into<String>) -> Self {
         Self::NotDone { result: json!({ "status": "failed", "reason": reason }), told: told.into() }
     }
+
+    /// L'interfaccia ha detto no: il modello legge lo stesso motivo.
+    fn failed_in_interface(told: String) -> Self {
+        Self::failed(&told, told.clone())
+    }
 }
 
 /// Un'uscita anticipata e' comunque un esito.

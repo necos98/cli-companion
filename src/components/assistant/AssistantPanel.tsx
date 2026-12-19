@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 import { closeAssistant, interruptAssistant, refreshAssistant, renewAssistant } from "../../app/actions/assistant";
@@ -32,15 +32,16 @@ function Body({ view }: { view: AssistantView }) {
 function Panel() {
   const view = useStore(assistantStore, (s) => s.view);
   const loadError = useStore(assistantStore, (s) => s.loadError);
-  const returnTo = useRef<Element | null>(null);
+  // Letto al primo render: gli effetti dei figli hanno gia' spostato la tastiera sul campo.
+  const [returnTo] = useState(() => document.activeElement);
 
   // Chiudendo il pannello la tastiera torna a chi l'aveva prima.
-  useEffect(() => {
-    returnTo.current = document.activeElement;
-    return () => {
-      if (returnTo.current instanceof HTMLElement && returnTo.current.isConnected) returnTo.current.focus();
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
+    },
+    [returnTo],
+  );
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
@@ -63,7 +64,7 @@ function Panel() {
           type="button"
           aria-label="Nuova conversazione"
           title="Nuova conversazione"
-          disabled={!view?.enabled || view.items.length === 0}
+          disabled={!view?.enabled}
           onClick={renewAssistant}
           className={ICON_BUTTON}
         >

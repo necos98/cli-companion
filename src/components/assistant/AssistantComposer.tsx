@@ -30,6 +30,11 @@ export default function AssistantComposer({ phase }: { phase: AssistantPhase }) 
     if (canSend) void askAssistant(draft);
   };
 
+  const interrupt = () => {
+    interruptAssistant();
+    input.current?.focus();
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
@@ -57,7 +62,7 @@ export default function AssistantComposer({ phase }: { phase: AssistantPhase }) 
               variant="outline"
               className="rounded-full"
               disabled={phase === "stopping"}
-              onClick={interruptAssistant}
+              onClick={interrupt}
             >
               <Square aria-hidden="true" />
               Interrompi

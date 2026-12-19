@@ -79,7 +79,7 @@ fn status(session: &RemoteSession) -> &'static str {
     match session.activity() {
         SessionActivity::Run => "working",
         SessionActivity::Wait => "waits for the user",
-        SessionActivity::Ok => "finished",
+        SessionActivity::Ok => "open, done with its last answer",
         SessionActivity::Err => "failed",
         SessionActivity::Idle => "idle",
     }
