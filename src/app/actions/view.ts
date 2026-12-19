@@ -2,6 +2,7 @@
 // avviso della sidebar. Funzioni di modulo (stabili): leggono lo stato dagli archivi con `getState()`,
 // nessuna copia in ref.
 
+import type { Task } from "../../lib/board";
 import { activePaneId, focusTab, selectGroup, toggleMaximize } from "../../lib/layout";
 import { dashboardStore } from "../../stores/dashboard";
 import { hasGroup, layoutStore, shownLayout, viewWorkspaceId } from "../../stores/layout";
@@ -123,6 +124,12 @@ export function toggleAllGroups(keys: ReadonlySet<string>): void {
 export function openManager(id: string, intent?: Omit<TasksManagerIntent, "nonce">): void {
   openWorkspace(id, "tasks");
   uiStore.requestManager(intent);
+}
+
+/** Apre la sessione del worker di un task o, se il suo tab è chiuso, il task nella sezione Task. */
+export function openWorker(workspaceId: string, task: Pick<Task, "id" | "session">): void {
+  if (task.session && tabsStore.get(task.session)) focusTerminal(task.session);
+  else openManager(workspaceId, { taskId: task.id });
 }
 
 /** Ctrl+Maiusc+B: apre la sezione Task, o torna alle Sessioni se è già aperta. */

@@ -1,5 +1,5 @@
 import { ChevronDown, ListChecks, Pause, Play } from "lucide-react";
-import { openManager, focusTerminal } from "../../app/actions/view";
+import { openManager, openWorker } from "../../app/actions/view";
 import { storeBoard } from "../../app/boards";
 import { useStore } from "../../hooks/useStore";
 import { formatTaskDuration } from "../../lib/board";
@@ -13,7 +13,6 @@ import StatusState from "../StatusState";
 import PhaseBars from "../tasks/PhaseBars";
 import { useCommand } from "../tasks/useDetailCommand";
 import { usePanelNow } from "../tasks/usePanelNow";
-import { tabsStore } from "../../stores/tabs";
 
 interface Props {
   workspaceId: string;
@@ -35,15 +34,10 @@ const ICON_BUTTON =
 function Card({ workspaceId, task, mine, now }: { workspaceId: string; task: Task; mine: boolean; now: number }) {
   const waiting = waitsForUser(task);
   const phase = PHASE_LABELS[currentPhase(task)];
-  // Senza una sessione ancora aperta si apre il task nella sezione Task.
-  const open = () => {
-    if (task.session && tabsStore.get(task.session)) focusTerminal(task.session);
-    else openManager(workspaceId, { taskId: task.id });
-  };
   return (
     <button
       type="button"
-      onClick={open}
+      onClick={() => openWorker(workspaceId, task)}
       title={waiting ? "Aspetta te: apri la sessione del worker" : "Apri la chat del worker"}
       className={cn(
         "flex w-full flex-col gap-1.5 rounded-[9px] border bg-base px-2.5 py-[9px] text-left transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",

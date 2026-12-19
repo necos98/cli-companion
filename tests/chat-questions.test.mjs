@@ -11,8 +11,11 @@ import {
   chooseOther,
   draftReply,
   fieldDraft,
+  hasNewQuestion,
   hasTerminalQuestion,
   missingField,
+  proposedAnnouncement,
+  proposedHeading,
   questionAnnouncement,
   questionHeading,
   questionOutcome,
@@ -176,6 +179,26 @@ describe("domanda di un worker", () => {
     assert.equal(workerQuestion([task({ session: "altro" })], "tab"), null);
     assert.equal(workerQuestion([task({ status: "failed" })], "tab"), null);
     assert.equal(workerQuestion([task({ question: undefined })], "tab"), null);
+  });
+
+  it("nella chat che ha proposto il task si contano, e l'annuncio dice in breve di quale task e'", () => {
+    assert.equal(proposedHeading(1), "1 domanda di un worker");
+    assert.equal(proposedHeading(2), "2 domande dei worker");
+    assert.equal(
+      proposedAnnouncement({ task: task({ title: "Login" }), question }),
+      "Il worker di «Login» aspetta una risposta: Quale?",
+    );
+    const long = { task: task({ title: "t".repeat(2000) }), question: { ...question, text: "p".repeat(2000) } };
+    assert.ok(proposedAnnouncement(long).length < 400);
+  });
+
+  it("e' nuova se prima non c'era: un altro task, o un'altra domanda dello stesso", () => {
+    const asking = (id, questionId) => ({ task: task({ id }), question: { ...question, id: questionId } });
+    const first = asking("a", "q-1-1");
+    assert.equal(hasNewQuestion([first], [asking("a", "q-1-1")]), false);
+    assert.equal(hasNewQuestion([first, asking("b", "q-1-1")], [first]), false);
+    assert.equal(hasNewQuestion([first], [first, asking("b", "q-1-1")]), true);
+    assert.equal(hasNewQuestion([first], [asking("a", "q-1-2")]), true);
   });
 
   it("si risponde con un'opzione suggerita, che arriva con il suo testo, o scrivendo", () => {

@@ -149,6 +149,14 @@ export function questionAnnouncement(request: QuestionRequest): string {
 export const workerAnnouncement = (question: Pick<TaskQuestion, "text">): string =>
   `Il worker aspetta una risposta: ${brief(question.text)}`;
 
+/** Come `workerAnnouncement`, per il worker di un'altra sessione: dice di quale task è. */
+export const proposedAnnouncement = ({ task, question }: AskingTask): string =>
+  `Il worker di «${brief(task.title)}» aspetta una risposta: ${brief(question.text)}`;
+
+/** Quante domande aspettano, dei worker nati dalle proposte di una chat. */
+export const proposedHeading = (count: number): string =>
+  count === 1 ? "1 domanda di un worker" : `${count} domande dei worker`;
+
 /** Com'è finita una domanda non più aperta; null se aspetta ancora una risposta dalla chat. */
 export function questionOutcome(item: QuestionItem): string | null {
   switch (item.state.kind) {
@@ -175,10 +183,25 @@ export interface AskingTask {
   question: TaskQuestion;
 }
 
+/** Distingue una domanda dalle altre del workspace. */
+export const askingKey = ({ task, question }: AskingTask): string => `${task.id}:${question.id}`;
+
+/** Fra le domande `next` ce n'è una che in `previous` non c'era. */
+export function hasNewQuestion(previous: readonly AskingTask[], next: readonly AskingTask[]): boolean {
+  const known = new Set(previous.map(askingKey));
+  return next.some((asking) => !known.has(askingKey(asking)));
+}
+
+/** I task in corso che aspettano una risposta, con la loro domanda. */
+export function askingTasks(tasks: readonly TaskView[]): AskingTask[] {
+  return tasks.flatMap((task) =>
+    task.status === "running" && task.question ? [{ task, question: task.question }] : [],
+  );
+}
+
 /** La domanda in sospeso del worker che lavora nel tab. */
 export function workerQuestion(tasks: readonly TaskView[], tabId: string): AskingTask | null {
-  const task = tasks.find((t) => t.session === tabId && t.status === "running" && t.question);
-  return task?.question ? { task, question: task.question } : null;
+  return askingTasks(tasks).find(({ task }) => task.session === tabId) ?? null;
 }
 
 /** La domanda di un worker (testo e risposte suggerite) come richiesta a cui rispondere. */

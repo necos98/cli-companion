@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useStore } from "../../hooks/useStore";
 import { hasAnswerablePermission } from "../../lib/chatFormat";
+import { proposedQuestions } from "../../lib/chatProposals";
 import {
   answerableQuestion,
   hasTerminalQuestion,
+  proposedAnnouncement,
   questionAnnouncement,
   workerAnnouncement,
   workerQuestion,
@@ -25,7 +27,11 @@ export interface ChatQuestions {
   announcement: string | null;
   /** Il task del worker del tab, se ha una domanda in sospeso. */
   asking: AskingTask | null;
+  /** Le domande dei worker nati dalle proposte di questa chat: non fermano il composer. */
+  proposed: AskingTask[];
 }
+
+const NO_QUESTIONS: AskingTask[] = [];
 
 /** Ciò che la chat del tab aspetta dall'utente e a cui si risponde senza il terminale. */
 export function useChatQuestions(
@@ -34,7 +40,8 @@ export function useChatQuestions(
   { order, byId }: Pick<ChatViewState, "order" | "byId">,
   features: ChatFeatures | null,
 ): ChatQuestions {
-  const tasks = useStore(boardsStore, (s) => (workspaceId ? s.boards[workspaceId]?.tasks : undefined));
+  const board = useStore(boardsStore, (s) => (workspaceId ? s.boards[workspaceId] : undefined));
+  const proposed = useMemo(() => (board ? proposedQuestions(tabId, board) : NO_QUESTIONS), [tabId, board]);
   const inTerminal = useMemo(() => hasTerminalQuestion(order, byId), [order, byId]);
 
   // Un dialogo può finire senza un tasto (tempo scaduto, risposta data altrove) e l'agente non lo
@@ -49,13 +56,17 @@ export function useChatQuestions(
   return useMemo(() => {
     const all = Object.values(byId);
     const open = answerableQuestion(all, features);
-    const asking = workerQuestion(tasks ?? [], tabId);
+    const asking = workerQuestion(board?.tasks ?? [], tabId);
+    // Si annuncia ciò che ferma questa chat, poi l'ultima domanda arrivata dagli altri worker.
+    const own = open ? questionAnnouncement(open.request) : asking && workerAnnouncement(asking.question);
+    const latest: AskingTask | undefined = proposed[proposed.length - 1];
     return {
       inTerminal,
       answerHere: open !== null || hasAnswerablePermission(all, features),
       awaitingReply: open !== null || asking !== null,
-      announcement: open ? questionAnnouncement(open.request) : asking && workerAnnouncement(asking.question),
+      announcement: own ?? (latest ? proposedAnnouncement(latest) : null),
       asking,
+      proposed,
     };
-  }, [byId, features, tasks, tabId, inTerminal]);
+  }, [byId, features, board, proposed, tabId, inTerminal]);
 }
