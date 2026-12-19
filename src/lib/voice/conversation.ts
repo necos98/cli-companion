@@ -20,7 +20,6 @@ import {
   ECHO_FOUND,
   IDLE_CLOSED,
   NOTHING_TO_CONFIRM,
-  REQUEST_UNREAD,
   STOPPED,
   TOO_SLOW,
   UPLINK_LOST,
@@ -85,11 +84,7 @@ export function createConversation(deps: ConversationDeps) {
       deps.show({ notice: speechFailed(errorMessage(e)) });
     },
   });
-  const confirmation = createConfirmation(speech.say, () => {
-    const tell = () => deps.show({ notice: REQUEST_UNREAD });
-    tell();
-    speech.say({ text: REQUEST_UNREAD, onFailed: tell });
-  });
+  const confirmation = createConfirmation(speech.say, (notice) => deps.show({ notice }));
 
   /** La voce ha smesso: per un attimo la stanza la rimanda ancora. */
   function quiet(): void {
@@ -163,7 +158,7 @@ export function createConversation(deps: ConversationDeps) {
   function hush(): void {
     speech.drop();
     quiet();
-    if (!confirmation.answerable()) confirmation.forget();
+    confirmation.hushed();
   }
 
   const stopAnswer = (): void => {
@@ -197,9 +192,10 @@ export function createConversation(deps: ConversationDeps) {
   }
 
   function decide(decision: "confirm" | "cancel", over: boolean): void {
-    const id = over ? null : confirmation.answerable();
+    const id = over ? null : confirmation.answerable(decision);
     const open = openRequest(deps.view()?.items ?? []);
     hush();
+    if (open && open.id !== id && confirmation.remind(open.id)) return;
     confirmation.forget();
     if (!open) speech.say({ text: NOTHING_TO_CONFIRM });
     // Detta troppo presto, o per un'altra richiesta: `refresh` la legge di nuovo.
@@ -318,9 +314,10 @@ export function createConversation(deps: ConversationDeps) {
       if (closed) return;
       const reading = confirmation.current();
       if (reading && openRequest(view.items)?.id !== reading) {
-        // Decisa con il pulsante, o scaduta: non si legge più e una parola non la conferma.
+        // Decisa con il pulsante, o scaduta: non si legge più, una parola non la conferma e l'avviso non la riguarda.
         hush();
         confirmation.forget();
+        deps.show({ notice: null });
       }
       // Interrotta dal pannello: anche la voce si ferma. Se è stata la voce ci pensa il testo capito.
       if (view.phase === "stopping" && !turns.busy() && !turns.transcribing() && pending === null) stopAll();

@@ -5,27 +5,48 @@ import type { AssistantItem } from "../../bindings/AssistantItem.ts";
 import type { AssistantRequest } from "../../bindings/AssistantRequest.ts";
 import { requestOutcome } from "../assistant.ts";
 import { splitSentences } from "./sentences.ts";
-import { speakable } from "./speakable.ts";
+import { speakable, toSpeech } from "./speakable.ts";
+import type { Speech } from "./speakable.ts";
+import { REQUEST_PARTLY_READ } from "./texts.ts";
 
 /** Si dice al primo strumento usato, se la risposta non ha ancora detto nulla: l'attesa non resta muta. */
 export const CHECKING = "Controllo subito.";
 /** Contenuto letto di una richiesta; il resto si vede nel pannello. */
 const CONTENT_MAX = 700;
 
-/** Il testo da leggere di una richiesta: destinatario e contenuto, poi le due parole che valgono. */
+const CONFIRM_OR_CANCEL = "Di' conferma, oppure annulla.";
+
+/** Un testo che può essere lungo: se ne legge al più `CONTENT_MAX`. */
+function clipped(text: string | null): Speech {
+  const speech = toSpeech(text ?? "");
+  if (speech.text.length <= CONTENT_MAX) return speech;
+  return { text: `${speech.text.slice(0, CONTENT_MAX)}… Il resto è nel pannello.`, whole: false };
+}
+
+const requestParts = (request: AssistantRequest) => ({
+  title: toSpeech(request.title),
+  recipient: toSpeech(request.recipient),
+  context: clipped(request.context),
+  content: clipped(request.content),
+});
+
+/** La lettura dice tutto ciò che il pannello mostra della richiesta: solo così si conferma a voce. */
+export const readsWhole = (request: AssistantRequest): boolean =>
+  Object.values(requestParts(request)).every((part) => part.whole);
+
+/** Il testo da leggere di una richiesta: destinatario e contenuto, poi le parole che valgono. */
 export function requestSpeech(request: AssistantRequest): string[] {
-  const part = (label: string, text: string | null): string[] => {
-    const spoken = speakable(text ?? "");
-    if (spoken === "") return [];
-    const cut = spoken.length > CONTENT_MAX;
-    const read = cut ? `${spoken.slice(0, CONTENT_MAX)}… Il resto è nel pannello.` : spoken;
-    return splitSentences(`${label}: ${read}`, 0, true).sentences;
-  };
+  const { title, recipient, context, content } = requestParts(request);
+  const part = (label: string, { text }: Speech): string[] =>
+    text === "" ? [] : splitSentences(`${label}: ${text}`, 0, true).sentences;
+  const heading = ["Da confermare."];
+  if (title.text !== "") heading.push(`${title.text}.`);
+  if (recipient.text !== "") heading.push(`Destinatario: ${recipient.text}.`);
   return [
-    `Da confermare. ${speakable(request.title)}. Destinatario: ${speakable(request.recipient)}.`,
-    ...part("Risponde a", request.context),
-    ...part("Contenuto", request.content),
-    "Di' conferma, oppure annulla.",
+    heading.join(" "),
+    ...part("Risponde a", context),
+    ...part("Contenuto", content),
+    readsWhole(request) ? CONFIRM_OR_CANCEL : REQUEST_PARTLY_READ,
   ];
 }
 

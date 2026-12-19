@@ -1977,7 +1977,12 @@ or the first Italian one if it's gone; with none, the app says where to add it. 
   start.
 - *Confirmations.* When a request opens, the app reads recipient and content, then accepts only "conferma" or "annulla", said
   alone, matched by the app and not by the model. They count only after every sentence of that request has been read to the
-  end and not over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay. If a sentence
+  end and not over the voice; otherwise it's read again. Anything else goes to the assistant. The buttons stay.
+  "Conferma" also needs the reading to have said all that the panel shows. `speakable.ts` (`toSpeech`), which prepares the
+  text, reports whether something was left out: a part with nothing to read, or a generic word in place of code, a link or
+  an identifier; `reader.ts` adds the cut of a long text. A change of form alone (bold, lists, an emoji next to words, the
+  last part of a path) leaves nothing out. If something was, the app reads what it can, then says and shows that only the
+  buttons confirm it; "conferma" repeats just that notice, "annulla" still works. If a sentence
   can't be spoken, the app skips the rest of the request, says and shows that it can't be confirmed by voice, and tries again
   only after the user does something, never by itself.
 - *Silence.* Two minutes without speech close the conversation and turn the microphone off.

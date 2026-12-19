@@ -10,6 +10,9 @@ export const UPLINK_LOST = "L'ascolto si è fermato: il microfono è spento. Ria
 export const NOTHING_TO_CONFIRM = "Non c'è niente da confermare.";
 export const REQUEST_UNREAD =
   "Non sono riuscito a leggerti tutta la richiesta, quindi a voce non puoi confermarla: usa i pulsanti nel pannello.";
+/** Letta, ma non per intero: prende il posto dell'invito a dire "conferma". */
+export const REQUEST_PARTLY_READ =
+  "Non ti ho letto tutta la richiesta: per confermarla usa i pulsanti nel pannello. A voce puoi solo annullarla.";
 export const ECHO_FOUND =
   "Sento la mia voce dalle casse: da ora ascolto solo quando ho finito di parlare. Con le cuffie puoi interrompermi.";
 
