@@ -445,6 +445,38 @@ below, per version, before the tag.
   chat with the sessions open on the PC: whoever controls the linked Telegram account could then command
   agents on it. Messages go through Telegram's servers and the app must be open.
 
+### v1.6.0 — assistant, voice, all terminals, chat answers, new projects and backup
+
+- **Assistant (#40), optional, with Claude Code.** Ctrl+Shift+A opens it on any page: ask in your own words
+  what is waiting for you, or have it open a project or pause a queue. Writing to an agent, answering it,
+  starting a session, resuming a queue and deciding a proposal wait for your confirmation of the exact text
+  and recipient. It has no shell or file access. It starts only after your consent: questions and the context
+  it reads go to the agent's service and consume your plan.
+- **Talk to the assistant (#41), Windows only.** Press Parla in the panel or Ctrl+Shift+Space in the app, then
+  speak and listen by turns; talk over an answer to stop it. Listening and speech stay on the PC, only the
+  text reaches the assistant. Actions that write to agents or decide proposals need a spoken "conferma"; what
+  the app can't read aloud in full is confirmed with the buttons. About 500 MB are downloaded on first use,
+  after your consent. Headphones are recommended.
+- **Terminali page (#32)** shows the running terminals of every workspace together, workers included, live and
+  ready to type in, each with its project and task. Ctrl+Shift+PageDown and PageUp move between them.
+- **Answer agents from the chat (#29, #30, #31).** Questions from Claude Code, the workers, Codex and OpenCode
+  become cards in the chat. When an agent is stopped on something only its terminal can answer, the chat says
+  so and opens that terminal below the conversation (F6 toggles it); Pi's questions are answered there.
+- **Fixed: chat messages and open dialogs (#33).** A message sent from the chat could end up in a dialog the
+  agent had open in its terminal and answer it. The message now stays in the composer until the dialog closes.
+- **New workspace: projects not added yet (#34).** The dialog lists the project folders that aren't
+  workspaces yet; choosing one fills in name and folder. The folders to search can be changed.
+- **New workspace: Git repository (#35).** Optionally link the folder to an HTTPS or SSH address, to one of
+  your GitHub repositories or to a new one. The same form is in the workspace settings, under Repository.
+  Project files are not changed and nothing is committed or pushed.
+- **Backup and transfer (#36)** under Settings → App → Backup e trasferimento saves the configuration to one
+  file and restores it on another PC, after a preview of the commands and permissions it brings. The file
+  doesn't contain the tokens and passwords kept by the app, but rules, launches and commands are saved as
+  written: treat it as private.
+- **Sidebar, Home and settings (#27, #28).** Groups show the icon of one of their projects, or initials; a
+  button next to + expands or collapses all groups; Home uses the full width. In settings, projects and
+  groups share one alphabetical order, with archived ones last.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`
