@@ -1,8 +1,11 @@
 //! I workspace in attesa di una cartella: si completano una volta sola e senza perdersi.
 
 use super::support::*;
+use crate::automation::CancelFlag;
+use crate::git::{clone_workspace, RepoSource};
 use crate::transfer::pending::{complete, find, relocate, remove};
 use crate::transfer::places::Place;
+use std::cell::Cell;
 
 fn waiting() -> Pc {
     let source = Pc::new();
@@ -49,4 +52,36 @@ fn a_removed_entry_is_gone_after_a_restart() {
     let pc = waiting();
     remove(&pc.pending, &pc.dir, "ws-a").unwrap();
     assert!(pc.restarted().pending.is_empty());
+}
+
+/// Un import fatto prima che questi valori si rifiutassero li ha gia' salvati.
+#[test]
+fn an_unsafe_source_saved_before_is_not_cloned_and_the_entry_stays() {
+    let unreachable = |repo: &str| RepoSource {
+        repo: repo.into(),
+        address: "https://repository.invalid/octo/app.git".into(),
+        branch: None,
+    };
+    for (folder, repos, why) in [
+        ("app", vec![".git"], "cartella di servizio"),
+        ("app", vec!["a", "a/x/sub"], "sta dentro l'altro"),
+        (".git", vec!["."], "cartella di servizio"),
+    ] {
+        let pc = waiting();
+        let projects = pc.dir.join("progetti");
+        std::fs::create_dir(&projects).unwrap();
+        edit(&pc.pending, &pc.dir, |list| {
+            list[0].workspace.path = projects.join(folder).to_string_lossy().into_owned();
+            list[0].repositories = repos.iter().map(|repo| unreachable(repo)).collect();
+        });
+        let saved = pc.restarted().pending.remove(0);
+        let started = Cell::new(false);
+        let outcome = clone_workspace(&saved.workspace, &saved.repositories, CancelFlag::default(), &|_| {
+            started.set(true);
+        });
+        let error = outcome.unwrap_err();
+        assert!(error.contains(why), "{folder} {repos:?}: {error}");
+        assert!(!started.get() && std::fs::read_dir(&projects).unwrap().next().is_none(), "{folder} {repos:?}");
+        assert_eq!(pc.restarted().pending, [saved]);
+    }
 }

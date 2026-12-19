@@ -12,10 +12,11 @@ use super::failure::{git_not_run, remote_failure, CLONE_CANCELLED};
 use super::github::check_address;
 use super::inspect::inspect;
 use super::remote::{read_remote, RemoteHistory};
-use super::sources::RepoSource;
+use super::sources::{checked_repositories, RepoSource};
 use crate::automation::CancelFlag;
 use crate::board::repo_key;
 use crate::platform::separator_of;
+use crate::validate::reaches_service_folder;
 use crate::workspaces::Workspace;
 
 /// Prefisso della cartella di servizio di un clone.
@@ -45,12 +46,20 @@ fn environment(ws: &Workspace, cancel: CancelFlag) -> WorkspaceEnv {
     env
 }
 
+/// Le fonti si controllano di nuovo, tutte e prima di cominciare: quelle salvate fra i workspace da
+/// completare possono venire da un import fatto quando si accettavano ancora.
 pub(super) fn clone_all(
     env: &dyn LinkEnv,
     root: &str,
     sources: &[RepoSource],
     progress: &dyn Fn(usize),
 ) -> Result<(), String> {
+    if reaches_service_folder(root) {
+        return Err("il progetto andrebbe in una cartella di servizio (.git o .worktrees): \
+                    scegli prima un'altra cartella"
+            .to_string());
+    }
+    let sources = checked_repositories(sources.to_vec()).map_err(|e| format!("clone rifiutato: {e}"))?;
     for (index, source) in sources.iter().enumerate() {
         progress(index);
         let dir = if source.repo == repo_key(None) { root.to_string() } else { env.join(root, &source.repo) };

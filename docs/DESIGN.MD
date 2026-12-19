@@ -153,7 +153,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 |---|---|
 | `platform/` | `Target` (Windows or WSL distro) and `TargetKind`; command construction per target (`cmd /c`, `wsl.exe`, hidden window); `output_with_timeout` (output limited to 8 MiB per stream); Windows/WSL path conversions |
 | `wsl.rs`, `wsl/home.rs` | what is genuinely WSL: installed distros, existence of a folder, the distro's `$HOME` |
-| `validate/` | predicates on values that end up in external commands (`valid_branch`, `valid_model`, `normalize_repo`), `ValidationError` with stable codes and bilingual messages |
+| `validate/` | predicates on values that end up in external commands (`valid_branch`, `valid_model`, `normalize_repo`), service folders (`folders.rs`), `ValidationError` with stable codes and bilingual messages |
 | `store/` | common JSON persistence: versioned envelope, migrations, backups, warnings (`StoreWarning`), `write_atomic` |
 | `workspaces/` | the `Workspace` (target, launches, worker settings, delivery, repositories, archiving), its in-memory store and `workspaces.json`, the Tauri commands, the agent-proposed settings patches |
 | `files/` | explores resources (File tab) with the editor save on a repository's checkout or a task's worktree: a repository is the root (`.`) or a configured/detected one of the workspace, never `.git`/`.worktrees`, and its real folder must be inside the workspace's (`root.rs`); `files_list`, `files_read`, `files_git_status`, `files_open` (Explorer, without widening capabilities). Paths validated (`path.rs`: no `..`, absolute, backslash, control characters; `.git` and `.worktrees` unreachable) then resolved with symlinks and verified inside the root (`root.rs`). Disk goes through the `FileSystem` trait (`fs.rs`): `std::fs` on Windows, constant `sh` scripts with paths as arguments in a WSL distro (`wsl.rs`); listing sorted and capped at 10,000 entries, ignored according to `git ls-files` or, outside a repository, hidden folders and `node_modules` (`list.rs`, `ignored.rs`), read up to 1 MiB classified text/binary (`content.rs`), `git status --porcelain=v1 -z` (`status.rs`), only the viewable types of an allowlist are opened with the default app (text, images, PDF, documents without macros, audio and video: `viewable.rs`), any other file can only be shown in its folder (`open.rs`). `files_write` (`write.rs`, `text.rs`) is the only one that writes: path resolved inside the root like reading (escaping or broken links refused), replacement only if the file still has the SHA-256 fingerprint read at open (`FilesContent.hash`; otherwise it answers `conflict` with the current state, and the check is repeated right before writing), line endings and BOM preserved, 1 MiB cap, new file only with `create`; atomic write (`store::write_atomic_bytes` locally, an `sh` script with the content on `wsl.exe`'s stdin in WSL) |
@@ -1872,6 +1872,12 @@ excluded; a test scans the sources for `JsonFile`s and fails if one is missing f
 - **Reading** is strict: size, counts, and lengths are capped, unknown files are refused, and every value goes
   through the same checks as the interface. One refused value refuses the file, and the error never quotes it. File
   paths never come from the frontend: the dialogs open in Rust (`commands.rs`).
+- **Service folders and nested repositories** are refused. The files of a repository cloned into `.git` would become
+  the Git configuration of the folder around it, commands included, so no segment of a repository's or a
+  workspace's folder may be `.git` or `.worktrees`, however Windows lets it be written
+  (`validate::reaches_service_folder`). This also holds after changing a root or choosing another folder
+  (`Place::checked`). Two repositories of a workspace can't share a folder or be one inside the other: a symbolic
+  link in the first would take the second out of the project (`git/link/sources.rs`, `checked_repositories`).
 - **Places** (`places.rs`, `plan.rs`). A root, a drive, or a distro can be changed for all its projects (the most
   specific root wins), or a single folder can be chosen. Each workspace then gets an outcome: folder found, to
   clone, to choose, already here. "Already here" means the same folder, or the same id and creation date. What
@@ -1890,7 +1896,9 @@ excluded; a test scans the sources for `JsonFile`s and fails if one is missing f
 - **Cloning** (`git/link/clone.rs`) is asked for project by project and runs one at a time, with the `gh` account that
   can access each address. It writes only to a missing or empty folder: the clone is prepared in
   `.cli-companion-clone-<name>` next to it and takes its place with a single move, so an interrupted one never looks
-  complete. No submodule is downloaded and no setup command runs. A failure leaves the workspace waiting.
+  complete. No submodule is downloaded and no setup command runs. The folders are checked again before the first
+  download, because `pending_workspaces.json` may hold entries imported by an older version. A failure leaves the
+  workspace waiting.
 
 ## Frontend (`src/`)
 

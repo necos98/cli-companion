@@ -9,8 +9,8 @@
 //! script) e i sorgenti (`.js`, `.py`... il gestore predefinito puo' eseguirli): la tab
 //! ne mostra gia' l'anteprima. Tutto il resto si puo' solo mostrare nella cartella.
 
-use super::path::WINDOWS_IGNORED_TAIL;
 use super::root::Located;
+use crate::validate::WINDOWS_IGNORED_TAIL;
 
 /// Estensioni dei file che si possono aprire, in minuscolo, nell'ordine: testo e dati,
 /// immagini raster, documenti (formati senza macro), audio e video.

@@ -3,9 +3,9 @@
 use super::dto::{FilesEntry, FilesEntryKind, FilesListing};
 use super::fs::{FileSystem, RawEntry, RawListing};
 use super::ignored;
-use super::path::is_service_name;
 use super::root::Root;
 use crate::git::runner::GitRunner;
+use crate::validate::is_service_name;
 
 /// Voci oltre le quali l'elenco di una cartella si taglia.
 pub const MAX_LIST_ENTRIES: usize = 10_000;

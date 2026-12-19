@@ -9,7 +9,8 @@ use crate::board::repo_key;
 use crate::git::input::ref_name;
 use crate::git::runner::GitRunner;
 use crate::git::workspace_identities::{IdentitySource, WorkspaceSource};
-use crate::validate::normalize_repo;
+use crate::platform::{folder_key, is_inside_folder};
+use crate::validate::{normalize_repo, reaches_service_folder, windows_name};
 use crate::workspaces::Workspace;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -41,9 +42,11 @@ pub(crate) struct WorkspaceSources {
 }
 
 impl RepoSource {
-    /// La fonte letta da un file non fidato, con le regole degli indirizzi scritti a mano.
-    pub(crate) fn checked(self) -> Result<Self, String> {
-        let repo = repo_key(normalize_repo(&self.repo)?.as_deref());
+    /// La fonte letta da un file non fidato, con le regole degli indirizzi scritti a mano. Mai in una cartella
+    /// di servizio: i file di un repository clonato in `.git` ne diventerebbero la configurazione, comandi
+    /// compresi.
+    pub(super) fn checked(self) -> Result<Self, String> {
+        let repo = checked_folder(&self.repo)?;
         let address = RemoteAddress::parse(&self.address)?.url;
         let branch = match self.branch {
             Some(branch) => Some(ref_name(&branch)?.to_string()),
@@ -51,6 +54,44 @@ impl RepoSource {
         };
         Ok(Self { repo, address, branch })
     }
+}
+
+/// La cartella relativa alla root, normalizzata. Gli errori non citano il valore.
+fn checked_folder(repo: &str) -> Result<String, String> {
+    let invalid = || "la cartella di un repository non è valida".to_string();
+    let Some(folder) = normalize_repo(repo).map_err(|_| invalid())? else { return Ok(repo_key(None)) };
+    if reaches_service_folder(&folder) {
+        return Err("un repository non può stare in una cartella di servizio (.git o .worktrees)".to_string());
+    }
+    // Su Windows un nome di soli punti e spazi indica un'altra cartella.
+    if folder.split('/').any(|name| windows_name(name).is_empty()) {
+        return Err(invalid());
+    }
+    Ok(folder)
+}
+
+/// Le fonti di un workspace lette da un file non fidato: ciascuna valida e nella sua cartella. Una dentro
+/// l'altra si rifiutano: un collegamento simbolico della prima porterebbe la seconda fuori dal progetto.
+/// Un export non ne contiene mai.
+pub(crate) fn checked_repositories(list: Vec<RepoSource>) -> Result<Vec<RepoSource>, String> {
+    let checked = list.into_iter().map(RepoSource::checked).collect::<Result<Vec<_>, _>>()?;
+    let keys: Vec<String> = checked.iter().map(|source| comparison_key(&source.repo)).collect();
+    for (index, key) in keys.iter().enumerate() {
+        if keys[..index].contains(key) {
+            return Err("due repository hanno la stessa cartella".to_string());
+        }
+        if keys[..index].iter().any(|other| is_inside_folder(key, other) || is_inside_folder(other, key)) {
+            return Err("un repository sta dentro l'altro".to_string());
+        }
+    }
+    Ok(checked)
+}
+
+/// Chiave di confronto di una cartella relativa alla root, che e' `/`. Vale come su Windows anche altrove:
+/// due cartelle distinte solo per le maiuscole non si possono portare ovunque.
+fn comparison_key(repo: &str) -> String {
+    let names: Vec<&str> = repo.split('/').map(windows_name).collect();
+    folder_key(&format!("/{}", names.join("/").to_lowercase()))
 }
 
 /// Le fonti dei repository del workspace. Un repository illeggibile o senza un indirizzo utilizzabile

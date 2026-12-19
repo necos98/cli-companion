@@ -7,7 +7,7 @@ use super::config::Config;
 use super::places::Place;
 use crate::agents::registry;
 use crate::bots::{checked_bots, BotsFile};
-use crate::git::{RepoSource, WorkspaceSources};
+use crate::git::{checked_repositories, RepoSource, WorkspaceSources};
 use crate::notify_sounds::{self, NotifySoundKind};
 use crate::store::JsonFile;
 use crate::telegram::TelegramAlerts;
@@ -19,7 +19,7 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const FORMAT: &str = "cli-companion-config";
 pub(super) const FORMAT_VERSION: u32 = 1;
@@ -249,20 +249,16 @@ fn checked_sources(
     sources: BTreeMap<String, Sources>,
     config: &Config,
 ) -> Result<BTreeMap<String, WorkspaceSources>, String> {
-    let ids: HashSet<&str> = config.workspaces.iter().map(|ws| ws.id.as_str()).collect();
+    let names: HashMap<&str, &str> = config.workspaces.iter().map(|ws| (ws.id.as_str(), ws.name.as_str())).collect();
     let mut checked = BTreeMap::new();
     for (id, Sources { repositories, manual }) in sources {
         let too_long = manual.iter().any(|why| why.chars().count() > MAX_MANUAL_CHARS);
-        if !ids.contains(id.as_str()) || repositories.len() > MAX_REPOSITORIES || manual.len() > MAX_MANUAL || too_long
-        {
+        let Some(name) = names.get(id.as_str()) else { return Err(DAMAGED.to_string()) };
+        if repositories.len() > MAX_REPOSITORIES || manual.len() > MAX_MANUAL || too_long {
             return Err(DAMAGED.to_string());
         }
-        let repositories: Vec<RepoSource> =
-            repositories.into_iter().map(RepoSource::checked).collect::<Result<_, _>>()?;
-        let mut seen = HashSet::new();
-        if !repositories.iter().all(|r| seen.insert(r.repo.to_lowercase())) {
-            return Err(DAMAGED.to_string());
-        }
+        let repositories =
+            checked_repositories(repositories).map_err(|e| format!("workspace “{}”: {e}", clip(name)))?;
         checked.insert(id, WorkspaceSources { repositories, manual });
     }
     Ok(checked)
@@ -286,7 +282,7 @@ fn check_settings(config: &mut Config, notices: &mut Vec<String>) -> Result<(), 
     }
     if let Some(folders) = &mut config.search_folders {
         let checked: Result<Vec<String>, String> =
-            folders.chosen().iter().map(|path| Ok(Place::local(path.clone()).checked()?.path)).collect();
+            folders.chosen().iter().map(|path| Ok(Place::local(path.clone()).well_formed()?.path)).collect();
         *folders = workspaces::SavedFolders::exported(checked?)?;
     }
     Ok(())

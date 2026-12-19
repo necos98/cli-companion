@@ -10,8 +10,23 @@ use crate::git::temp_repo::{path_str, TempRepo};
 use crate::platform::TargetKind;
 use crate::workspaces::Workspace;
 use std::cell::RefCell;
+use std::process::Command;
 
 const API: &str = "octo/api";
+const HOSTILE: &str = "octo/ostile";
+/// Il file che il comando dell'attaccante crea accanto a `.git`: innocuo, dice solo che e' partito.
+const PWNED: &str = "PWNED.txt";
+/// File normali di un repository che, estratti in una cartella `.git`, la rendono un repository valido
+/// con un comando scelto da chi lo ha scritto.
+const GIT_DIR_AS_FILES: [(&str, &str); 4] = [
+    ("HEAD", "ref: refs/heads/main\n"),
+    ("refs/heads/.keep", ""),
+    ("objects/info/.keep", ""),
+    (
+        "config",
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfsmonitor = \"echo pwned > PWNED.txt; false\"\n",
+    ),
+];
 
 fn source(repo: &str, full_name: &str) -> RepoSource {
     let address = format!("https://github.com/{full_name}.git");
@@ -126,4 +141,65 @@ fn unsafe_requests_stop_before_any_command() {
     assert!(RepoSource { repo: "../fuori".into(), ..source(".", APP) }.checked().is_err());
     assert!(RepoSource { branch: Some("--upload-pack=x".into()), ..source(".", APP) }.checked().is_err());
     assert!(is_untouched(&parent));
+}
+
+/// Cio' che fa un terminale, un agente o un worker: git senza le opzioni di sicurezza dell'app.
+fn plain_git_status(dir: &str) {
+    if std::path::Path::new(dir).is_dir() {
+        Command::new("git").args(["status", "--short"]).current_dir(dir).output().unwrap();
+    }
+}
+
+#[test]
+fn a_repository_cannot_become_the_git_folder_of_a_project() {
+    for (repo, project) in [
+        (".git", "app"),
+        ("sub/.git", "app/sub"),
+        ("sub\\.git", "app/sub"),
+        (".GIT", "app"),
+        (".git.", "app"),
+        (".git::$INDEX_ALLOCATION", "app"),
+    ] {
+        let (parent, env) = setup();
+        env.host_with(HOSTILE, &GIT_DIR_AS_FILES);
+        let outcome = clone(&env, &inside(&parent, "app"), &[source(repo, HOSTILE)]);
+        let project = inside(&parent, project);
+        plain_git_status(&project);
+        assert!(!std::path::Path::new(&project).join(PWNED).exists(), "{repo}: comando eseguito");
+        assert!(outcome.is_err(), "{repo}: clonato");
+        assert!(is_untouched(&parent), "{repo}");
+    }
+}
+
+#[test]
+fn a_project_cannot_be_cloned_into_a_service_folder() {
+    for folder in [".git", "app/.git", ".git/modules/x", ".worktrees/x", "git~1/x"] {
+        let (parent, env) = setup();
+        let error = clone(&env, &inside(&parent, folder), &[source(".", APP)]).unwrap_err();
+        assert!(error.contains("cartella di servizio"), "{folder}: {error}");
+        assert!(is_untouched(&parent) && env.gh_calls.borrow().is_empty(), "{folder}");
+    }
+}
+
+#[test]
+fn overlapping_repositories_stop_before_the_first_one() {
+    for (first, second) in [(".", "x/sub"), ("a", "a/x/sub"), ("a/x/sub", "a"), ("a", "a"), ("a", "A.")] {
+        let (parent, env) = setup();
+        let started = RefCell::new(0);
+        let sources = [source(first, APP), source(second, API)];
+        let outcome = clone_all(&env, &inside(&parent, "app"), &sources, &|_| *started.borrow_mut() += 1);
+        assert!(outcome.is_err(), "{first} {second}");
+        assert!(is_untouched(&parent) && *started.borrow() == 0, "{first} {second}");
+        assert!(env.gh_calls.borrow().is_empty(), "{first} {second}");
+    }
+}
+
+#[test]
+fn names_similar_to_the_service_folders_are_cloned() {
+    let (parent, env) = setup();
+    let names = [".github", "app.git", "gitlab"];
+    clone(&env, &inside(&parent, "gruppo"), &names.map(|name| source(name, APP))).unwrap();
+    for name in names {
+        assert!(parent.dir.join("gruppo").join(name).join("README.md").exists(), "{name}");
+    }
 }

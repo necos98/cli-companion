@@ -96,6 +96,89 @@ fn hostile_values_are_refused() {
     }
 }
 
+/// Un export il cui progetto ha questi repository.
+fn with_repositories(repos: &[&str]) -> String {
+    let mut bundle = exported();
+    let template = source(&mut bundle).clone();
+    let entry = |repo: &&str| {
+        let mut entry = template.clone();
+        entry["repo"] = json!(repo);
+        entry
+    };
+    bundle["repositories"]["ws-a"]["repositories"] = repos.iter().map(entry).collect();
+    bundle.to_string()
+}
+
+fn with_folder(path: &str) -> String {
+    let mut bundle = exported();
+    first(&mut bundle)["path"] = json!(path);
+    bundle.to_string()
+}
+
+#[test]
+fn service_folders_are_refused() {
+    for repo in [
+        ".git",
+        "sub/.git",
+        "sub\\.git",
+        ".git/modules/x",
+        ".GIT",
+        ".git.",
+        ".git ./x",
+        ".git::$INDEX_ALLOCATION",
+        "git~1",
+        ".worktrees/x",
+        ".. ",
+    ] {
+        assert_refused(&with_repositories(&[repo]), repo);
+    }
+    for path in [
+        "C:\\Projects\\.git",
+        "C:\\Projects\\.git\\x",
+        "C:/Projects/.GIT./x",
+        "C:\\Projects\\GIT~1\\x",
+        "C:\\Projects\\.worktrees\\x",
+        "/home/u/.git/x",
+    ] {
+        assert_refused(&with_folder(path), path);
+    }
+}
+
+#[test]
+fn repositories_inside_one_another_or_repeated_are_refused() {
+    for repos in [
+        [".", "x/sub"],
+        ["x/sub", "."],
+        ["a", "a/x/sub"],
+        ["a/x/sub", "a"],
+        ["A", "a./x"],
+        ["a", "a"],
+        ["a", "./a/"],
+        ["a", "A."],
+        [".", "./"],
+    ] {
+        assert_refused(&with_repositories(&repos), &repos.join(" e "));
+    }
+}
+
+#[test]
+fn the_folders_of_a_real_export_are_accepted() {
+    let cases: [&[&str]; 4] =
+        [&["."], &["app", "servizi", "app-2"], &[".github", "app.git", "gitlab", "git"], &["git~x", "ab", "a"]];
+    for repos in cases {
+        let pc = target();
+        pc.import(&with_repositories(repos), &replacing()).unwrap();
+        let state = pc.state();
+        let found: Vec<&str> = state.pending[0].repositories.iter().map(|r| r.repo.as_str()).collect();
+        assert_eq!(found, repos);
+    }
+    for path in ["C:\\Projects\\.github", "C:\\Projects\\app.git", "C:\\gitlab\\app"] {
+        let pc = target();
+        pc.import(&with_folder(path), &replacing()).unwrap();
+        assert_eq!(pc.state().pending[0].workspace.path, path);
+    }
+}
+
 fn first(bundle: &mut Value) -> &mut Value {
     &mut bundle["files"]["workspaces.json"]["data"][0]
 }
@@ -106,8 +189,13 @@ fn source(bundle: &mut Value) -> &mut Value {
 
 #[test]
 fn errors_do_not_quote_the_content() {
-    let changes: [fn(&mut Value); 2] =
-        [|b| b["skills"] = json!("ghp_segretissimo"), |b| first(b)["kind"] = json!("ghp_segretissimo")];
+    let changes: [fn(&mut Value); 5] = [
+        |b| b["skills"] = json!("ghp_segretissimo"),
+        |b| first(b)["kind"] = json!("ghp_segretissimo"),
+        |b| first(b)["path"] = json!("C:\\ghp_segretissimo\\.git"),
+        |b| source(b)["repo"] = json!("ghp_segretissimo/.git"),
+        |b| source(b)["repo"] = json!("ghp_segretissimo/../x"),
+    ];
     for change in changes {
         let mut bundle = exported();
         change(&mut bundle);

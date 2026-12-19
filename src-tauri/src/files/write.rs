@@ -14,13 +14,12 @@
 use super::content::{classify, MAX_READ_BYTES};
 use super::dto::{FilesContent, FilesWriteOutcome};
 use super::fs::{FileSystem, RawBody, RawFile, WriteDone, WriteMode};
-use super::path::WINDOWS_IGNORED_TAIL;
 use super::root::{Located, Root};
 use super::text::{encode, eol_for_save, is_content_hash};
 use super::viewable::is_openable_file;
 use crate::automation::join_path;
 use crate::platform::TargetKind;
-use crate::validate::clip;
+use crate::validate::{clip, WINDOWS_IGNORED_TAIL};
 
 /// Nomi riservati di Windows: un file `nul.txt` scriverebbe nel dispositivo.
 const WINDOWS_RESERVED: [&str; 22] = [
