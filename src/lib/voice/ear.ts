@@ -8,6 +8,8 @@ import type { UplinkDeps } from "./uplink.ts";
 export interface EarDeps extends UplinkDeps {
   listen: Microphone["listen"];
   onStarted: () => void;
+  /** Si è chiesto al motore di ripartire da capo: risponderà con `reset`. */
+  onReset: () => void;
   /** Il microfono non si può usare, o si è scollegato. */
   onFailed: (message: string) => void;
   /** Quanto riceve il microfono, da 0 a 1. */
@@ -34,14 +36,23 @@ export function createEar(deps: EarDeps) {
   });
   if (!listening) return null;
 
+  /** Chiude l'ascolto e butta ciò che il motore stava sentendo: senza audio un turno aperto non finirebbe mai. */
+  function reset(): void {
+    open = false;
+    uplink.signal("reset");
+    deps.onReset();
+  }
+
   return {
-    /** Apre o chiude l'ascolto. Riaprendo, ciò che si era sentito prima non si unisce a ciò che segue. */
+    /** Apre o chiude l'ascolto. */
     setOpen(next: boolean): void {
-      if (next && !open) uplink.signal("reset");
+      if (open && !next) reset();
       open = next;
     },
-    /** L'utente ha finito di parlare, tenendo premuto. */
+    reset,
+    /** L'utente ha finito di parlare, tenendo premuto: il motore chiude il turno, e l'ascolto con lui. */
     release(): void {
+      open = false;
       uplink.signal("release");
     },
     close(): void {

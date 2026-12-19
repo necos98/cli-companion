@@ -107,6 +107,7 @@ impl<D: Detector, W: Write> Ear<'_, D, W> {
                     self.turns.reset();
                     self.supersede();
                     self.forget();
+                    self.output.say(&VoiceEvent::Reset)?;
                 }
             }
         }
@@ -267,18 +268,21 @@ mod tests {
         }
     }
 
+    /// Come `hear`, ma i testi arrivano tutti dopo gli altri eventi.
+    fn hear_slowly(input: &[u8]) -> Vec<VoiceEvent> {
+        let (listening, over) = channel();
+        let mut output = Vec::new();
+        run(PAUSE, Loudness, Slow(over), Listening(input, listening), &mut output).unwrap();
+        String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    }
+
     #[test]
     fn a_sentence_said_while_transcribing_does_not_erase_the_previous_one() {
         let mut input = Vec::new();
         for message in [sound(5, 800), sound(0, 1500), sound(6, 500), sound(0, 400), sound(7, 500), sound(0, 1500)] {
             message.write(&mut input).unwrap();
         }
-        let (listening, over) = channel();
-        let mut output = Vec::new();
-        run(PAUSE, Loudness, Slow(over), Listening(&input, listening), &mut output).unwrap();
-        let events: Vec<VoiceEvent> =
-            String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-        assert_eq!(texts(&events), ["5", "6 7"]);
+        assert_eq!(texts(&hear_slowly(&input)), ["5", "6 7"]);
     }
 
     #[test]
@@ -299,6 +303,27 @@ mod tests {
     fn after_a_reset_the_old_audio_is_gone() {
         let events = hear(PAUSE, &[sound(5, 1000), Message::Reset, sound(0, 300), sound(6, 600), sound(0, 900)]);
         assert_eq!(texts(&events), ["6"]);
+    }
+
+    #[test]
+    fn every_reset_is_answered_and_ends_the_open_turn() {
+        let events = hear(PAUSE, &[Message::Reset, sound(5, 1000), Message::Reset, sound(0, 2000)]);
+        assert_eq!(
+            events,
+            [VoiceEvent::Ready, VoiceEvent::Reset, VoiceEvent::Heard, VoiceEvent::Speaking, VoiceEvent::Reset]
+        );
+    }
+
+    #[test]
+    fn a_reset_does_not_lose_the_text_of_a_closed_turn() {
+        let mut input = Vec::new();
+        for message in [sound(5, 800), sound(0, 1500), Message::Reset, sound(6, 800), sound(0, 1500)] {
+            message.write(&mut input).unwrap();
+        }
+        let events = hear_slowly(&input);
+        let at = |event: &VoiceEvent| events.iter().position(|e| e == event).unwrap();
+        assert!(at(&VoiceEvent::Reset) < at(&VoiceEvent::Text { text: "5".into() }));
+        assert_eq!(texts(&events), ["5", "6"]);
     }
 
     #[test]

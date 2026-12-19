@@ -103,6 +103,20 @@ describe("coda delle frasi da leggere", () => {
     await settle();
     assert.deepEqual(log, ["errore: voce assente", "due"]);
   });
+
+  it("chi ha chiesto una frase sa che non si è letta, e può rinunciare alle altre", async () => {
+    const { queue, log, end } = speaker({ broken: ["due"] });
+    let failed = false;
+    const obsolete = () => failed;
+    queue.say({ text: "uno", obsolete });
+    queue.say({ text: "due", obsolete, onFailed: () => (failed = true) });
+    queue.say({ text: "tre", obsolete, onRead: () => assert.fail("si doveva saltare") });
+    queue.say({ text: "quattro" });
+    await settle();
+    await end();
+    await end();
+    assert.deepEqual(log, ["uno", "errore: voce assente", "quattro", "fine"]);
+  });
 });
 
 /** Un motore finto che riceve un invio alla volta. */

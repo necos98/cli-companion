@@ -94,7 +94,7 @@ pub struct VoiceStatus {
 pub enum VoiceSignal {
     /// L'utente ha rilasciato il tasto.
     Release,
-    /// L'audio che segue non continua quello di prima.
+    /// L'audio che segue non continua quello di prima: si risponde con l'evento `reset`.
     Reset,
 }
 

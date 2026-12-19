@@ -25,7 +25,7 @@ pub enum Message {
     Audio(Vec<u8>),
     /// L'utente ha rilasciato il tasto: cio' che ha detto e' finito.
     Release,
-    /// L'audio che segue non continua quello di prima.
+    /// L'audio che segue non continua quello di prima: si risponde con `VoiceEvent::Reset`.
     Reset,
 }
 
@@ -86,7 +86,9 @@ pub enum VoiceStop {
     EngineLost,
 }
 
-/// Cosa sente chi ascolta, per l'interfaccia. Dopo `closed` arriva sempre `text`.
+/// Cosa sente chi ascolta, per l'interfaccia. Un turno comincia con `heard` e finisce sempre: con
+/// `dropped`, con `reset`, o con `closed` a cui segue il suo `text`. I `text` arrivano nell'ordine dei
+/// `closed`, anche dopo che e' cominciato un altro turno.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export)]
@@ -99,6 +101,9 @@ pub enum VoiceEvent {
     Speaking,
     /// Era un rumore.
     Dropped,
+    /// Risposta a ogni `Message::Reset`: il turno aperto, se c'era, e' buttato via. Cio' che si sente da
+    /// qui in poi e' arrivato dopo.
+    Reset,
     /// Il turno e' finito: la voce taceva gia' da `silence_ms`.
     Closed {
         silence_ms: u32,
