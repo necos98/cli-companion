@@ -503,6 +503,12 @@ below, per version, before the tag.
 - **"Da accettare" on the board (#57).** A column on the left shows the task proposals that wait for you, when there
   is at least one. You accept all or some of the tasks, accept on standby or discard, without leaving the board.
 
+### v1.7.2 — Fable among the Claude Code models
+
+- **Fable can be selected (#59).** The chat's model menu for Claude Code now offers "Fable (ultima)", which always
+  follows the latest version. It is also among the suggested models for bots, tasks and workers, for demanding work;
+  Opus stays the default there.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`
