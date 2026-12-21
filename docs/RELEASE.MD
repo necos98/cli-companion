@@ -493,6 +493,16 @@ below, per version, before the tag.
   The assistant first shows the workspace and what its queue will do, and waits for your confirmation. The
   workspace returns to its group without restarting the app. The assistant can't archive or remove one.
 
+### v1.7.1 — the assistant with every agent, proposals on the board
+
+- **The assistant works with every agent (#56).** Written or by voice, your default agent answers: Claude Code,
+  OpenCode, Pi or Codex (0.179 or later). With OpenCode, Pi and Codex it uses the model you chose there, of any
+  provider, local ones included; a provider added only by a plugin or extension of yours isn't available. As
+  before, it has no shell or file access. The consent is per agent: if you change the default one, the app asks
+  again. The one already given stays valid for Claude Code.
+- **"Da accettare" on the board (#57).** A column on the left shows the task proposals that wait for you, when there
+  is at least one. You accept all or some of the tasks, accept on standby or discard, without leaving the board.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`
