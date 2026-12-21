@@ -40,7 +40,7 @@ const INTEGRATIONS: &[Integration] = &[
         id: "claude-code",
         commands: &["claude", "claude.exe"],
         hook_values: &["permission_prompt", "idle_prompt", "elicitation_dialog"],
-        models: &["sonnet", "opus", "haiku"],
+        models: &["sonnet", "opus", "haiku", "fable"],
     },
     Integration {
         folder: "opencode",

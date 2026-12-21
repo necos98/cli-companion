@@ -8,15 +8,19 @@ use crate::platform::Target;
 
 const SONNET: &str = "sonnet";
 const OPUS: &str = "opus";
+const FABLE: &str = "fable";
 pub(super) const HAIKU: &str = "haiku";
 
 /// Gli alias offerti nel composer, con l'etichetta che dice che seguono l'ultima versione.
-const ALIASES: [(&str, &str); 3] = [(OPUS, "Opus (ultima)"), (SONNET, "Sonnet (ultima)"), (HAIKU, "Haiku (ultima)")];
+const ALIASES: [(&str, &str); 4] =
+    [(FABLE, "Fable (ultima)"), (OPUS, "Opus (ultima)"), (SONNET, "Sonnet (ultima)"), (HAIKU, "Haiku (ultima)")];
 
-/// In ordine di preferenza dentro ogni fascia.
+/// In ordine di preferenza dentro ogni fascia: per i lavori difficili il
+/// predefinito resta Opus, Fable (piu' costoso) si sceglie a mano.
 const SUGGESTED: &[SuggestedModel] = &[
     SuggestedModel { id: SONNET, label: "Sonnet", tier: ModelTier::Standard },
     SuggestedModel { id: OPUS, label: "Opus", tier: ModelTier::Strong },
+    SuggestedModel { id: FABLE, label: "Fable", tier: ModelTier::Strong },
     SuggestedModel { id: HAIKU, label: "Haiku", tier: ModelTier::Standard },
 ];
 
@@ -47,17 +51,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn suggests_sonnet_then_opus_then_haiku() {
+    fn suggests_opus_before_fable_for_strong_work() {
         let ids: Vec<_> = ClaudeCode.suggested().iter().map(|m| m.id).collect();
-        assert_eq!(ids, [SONNET, OPUS, HAIKU]);
-        assert_eq!(ClaudeCode.suggested()[1].tier, ModelTier::Strong);
+        assert_eq!(ids, [SONNET, OPUS, FABLE, HAIKU]);
+        let strong = ClaudeCode.suggested().iter().filter(|m| m.tier == ModelTier::Strong).map(|m| m.id);
+        assert_eq!(strong.collect::<Vec<_>>(), [OPUS, FABLE]);
     }
 
     #[test]
     fn offers_the_aliases_that_follow_the_latest_version() {
         let offered = ClaudeCode.available(&Target::Windows);
         let labels: Vec<_> = offered.iter().map(|m| (m.id.as_str(), m.label.as_str())).collect();
-        assert_eq!(labels, [(OPUS, "Opus (ultima)"), (SONNET, "Sonnet (ultima)"), (HAIKU, "Haiku (ultima)")]);
+        assert_eq!(
+            labels,
+            [
+                (FABLE, "Fable (ultima)"),
+                (OPUS, "Opus (ultima)"),
+                (SONNET, "Sonnet (ultima)"),
+                (HAIKU, "Haiku (ultima)")
+            ]
+        );
         assert!(offered.iter().all(|m| ClaudeCode.is_valid(&m.id) && m.efforts.is_empty()));
     }
 
