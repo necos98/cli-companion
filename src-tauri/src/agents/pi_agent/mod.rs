@@ -23,6 +23,7 @@
 //! ```
 
 mod agent_dir;
+mod assistant;
 mod automation;
 mod chat;
 mod effort;
@@ -107,7 +108,7 @@ impl AgentIntegration for PiAgent {
             exploration_delegation: None,
             chat_bridge: Some(self),
             startup_dialogs: None,
-            assistant: None,
+            assistant: Some(self),
         }
     }
 }
@@ -136,6 +137,7 @@ mod tests {
                 Capability::InteractiveLaunch,
                 Capability::ProxyRouting,
                 Capability::ChatBridge,
+                Capability::Assistant,
             ]
         );
     }

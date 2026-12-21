@@ -1,7 +1,8 @@
 //! Domande, risposte a pezzi, interruzioni, problemi e vita della sessione.
 
-use crate::agents::testing::{FAKE_INTERRUPT, FAKE_OPENING};
+use crate::agents::testing::{FAKE_FAREWELL, FAKE_INTERRUPT, FAKE_OPENING};
 use crate::assistant::events::{AssistantChange, AssistantItem, AssistantOrigin, AssistantPhase, AssistantProblem};
+use crate::assistant::port::Installation;
 use crate::assistant::testing::{answering, stage, Stage};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -185,10 +186,14 @@ fn a_crash_nobody_waited_for_is_silent_and_the_next_question_restarts() {
 }
 
 #[test]
-fn a_session_that_does_not_start_says_if_the_agent_is_missing() {
-    for (installed, problem) in [(true, AssistantProblem::Stopped), (false, AssistantProblem::NotInstalled)] {
+fn a_session_that_does_not_start_says_what_is_wrong_with_the_agent() {
+    for (installation, problem) in [
+        (Installation::Suitable, AssistantProblem::Stopped),
+        (Installation::Missing, AssistantProblem::NotInstalled),
+        (Installation::Outdated, AssistantProblem::Outdated),
+    ] {
         let stage = stage();
-        stage.app.installed.store(installed, Ordering::SeqCst);
+        *stage.app.installation.lock().unwrap() = installation;
         stage.app.broken.store(true, Ordering::SeqCst);
         stage.ask("Ciao").unwrap();
         assert_eq!(problems(&stage), [problem]);
@@ -263,4 +268,42 @@ fn turning_it_off_or_closing_the_app_leaves_no_process() {
     closed.service.warm();
     assert!(closed.ask("Ciao").is_err());
     assert_eq!(closed.app.spawned(), 1);
+}
+
+#[test]
+fn the_session_gets_the_lines_its_protocol_asks_for() {
+    let stage = stage();
+    stage.service.warm();
+    let process = stage.app.process();
+    process.say(&["reply hello"]);
+    assert_eq!(*process.written.lock().unwrap(), [FAKE_OPENING, "hello"]);
+}
+
+#[test]
+fn a_closed_session_can_remove_what_the_agent_saved() {
+    let said_goodbye = |stage: &Stage| {
+        stage.app.processes.lock().unwrap()[0].written.lock().unwrap().iter().any(|l| l == FAKE_FAREWELL)
+    };
+    let renewed = answering();
+    renewed.service.renew();
+    assert!(said_goodbye(&renewed));
+    // Chi vede uno strumento di troppo si ferma subito.
+    let unsafe_one = answering();
+    unsafe_one.app.process().say(&["tools overview shell"]);
+    assert!(unsafe_one.app.process().is_killed() && !said_goodbye(&unsafe_one));
+    assert_eq!(problems(&unsafe_one), [AssistantProblem::Tools]);
+}
+
+#[test]
+fn another_agent_gets_its_own_session_and_the_conversation_so_far() {
+    let stage = answering();
+    let first = stage.app.process();
+    first.say(&["text Salve", "end"]);
+    *stage.app.agent.lock().unwrap() = "other";
+    stage.ask("E poi?").unwrap();
+    assert!(first.is_killed() && stage.app.spawned() == 2);
+    let second = stage.app.process();
+    second.say(&["ready"]);
+    let question = second.questions().remove(0);
+    assert!(question.contains("Salve") && question.contains("E poi?"), "{question}");
 }

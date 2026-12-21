@@ -20,6 +20,7 @@ mod assistant;
 mod planner;
 mod project;
 
+pub use assistant::assistant_tool_specs;
 use assistant::{assistant_tools, ASSISTANT_INSTRUCTIONS};
 pub use planner::planner_tools;
 use planner::PLANNER_INSTRUCTIONS;

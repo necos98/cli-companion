@@ -2,10 +2,11 @@
 //! o con l'app. Una sola alla volta: `generation` dice a quale appartiene cio' che arriva.
 
 use super::events::{AssistantPhase, AssistantProblem};
-use super::port::{Agent, AssistantProcess, ProcessSink};
+use super::port::{Agent, AssistantProcess, Installation, ProcessSink};
 use super::service::{AssistantService, Start};
+use super::state::Session;
 use super::{lock, problems, prompt};
-use crate::agents::{AssistantSetup, AssistantSignal};
+use crate::agents::{AssistantDialogue, AssistantSetup, AssistantSignal, AssistantTrouble};
 use crate::automation::SessionCredential;
 use crate::ipc::{listening_port, PORT_ENV, SESSION_ENV, TOKEN_ENV};
 use std::process::Command;
@@ -20,6 +21,13 @@ const WORK_DIR: &str = "empty";
 struct Sink {
     service: Weak<AssistantService>,
     generation: u64,
+}
+
+/// Un processo appena partito e come parlarci.
+struct Spawned {
+    process: Arc<dyn AssistantProcess>,
+    dialogue: Box<dyn AssistantDialogue>,
+    credential: SessionCredential,
 }
 
 impl ProcessSink for Sink {
@@ -50,13 +58,15 @@ impl AssistantService {
     /// Avvia il processo di una sessione gia' decisa. Bloccante.
     pub(super) fn launch(&self, start: Start) {
         let Start { generation, agent } = start;
-        let (process, credential) = match self.spawn(&agent) {
+        let Spawned { process, mut dialogue, credential } = match self.spawn(&agent) {
             Ok(spawned) => spawned,
             Err(error) => return self.lost(generation, &error),
         };
+        let opening = dialogue.opening();
         let wanted = match lock(&self.state).session_of(generation) {
             Some(session) => {
                 session.process = Some(process.clone());
+                session.dialogue = Some(dialogue);
                 session.credential = Some(credential);
                 true
             }
@@ -66,34 +76,52 @@ impl AssistantService {
             // Nel frattempo e' stata chiusa.
             return process.kill();
         }
-        for line in agent.runtime.opening() {
+        for line in opening {
             process.send(line);
         }
         process.listen(Arc::new(Sink { service: self.me.clone(), generation }));
         self.later(START_LIMIT, move |service| service.not_ready(generation));
     }
 
-    fn spawn(&self, agent: &Agent) -> Result<(Arc<dyn AssistantProcess>, SessionCredential), String> {
+    fn spawn(&self, agent: &Agent) -> Result<Spawned, String> {
         let files_dir = self.app.files_dir()?;
         let work_dir = files_dir.join(WORK_DIR);
         std::fs::create_dir_all(&work_dir).map_err(|e| format!("cartella di lavoro non creata: {e}"))?;
         let instructions = prompt::INSTRUCTIONS.to_string();
-        let setup = AssistantSetup { exe: self.app.exe()?, tools: self.tools.clone(), instructions, files_dir };
+        let (exe, tools) = (self.app.exe()?, self.tools.clone());
+        let setup = AssistantSetup { exe, tools, instructions, files_dir, work_dir };
         let mut command = agent.runtime.prepare(&setup)?;
         let credential = self.app.credential()?;
-        command.current_dir(work_dir);
+        command.current_dir(&setup.work_dir);
         apply_env(&mut command, &credential);
-        Ok((self.app.spawn(command)?, credential))
+        Ok(Spawned { process: self.app.spawn(command)?, dialogue: agent.runtime.dialogue(&setup), credential })
     }
 
     fn hear(&self, generation: u64, line: &str) {
-        let Some(agent) = lock(&self.state).session_of(generation).map(|session| session.agent) else { return };
-        for signal in agent.runtime.read(line, &self.tools) {
-            if let AssistantSignal::Trouble(trouble) = &signal {
-                let (problem, text) = problems::of(trouble, agent.name);
-                return self.fail(generation, problem, text);
+        let (agent, signals) = {
+            let state = &mut *lock(&self.state);
+            let Some(session) = state.session_of(generation) else { return };
+            let Some(dialogue) = &mut session.dialogue else { return };
+            (session.agent, dialogue.read(line))
+        };
+        for signal in signals {
+            match signal {
+                AssistantSignal::Trouble(trouble) => {
+                    let (problem, text) = problems::of(&trouble, agent.name);
+                    let session = self.give_up_session(generation, problem, text);
+                    return match session {
+                        Some(session) if trouble == AssistantTrouble::UnexpectedTools => session.kill(),
+                        Some(session) => session.close(),
+                        None => {}
+                    };
+                }
+                // Su un altro thread: uno strumento puo' aspettare l'interfaccia, e intanto le
+                // righe del processo (un'interruzione) vanno lette.
+                AssistantSignal::ToolCalled(call) => {
+                    self.later(Duration::ZERO, move |service| service.serve(generation, &call));
+                }
+                signal => self.on_signal(generation, signal),
             }
-            self.on_signal(generation, signal);
         }
     }
 
@@ -127,23 +155,38 @@ impl AssistantService {
             // Prima della prima domanda non puo' contenere nulla della conversazione.
             log::warn!("assistente: sessione non partita: {}", why.trim());
         }
-        let missing = !ready && !self.app.is_installed(&agent);
-        let problem = if missing { AssistantProblem::NotInstalled } else { AssistantProblem::Stopped };
+        let problem = match (!ready).then(|| self.app.installation(&agent)) {
+            Some(Installation::Missing) => AssistantProblem::NotInstalled,
+            Some(Installation::Outdated) => AssistantProblem::Outdated,
+            Some(Installation::Suitable) | None => AssistantProblem::Stopped,
+        };
         self.fail(generation, problem, problems::explain(problem, agent.name));
     }
 
     /// Chiude la sessione `generation` per un problema, e lo dice.
     fn fail(&self, generation: u64, problem: AssistantProblem, text: String) {
-        let session = {
-            let state = &mut *lock(&self.state);
-            if state.session_of(generation).is_none() {
-                return;
-            }
-            self.give_up(state, problem, text);
-            state.take_session()
+        if let Some(session) = self.give_up_session(generation, problem, text) {
+            session.close();
+        }
+    }
+
+    /// Dice il problema e toglie la sessione `generation`: chi la riceve la termina.
+    fn give_up_session(&self, generation: u64, problem: AssistantProblem, text: String) -> Option<Session> {
+        let state = &mut *lock(&self.state);
+        state.session_of(generation)?;
+        self.give_up(state, problem, text);
+        state.take_session()
+    }
+
+    /// L'agente non e' piu' quello della sessione: la prossima domanda ne apre una col nuovo.
+    pub(super) fn retire_other_agent(&self) {
+        let Some(agent) = self.app.agent() else { return };
+        let other = {
+            let state = lock(&self.state);
+            state.session.as_ref().is_some_and(|session| session.agent.id != agent.id).then_some(state.generation)
         };
-        if let Some(session) = session {
-            session.kill();
+        if let Some(generation) = other {
+            self.close_session(generation);
         }
     }
 
@@ -168,7 +211,7 @@ impl AssistantService {
             state.take_session()
         };
         if let Some(session) = session {
-            session.kill();
+            session.close();
         }
     }
 
@@ -180,7 +223,7 @@ impl AssistantService {
             state.take_session()
         };
         if let Some(session) = session {
-            session.kill();
+            session.close();
         }
     }
 }

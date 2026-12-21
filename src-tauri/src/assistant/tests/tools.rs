@@ -11,6 +11,7 @@ use crate::board::{Board, TaskReport, TaskState};
 use crate::chat::SessionActivity;
 use crate::control::testing::{board_view, finished, put_task};
 use serde_json::{json, Value};
+use std::time::Duration;
 
 fn show(stage: &Stage, id: &str, name: &str, edit: impl FnOnce(&mut Board)) {
     let mut board = Board::new(id);
@@ -194,4 +195,45 @@ fn every_tool_accepts_empty_parameters_without_acting() {
         assert!(stage.call(tool, json!([])).is_err(), "{}", tool.name());
     }
     assert!(stage.app.control.decided().is_empty() && stage.app.control.replied.lock().unwrap().is_empty());
+}
+
+/// Le righe scritte al processo con l'esito di uno strumento, dopo che ha avuto il tempo di girare.
+fn tool_answers(stage: &Stage) -> Vec<String> {
+    stage.app.elapse(Duration::ZERO);
+    let process = stage.app.process();
+    let written = process.written.lock().unwrap();
+    written.iter().filter(|line| line.starts_with("answer ")).cloned().collect()
+}
+
+#[test]
+fn a_tool_called_by_the_protocol_runs_with_the_same_checks() {
+    let stage = answering();
+    let process = stage.app.process();
+    process.say(&["call 1 overview", "call 2 shell"]);
+    let answers = tool_answers(&stage);
+    assert!(answers[0].starts_with("answer 1 ok {") && answers[0].contains("Alfa"), "{answers:?}");
+    assert_eq!(answers[1], "answer 2 error unknown tool: shell");
+
+    // Dopo "Interrompi" non si esegue piu' nulla.
+    stage.service.interrupt();
+    process.say(&["call 3 overview"]);
+    assert!(tool_answers(&stage)[2].starts_with("answer 3 error"), "{:?}", tool_answers(&stage));
+}
+
+#[test]
+fn a_tool_called_before_the_tools_are_verified_does_not_run() {
+    let stage = stage();
+    stage.ask("Ciao").unwrap();
+    stage.app.process().say(&["ready", "call 1 overview"]);
+    assert_eq!(tool_answers(&stage), ["answer 1 error this session cannot use the assistant's tools"]);
+}
+
+#[test]
+fn a_tool_called_by_a_closed_session_answers_nobody() {
+    let stage = answering();
+    let old = stage.app.process();
+    old.say(&["call 1 overview"]);
+    stage.service.renew();
+    stage.app.elapse(Duration::ZERO);
+    assert!(!old.written.lock().unwrap().iter().any(|line| line.starts_with("answer ")));
 }

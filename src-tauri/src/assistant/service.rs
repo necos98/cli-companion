@@ -7,8 +7,7 @@ use super::journal::Journal;
 use super::port::{Agent, AssistantPort};
 use super::state::{Question, State};
 use super::{lock, names, problems, prompt};
-use crate::agents::AssistantSignal;
-use crate::automation::AssistantTool;
+use crate::agents::{AssistantSignal, AssistantToolSpec};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -30,8 +29,8 @@ pub struct AssistantService {
     pub(super) app: Arc<dyn AssistantPort>,
     pub(super) journal: Journal,
     pub(super) state: Mutex<State>,
-    /// I nomi degli strumenti ammessi.
-    pub(super) tools: Vec<String>,
+    /// Gli strumenti ammessi, come li legge il modello.
+    pub(super) tools: Vec<AssistantToolSpec>,
 }
 
 /// Una sessione decisa ma non ancora partita.
@@ -42,11 +41,10 @@ pub(super) struct Start {
 }
 
 impl AssistantService {
-    pub fn new(app: Arc<dyn AssistantPort>) -> Arc<Self> {
+    pub fn new(app: Arc<dyn AssistantPort>, tools: Vec<AssistantToolSpec>) -> Arc<Self> {
         Arc::new_cyclic(|me| {
             let publisher = app.clone();
             let journal = Journal::new(Box::new(move |event| publisher.publish(event)));
-            let tools = AssistantTool::ALL.iter().map(|tool| tool.name().to_string()).collect();
             Self { me: me.clone(), app, journal, state: Mutex::default(), tools }
         })
     }
@@ -77,7 +75,7 @@ impl AssistantService {
             state.take_session()
         };
         if let Some(session) = old {
-            session.kill();
+            session.close();
         }
         self.warm();
     }
@@ -87,6 +85,7 @@ impl AssistantService {
         if !self.app.is_enabled() {
             return;
         }
+        self.retire_other_agent();
         let start = {
             let state = &mut *lock(&self.state);
             // Dopo un problema si riparte solo con "Riprova" o con una domanda.
@@ -140,6 +139,7 @@ impl AssistantService {
         if !self.app.is_enabled() {
             return Err(NOT_ENABLED.to_string());
         }
+        self.retire_other_agent();
         let (turn, start) = {
             let state = &mut *lock(&self.state);
             if state.closed {
@@ -175,17 +175,20 @@ impl AssistantService {
         }
         let notes = state.take_notes();
         let (Some(session), Some(turn)) = (&mut state.session, &mut state.turn) else { return };
+        let Some(dialogue) = &mut session.dialogue else { return };
         let earlier = if session.fresh { self.journal.exchanges() } else { Vec::new() };
         let question = prompt::question(&turn.question, &earlier, &notes);
         session.fresh = false;
         turn.sent = true;
-        session.send(session.agent.runtime.question(&question));
+        let line = dialogue.question(&question);
+        session.send(line);
     }
 
     pub(super) fn on_signal(&self, generation: u64, signal: AssistantSignal) {
         let state = &mut *lock(&self.state);
         let Some(session) = state.session_of(generation) else { return };
         match signal {
+            AssistantSignal::Send(line) => session.send(line),
             AssistantSignal::Ready => {
                 session.ready = true;
                 if state.turn.is_some() {
@@ -211,8 +214,8 @@ impl AssistantService {
                 state.turn = None;
                 self.rest(state);
             }
-            // Lo gestisce chi legge la riga (`hear`): chiude la sessione, fuori dal lock.
-            AssistantSignal::Trouble(_) => {}
+            // Li gestisce chi legge la riga (`hear`), fuori dal lock.
+            AssistantSignal::Trouble(_) | AssistantSignal::ToolCalled(_) => {}
         }
     }
 
@@ -236,7 +239,7 @@ impl AssistantService {
         let turn = {
             let state = &mut *lock(&self.state);
             self.end_answer(state);
-            let (Some(turn), Some(session)) = (&mut state.turn, &state.session) else { return };
+            let (Some(turn), Some(session)) = (&mut state.turn, &mut state.session) else { return };
             if turn.stopping {
                 return;
             }
@@ -247,7 +250,9 @@ impl AssistantService {
             }
             turn.stopping = true;
             self.journal.phase(AssistantPhase::Stopping);
-            session.send(session.agent.runtime.interrupt());
+            if let Some(line) = session.dialogue.as_mut().and_then(|dialogue| dialogue.interrupt()) {
+                session.send(line);
+            }
             turn.id
         };
         self.later(STOP_GRACE, move |service| service.overdue(turn));

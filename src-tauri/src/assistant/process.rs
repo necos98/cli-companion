@@ -8,11 +8,14 @@ use std::io::{BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Byte di una riga: la piu' lunga e' l'elenco iniziale degli strumenti.
 const LINE_MAX: usize = 4 * 1024 * 1024;
 /// Righe in attesa di essere scritte: ne servono una o due.
 const OUTBOX_MAX: usize = 16;
+/// Quanto ha il processo per le ultime righe: cancellare una conversazione dura decine di millisecondi.
+const FAREWELL_TIME: Duration = Duration::from_millis(400);
 /// Caratteri ricordati dello stderr.
 const STDERR_KEPT: usize = 500;
 
@@ -81,6 +84,16 @@ impl AssistantProcess for ChildProcess {
         if let Some(child) = child {
             kill_tree(child);
         }
+    }
+
+    fn dismiss(&self, farewell: Vec<String>) {
+        if !farewell.is_empty() && lock(&self.child).is_some() {
+            for line in farewell {
+                self.send(line);
+            }
+            std::thread::sleep(FAREWELL_TIME);
+        }
+        self.kill();
     }
 }
 

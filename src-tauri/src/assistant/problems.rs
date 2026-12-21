@@ -11,6 +11,9 @@ pub fn explain(problem: AssistantProblem, agent: &str) -> String {
             "Nessun agente attivo sa fare da assistente. Attivane uno che lo sa fare in Impostazioni › Agenti.".into()
         }
         AssistantProblem::NotInstalled => format!("{agent} non è installato su questo PC. Installalo, poi riprova."),
+        AssistantProblem::Outdated => {
+            format!("La versione di {agent} installata non sa fare da assistente. Aggiorna {agent}, poi riprova.")
+        }
         AssistantProblem::SignedOut => {
             format!("L'accesso a {agent} è scaduto. Apri una sua sessione, accedi di nuovo e poi riprova.")
         }
@@ -31,6 +34,7 @@ pub fn of(trouble: &AssistantTrouble, agent: &str) -> (AssistantProblem, String)
         AssistantTrouble::SignedOut => AssistantProblem::SignedOut,
         AssistantTrouble::LimitReached { .. } => AssistantProblem::LimitReached,
         AssistantTrouble::ServiceUnavailable => AssistantProblem::ServiceUnavailable,
+        AssistantTrouble::Outdated => AssistantProblem::Outdated,
         AssistantTrouble::MissingTools | AssistantTrouble::UnexpectedTools => AssistantProblem::Tools,
     };
     let text = match trouble {

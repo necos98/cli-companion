@@ -18,7 +18,7 @@ export default function AssistantSection() {
       help={
         view.agent === null
           ? "Serve un agente attivo che sappia fare da assistente."
-          : `Risponde e comanda l'app dal pannello Assistente (Ctrl+Maiusc+A). Le domande e ciò che legge per rispondere vanno al servizio di ${view.agent} e ne consumano il piano. Spegnendolo la conversazione si cancella.`
+          : `Risponde e comanda l'app dal pannello Assistente (Ctrl+Maiusc+A). Le domande e ciò che legge per rispondere vanno al servizio di ${view.agent}, o a quello del modello scelto lì, e ne consumano il piano. Spegnendolo la conversazione si cancella.`
       }
     >
       <Switch

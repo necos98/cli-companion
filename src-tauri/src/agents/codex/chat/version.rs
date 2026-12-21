@@ -27,9 +27,14 @@ fn parse(version: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
+/// La versione rilevata e' la 0.`minor` o una successiva con la stessa major.
+pub(in crate::agents::codex) fn is_at_least(version: Option<&str>, minor: u32) -> bool {
+    version.and_then(parse).is_some_and(|(major, found)| major == MAJOR && found >= minor)
+}
+
 /// `true` se la versione rilevata e' la 0.178 o una successiva con la stessa major.
 pub(super) fn is_supported(version: Option<&str>) -> bool {
-    version.and_then(parse).is_some_and(|(major, minor)| major == MAJOR && minor >= MIN_MINOR)
+    is_at_least(version, MIN_MINOR)
 }
 
 /// Il motivo per cui la versione non va bene; `None` se e' supportata.

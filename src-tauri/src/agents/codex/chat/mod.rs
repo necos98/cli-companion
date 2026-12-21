@@ -48,6 +48,7 @@ use serde_json::Value;
 use session::CodexChat;
 
 pub(super) use catalog::server_models;
+pub(super) use version::is_at_least;
 
 impl ChatBridge for Codex {
     fn interactive_mode(&self) -> Option<crate::agents::PermissionMode> {

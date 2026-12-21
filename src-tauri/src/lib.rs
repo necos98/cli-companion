@@ -131,7 +131,7 @@ pub fn run() {
             startup::timed("boards loaded", || automation::load_boards(app));
             // Con le board caricate e prima che cambino: gli avvisi partono da qui.
             startup::timed("telegram link prepared", || telegram::init(app));
-            startup::timed("assistant prepared", || assistant::init(app));
+            startup::timed("assistant prepared", || assistant::init(app, mcp::assistant_tool_specs()));
             startup::timed("automation started", || automation::auto::init(app));
             // `project` non dipende da `automation`: i task collegati agli
             // obiettivi arrivano da questa sorgente.

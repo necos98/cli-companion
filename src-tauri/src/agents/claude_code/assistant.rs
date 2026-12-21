@@ -14,7 +14,7 @@
 
 use super::models::HAIKU;
 use super::ClaudeCode;
-use crate::agents::{AssistantRuntime, AssistantSetup, AssistantSignal, AssistantTrouble};
+use crate::agents::{AssistantDialogue, AssistantRuntime, AssistantSetup, AssistantSignal, AssistantTrouble};
 use crate::platform::Target;
 use crate::store::write_atomic;
 use serde_json::{json, Value};
@@ -49,7 +49,7 @@ impl AssistantRuntime for ClaudeCode {
         let mcp = file(MCP_FILE, &json!({ "mcpServers": { SERVER: server } }).to_string())?;
         let settings = file(SETTINGS_FILE, &json!({ "disableAllHooks": true }).to_string())?;
         let instructions = file(INSTRUCTIONS_FILE, &setup.instructions)?;
-        let allowed = setup.tools.iter().map(|name| tool_name(name)).collect::<Vec<_>>().join(",");
+        let allowed = setup.tools.iter().map(|tool| tool_name(&tool.name)).collect::<Vec<_>>().join(",");
 
         let mut command = Target::Windows.command("claude");
         command
@@ -66,24 +66,35 @@ impl AssistantRuntime for ClaudeCode {
         Ok(command)
     }
 
-    fn opening(&self) -> Vec<String> {
+    fn dialogue(&self, setup: &AssistantSetup) -> Box<dyn AssistantDialogue> {
+        Box::new(ClaudeDialogue { tools: setup.tools.iter().map(|tool| tool_name(&tool.name)).collect() })
+    }
+}
+
+/// Il protocollo non chiede di ricordare nulla: solo i nomi attesi, come li chiama Claude Code.
+struct ClaudeDialogue {
+    tools: Vec<String>,
+}
+
+impl AssistantDialogue for ClaudeDialogue {
+    fn opening(&mut self) -> Vec<String> {
         vec![control(OPENING_ID, "initialize")]
     }
 
-    fn question(&self, text: &str) -> String {
+    fn question(&mut self, text: &str) -> String {
         json!({ "type": "user", "message": { "role": "user", "content": text } }).to_string()
     }
 
-    fn interrupt(&self) -> String {
-        control(INTERRUPT_ID, "interrupt")
+    fn interrupt(&mut self) -> Option<String> {
+        Some(control(INTERRUPT_ID, "interrupt"))
     }
 
-    fn read(&self, line: &str, tools: &[String]) -> Vec<AssistantSignal> {
+    fn read(&mut self, line: &str) -> Vec<AssistantSignal> {
         let Ok(message) = serde_json::from_str::<Value>(line) else { return Vec::new() };
         match message["type"].as_str() {
             Some("control_response") if message["response"]["request_id"] == OPENING_ID => vec![AssistantSignal::Ready],
             Some("system") if message["subtype"] == "init" => {
-                vec![check_tools(&message, tools).map_or(AssistantSignal::ToolsVerified, AssistantSignal::Trouble)]
+                vec![check_tools(&message, &self.tools)]
             }
             Some("stream_event") => text_of(&message["event"]).into_iter().collect(),
             Some("assistant") => trouble_of(&message).map(AssistantSignal::Trouble).into_iter().collect(),
@@ -99,19 +110,16 @@ fn control(id: &str, subtype: &str) -> String {
 }
 
 /// Gli strumenti veri della sessione sono tutti e soli quelli dell'assistente?
-fn check_tools(init: &Value, tools: &[String]) -> Option<AssistantTrouble> {
+fn check_tools(init: &Value, expected: &[String]) -> AssistantSignal {
     let listed: Option<Vec<&str>> =
         init["tools"].as_array().and_then(|all| all.iter().map(Value::as_str).collect::<Option<Vec<_>>>());
-    let servers = init["mcp_servers"].as_array();
-    let (Some(listed), Some(servers)) = (listed, servers) else {
-        // Senza l'elenco non si puo' sapere: vale come uno strumento di troppo.
-        return Some(AssistantTrouble::UnexpectedTools);
-    };
-    let known = |name: &str| tools.iter().any(|tool| tool_name(tool) == name);
-    if !listed.iter().all(|name| known(name)) || servers.iter().any(|server| server["name"] != SERVER) {
-        return Some(AssistantTrouble::UnexpectedTools);
+    match init["mcp_servers"].as_array() {
+        Some(servers) if servers.iter().all(|server| server["name"] == SERVER) => {
+            AssistantSignal::of_tools(listed.as_deref(), expected)
+        }
+        // Senza l'elenco non si puo' sapere: vale come un server di troppo.
+        _ => AssistantSignal::Trouble(AssistantTrouble::UnexpectedTools),
     }
-    (listed.len() < tools.len()).then_some(AssistantTrouble::MissingTools)
 }
 
 fn text_of(event: &Value) -> Option<AssistantSignal> {
@@ -143,7 +151,8 @@ fn rejected(message: &Value) -> Option<AssistantTrouble> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use crate::agents::testing::assistant_setup;
+    use std::path::{Path, PathBuf};
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cc-claude-{name}-{}", std::process::id()));
@@ -152,12 +161,12 @@ mod tests {
         dir
     }
 
-    fn tools() -> Vec<String> {
-        vec!["overview".into(), "go_to".into()]
+    fn dialogue() -> Box<dyn AssistantDialogue> {
+        ClaudeCode.dialogue(&assistant_setup(Path::new("")))
     }
 
     fn read(line: Value) -> Vec<AssistantSignal> {
-        ClaudeCode.read(&line.to_string(), &tools())
+        dialogue().read(&line.to_string())
     }
 
     fn init(tools: Value, servers: Value) -> Vec<AssistantSignal> {
@@ -167,13 +176,7 @@ mod tests {
     #[test]
     fn the_command_leaves_only_the_tools_of_the_app() {
         let dir = temp_dir("assistant");
-        let setup = AssistantSetup {
-            exe: "C:/Program Files/cli-companion/cli-companion.exe".into(),
-            tools: tools(),
-            instructions: "Line one\nLine two".into(),
-            files_dir: dir.clone(),
-        };
-        let command = ClaudeCode.prepare(&setup).unwrap();
+        let command = ClaudeCode.prepare(&assistant_setup(&dir)).unwrap();
         let args: Vec<String> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         let after =
             |flag: &str| args[args.iter().position(|a| a == flag).unwrap_or_else(|| panic!("{flag}")) + 1].as_str();
@@ -197,10 +200,11 @@ mod tests {
     #[test]
     fn lines_to_the_process_are_single_json_lines() {
         let text = "prima\nseconda \"riga\"";
-        for line in [ClaudeCode.question(text), ClaudeCode.interrupt(), ClaudeCode.opening().remove(0)] {
+        let mut dialogue = dialogue();
+        for line in [dialogue.question(text), dialogue.interrupt().unwrap(), dialogue.opening().remove(0)] {
             assert!(!line.contains('\n') && serde_json::from_str::<Value>(&line).is_ok(), "{line}");
         }
-        let question: Value = serde_json::from_str(&ClaudeCode.question(text)).unwrap();
+        let question: Value = serde_json::from_str(&dialogue.question(text)).unwrap();
         assert_eq!(question["message"]["content"], text);
     }
 
@@ -267,7 +271,7 @@ mod tests {
     #[test]
     fn unknown_or_broken_lines_say_nothing() {
         for line in ["", "not json", "[]", "null", r#"{"type":"user"}"#, r#"{"type":"stream_event"}"#] {
-            assert!(ClaudeCode.read(line, &tools()).is_empty(), "{line}");
+            assert!(dialogue().read(line).is_empty(), "{line}");
         }
     }
 }
