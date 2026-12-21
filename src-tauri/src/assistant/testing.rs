@@ -4,10 +4,11 @@
 use super::events::{
     AssistantActionState, AssistantEvent, AssistantItem, AssistantOrigin, AssistantPhase, AssistantRequestState,
 };
-use super::port::{Agent, AssistantPort, AssistantProcess, ProcessSink};
+use super::port::{Agent, AssistantPort, AssistantProcess, Installation, ProcessSink};
 use super::service::AssistantService;
 use super::ui::{AssistantLaunchPlan, AssistantUiAction, AssistantUiReply};
 use crate::agents::testing::{FakeIntegration, FAKE_QUESTION};
+use crate::agents::AssistantToolSpec;
 use crate::automation::{AssistantDesk, AssistantTool, AutomationState, SessionCredential};
 use crate::board::Board;
 use crate::chat::{OpenSession, Reading, SessionActivity};
@@ -66,6 +67,11 @@ impl AssistantProcess for FakeProcess {
     fn kill(&self) {
         self.killed.store(true, Ordering::SeqCst);
     }
+
+    fn dismiss(&self, farewell: Vec<String>) {
+        farewell.into_iter().for_each(|line| self.send(line));
+        self.kill();
+    }
 }
 
 pub struct FakeApp {
@@ -74,7 +80,9 @@ pub struct FakeApp {
     pub archived: Mutex<Vec<WorkspaceBoard>>,
     pub enabled: AtomicBool,
     pub supported: AtomicBool,
-    pub installed: AtomicBool,
+    pub installation: Mutex<Installation>,
+    /// L'id dell'agente che risponde.
+    pub agent: Mutex<&'static str>,
     /// Il prossimo avvio fallisce.
     pub broken: AtomicBool,
     pub processes: Mutex<Vec<Arc<FakeProcess>>>,
@@ -110,12 +118,12 @@ impl AssistantPort for FakeApp {
     }
 
     fn agent(&self) -> Option<Agent> {
-        let agent = Agent { id: "fake", name: "Finto", runtime: self.runtime };
+        let agent = Agent { id: *self.agent.lock().unwrap(), name: "Finto", runtime: self.runtime };
         self.supported.load(Ordering::SeqCst).then_some(agent)
     }
 
-    fn is_installed(&self, _: &Agent) -> bool {
-        self.installed.load(Ordering::SeqCst)
+    fn installation(&self, _: &Agent) -> Installation {
+        *self.installation.lock().unwrap()
     }
 
     fn credential(&self) -> Result<SessionCredential, String> {
@@ -262,7 +270,8 @@ pub fn stage() -> Stage {
         archived: Mutex::default(),
         enabled: yes(),
         supported: yes(),
-        installed: yes(),
+        installation: Mutex::new(Installation::Suitable),
+        agent: Mutex::new("fake"),
         broken: AtomicBool::new(false),
         processes: Mutex::default(),
         credentials: Mutex::default(),
@@ -282,7 +291,13 @@ pub fn stage() -> Stage {
         clock: AtomicI64::new(1_000_000),
         files,
     });
-    Stage { service: AssistantService::new(app.clone()), app }
+    // Uno solo: le sessioni finte ne dichiarano uno, e gli altri restano eseguibili dal test.
+    let tools = vec![AssistantToolSpec {
+        name: AssistantTool::Overview.name().into(),
+        description: "Everything".into(),
+        input_schema: serde_json::json!({ "type": "object" }),
+    }];
+    Stage { service: AssistantService::new(app.clone(), tools), app }
 }
 
 /// Una domanda a cui la sessione sta rispondendo, con gli strumenti verificati.

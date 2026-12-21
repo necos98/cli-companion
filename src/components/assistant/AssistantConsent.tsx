@@ -33,9 +33,12 @@ export default function AssistantConsent({ agent }: { agent: string | null }) {
       <ul className="flex list-disc flex-col gap-2 pl-4">
         <li>
           Le tue domande e ciò che l'assistente legge per risponderti (nomi dei progetti, task, ultime risposte delle
-          sessioni) vanno al servizio di {agent}.
+          sessioni) vanno al servizio di {agent}, o a quello del modello che hai scelto lì.
         </li>
-        <li>Usa il tuo accesso a {agent} e ne consuma il piano, come una sessione.</li>
+        <li>
+          Usa il tuo accesso a {agent} e ne consuma il piano, come una sessione. Se cambi agente predefinito, te lo
+          richiede.
+        </li>
         <li>Non può eseguire comandi né leggere file. Ciò che tocca un agente parte solo se lo confermi.</li>
         <li>La conversazione resta in memoria e si perde chiudendo l'app.</li>
       </ul>

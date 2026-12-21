@@ -4,7 +4,7 @@
 
 use super::contracts::*;
 use super::presets::{Preset, PRESETS};
-pub use super::testing_assistant::{FAKE_INTERRUPT, FAKE_OPENING, FAKE_QUESTION};
+pub use super::testing_assistant::{assistant_setup, FAKE_FAREWELL, FAKE_INTERRUPT, FAKE_OPENING, FAKE_QUESTION};
 pub use super::testing_startup::{fake_dialog_screen, FAKE_CONFIRM, FAKE_GONE, FAKE_MOVE};
 use crate::platform::{Target, TargetKind};
 use crate::validate::{ErrorCode, ValidationError};

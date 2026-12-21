@@ -1,12 +1,12 @@
 //! L'assistente dentro l'app vera: avvio, uscita, eventi, processi e impostazioni.
 
 use super::events::AssistantEvent;
-use super::port::{Agent, AssistantPort, AssistantProcess};
+use super::port::{Agent, AssistantPort, AssistantProcess, Installation};
 use super::process::ChildProcess;
 use super::service::AssistantService;
 use super::settings::{AssistantSettings, AssistantStore};
 use super::ui::{AssistantUiAction, AssistantUiReply, UiCalls};
-use crate::agents::{registry, AgentIntegration};
+use crate::agents::{registry, AgentIntegration, AssistantToolSpec};
 use crate::automation::{self, ActivityObserver, AutomationState, SessionCredential};
 use crate::board::BoardView;
 use crate::chat::{open_unattended, AfarError, ChatHub, OpenSession, Reading};
@@ -24,14 +24,26 @@ const UI_REQUEST_EVENT: &str = "assistant-ui-request";
 /// Nella cartella dei dati dell'app.
 const FILES_DIR: &str = "assistant";
 
+/// Quello a cui vale un consenso dato prima che si ricordasse per quale agente.
+fn first_agent() -> &'static str {
+    registry::all().first().map_or("", |agent| agent.id())
+}
+
 impl AssistantPort for TauriControl {
     fn is_enabled(&self) -> bool {
-        self.0.state::<AssistantStore>().get().enabled
+        let settings = self.0.state::<AssistantStore>().get();
+        // Senza un agente adatto conta cio' che l'utente aveva scelto: il problema e' un altro.
+        self.agent().map_or(settings.enabled, |agent| settings.allows(agent.id, first_agent()))
     }
 
     fn save_enabled(&self, enabled: bool) -> Result<(), String> {
+        let agent = self.agent();
         let save = |settings: &mut AssistantSettings| {
-            settings.enabled = enabled;
+            match agent {
+                Some(agent) if enabled => settings.allow(agent.id, first_agent()),
+                // Spegnere vale per tutti gli agenti.
+                _ => *settings = AssistantSettings::default(),
+            }
             Ok(())
         };
         self.0.state::<AssistantStore>().update(&data_dir(&self.0)?, save).map(drop)
@@ -45,8 +57,13 @@ impl AssistantPort for TauriControl {
         assistant(registry::default_agent()).or_else(|| registry::enabled().into_iter().find_map(assistant))
     }
 
-    fn is_installed(&self, agent: &Agent) -> bool {
-        registry::find(agent.id).is_ok_and(|agent| agent.detect(&Target::Windows).found)
+    fn installation(&self, agent: &Agent) -> Installation {
+        let found = registry::find(agent.id).map(|agent| agent.detect(&Target::Windows)).unwrap_or_default();
+        match found.found {
+            false => Installation::Missing,
+            true if agent.runtime.supports(found.version.as_deref()) => Installation::Suitable,
+            true => Installation::Outdated,
+        }
     }
 
     fn credential(&self) -> Result<SessionCredential, String> {
@@ -115,9 +132,10 @@ impl ActivityObserver for Observer {
     }
 }
 
-/// Collega l'assistente all'automazione. Non avvia nessun processo.
-pub fn init(app: &tauri::App) {
-    let service = AssistantService::new(Arc::new(TauriControl(app.handle().clone())));
+/// Collega l'assistente all'automazione. Non avvia nessun processo. `tools`: gli strumenti come
+/// li elenca il server MCP, di cui questo modulo non sa nulla.
+pub fn init(app: &tauri::App, tools: Vec<AssistantToolSpec>) {
+    let service = AssistantService::new(Arc::new(TauriControl(app.handle().clone())), tools);
     app.state::<AutomationState>().assistant.set(service.clone());
     automation::add_observer(app.handle(), Box::new(Observer(service.clone())));
     app.manage(service);

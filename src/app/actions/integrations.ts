@@ -12,6 +12,7 @@ import { boardsStore } from "../../stores/boards";
 import { configStore } from "../../stores/config";
 import { runtimeStore } from "../../stores/tabRuntime";
 import { tabsStore } from "../../stores/tabs";
+import { refreshAssistant } from "./assistant";
 
 let latestLoad = 0;
 
@@ -47,11 +48,14 @@ export function disableImpactOf(agentId: string): DisableImpact {
 
 export async function setIntegrationEnabled(id: string, enabled: boolean): Promise<void> {
   await api.setIntegrationEnabled(id, enabled);
+  refreshAssistant();
   await refreshAfterChange();
 }
 
 export async function setDefaultIntegration(id: string): Promise<void> {
   await api.setDefaultIntegration(id);
+  // Può rispondere un altro agente, a cui serve un altro consenso.
+  refreshAssistant();
   await refreshAfterChange();
 }
 

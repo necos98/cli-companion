@@ -794,7 +794,7 @@ everything.
 | `save_skill`, `list_skills`, `delete_skill` | no | no | no | yes |
 | `get_project`, `propose_project_changes` (only with the Project on) | no | no | no | yes |
 
-The role `assistant` has only `whoami` and the 15 tools of `mcp/tools/assistant.rs`, all reserved for it:
+The role `assistant` has only `whoami` and the 16 tools of `mcp/tools/assistant.rs`, all reserved for it:
 see "`assistant/`" in [DESIGN.MD](DESIGN.MD).
 
 The Project tools, and the tasks' `goal` field in `propose_tasks` and `update_task`, exist only with

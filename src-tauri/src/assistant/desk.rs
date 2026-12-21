@@ -9,6 +9,7 @@ use super::requests::{Pending, Taken, REQUEST_TTL_MS};
 use super::service::AssistantService;
 use super::state::State;
 use super::tools::{label, run, Outcome};
+use crate::agents::AssistantToolCall;
 use crate::automation::{AssistantDesk, AssistantTool};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -70,6 +71,35 @@ impl Answer {
 }
 
 impl AssistantService {
+    /// Esegue uno strumento chiamato dal protocollo dell'agente invece che dal server MCP: gli
+    /// stessi controlli, e lo stesso testo di ritorno.
+    pub(super) fn serve(&self, generation: u64, call: &AssistantToolCall) {
+        let caller = lock(&self.state)
+            .session_of(generation)
+            .and_then(|session| session.credential.as_ref().map(|credential| credential.session().to_string()));
+        let Some(caller) = caller else { return };
+        let outcome = self.call_by_name(&caller, call);
+        let answer = outcome.as_deref().map_err(String::as_str);
+        let state = &mut *lock(&self.state);
+        // Nel frattempo la sessione puo' essere stata chiusa.
+        let Some(session) = state.session_of(generation) else { return };
+        if let Some(line) = session.dialogue.as_mut().and_then(|dialogue| dialogue.tool_answer(&call.id, answer)) {
+            session.send(line);
+        }
+    }
+
+    fn call_by_name(&self, caller: &str, call: &AssistantToolCall) -> Result<String, String> {
+        let tool = AssistantTool::ALL.into_iter().find(|tool| tool.name() == call.name);
+        let tool = tool.ok_or_else(|| format!("unknown tool: {}", call.name))?;
+        let params = match &call.arguments {
+            Value::Null => json!({}),
+            params @ Value::Object(_) => params.clone(),
+            _ => return Err("arguments must be an object".to_string()),
+        };
+        let result = self.call(caller, tool, &params)?;
+        serde_json::to_string_pretty(&result).map_err(|e| format!("unreadable result: {e}"))
+    }
+
     /// Solo la sessione in uso, coi suoi strumenti verificati, mentre risponde.
     fn admit(&self, caller: &str, tool: AssistantTool) -> Result<(u64, String), String> {
         let state = &mut *lock(&self.state);

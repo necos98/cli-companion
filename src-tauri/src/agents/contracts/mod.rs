@@ -28,7 +28,10 @@ mod usage_limits;
 mod user_skills;
 mod worker_permissions;
 
-pub use assistant::{AssistantRuntime, AssistantSetup, AssistantSignal, AssistantTrouble};
+pub use assistant::{
+    AssistantDialogue, AssistantRuntime, AssistantSetup, AssistantSignal, AssistantToolCall, AssistantToolSpec,
+    AssistantTrouble,
+};
 pub use automation::{
     first_invalid_env_name, is_shell_safe_path, is_valid_env_name, is_valid_env_value, AutomationLaunch,
     AutomationRequest, AutomationStart, PermissionMode, WorkerAutomation,

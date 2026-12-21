@@ -1863,22 +1863,28 @@ happening or what to do, the model picks a tool, the app does the work. It only 
 **Session** (`session.rs`, `process.rs`; contract `AssistantRuntime`, see
 [wiki/integrare-un-coding-agent.md](wiki/integrare-un-coding-agent.md)). One dedicated process of an agent, without a
 terminal: it belongs to no workspace, tab or queue. It uses the CLI the user is already signed in to, so no new key.
+Every registered agent declares the contract: Claude Code, OpenCode, Pi and Codex. With OpenCode, Pi and Codex the model
+is the one the user chose there, of any provider, local ones included.
 The agent is the default one if it declares the contract, otherwise the first active one that does; with none, the
 panel says so. Only on the app's own system, not in a WSL distro.
 - *Life.* Opening the panel prepares it, so the first answer doesn't pay for the start. It closes after 15 minutes
   without use, with "Nuova conversazione", when the consent is withdrawn and on exit (`assistant::close`). The whole
-  process tree ends with it (`platform/process_tree.rs`).
+  process tree ends with it (`platform/process_tree.rs`). An agent that saves its sessions gets 0.4 s to delete this one
+  (`AssistantDialogue::farewell`).
+- *Another agent.* If the default agent changes, the next question opens a session of the new one, which receives the
+  recent exchanges like any new process.
 - *A new process* (after idling, a crash or a forced stop) knows nothing: the last 6 exchanges, shortened,
   travel with the next question as data.
 - *Limits.* 30 s to start, 5 minutes and 25 tool calls per answer, 4,000 characters per question.
 - *"Interrompi"* asks the agent to stop and refuses its tool calls from that moment; after 3 s the process is ended.
-- *Problems* (`problems.rs`): CLI missing, signed out, limit reached, service unavailable, tools not connected, process
+- *Problems* (`problems.rs`): CLI missing or too old, signed out, limit reached, service unavailable, tools not connected, process
   ended. Each has its own text and "Riprova", which asks the same question again.
 
 **Only the assistant's tools.** The process starts in an empty folder, without shell, files, web, other MCP servers,
-hooks or instructions of the user or the projects. It isn't taken on trust: the agent lists its real tools at every
-turn, no call is served before that list (`AssistantSignal::ToolsVerified`), and one tool more than ours ends the
-session. On the MCP side the process has the `assistant` role with its own credential (`automation/assistant.rs`): that
+hooks or instructions of the user or the projects. It isn't taken on trust: the session itself says which tools the model
+has, no call is served before that (`AssistantSignal::ToolsVerified`), and one tool more than ours ends the session. An
+agent that asks for the tools through its own protocol instead of MCP (`ToolCalled`) is served by `desk.rs` with the same
+checks. On the MCP side the process has the `assistant` role with its own credential (`automation/assistant.rs`): that
 role can call only the 16 methods of `AssistantTool`, and no other role can call them. They are the only methods that
 cross workspaces. Who answers is a trait, `AssistantDesk`, registered by `assistant::init`: `automation` doesn't
 depend on this module.
@@ -1955,7 +1961,8 @@ request, interruption, problem), the text that arrives in pieces, the phase. `as
 the number it is up to, so a reader that misses an event reads it again.
 
 **Consent.** Off until the user accepts, after reading that questions and what is read go to the agent's service and
-consume its plan. Kept in `assistant.json`, which `transfer/` doesn't export: it is given on each PC. It is withdrawn in
+consume its plan. It is given to an agent: changing the default one changes the service, so the panel asks again
+(`AssistantSettings::allows`). A consent saved without agents, by earlier versions, is worth for the first registered one. Kept in `assistant.json`, which `transfer/` doesn't export: it is given on each PC. It is withdrawn in
 Settings → App → General.
 
 ### `voice/` — talking to the assistant
@@ -2642,8 +2649,9 @@ src/
   the commands sent meanwhile are skipped. One bot and one account. After a restart the buttons already
   sent no longer work: `/attesa` and `/coda` send new ones. The session chosen for the chat is forgotten too,
   and a reply still awaited isn't sent: it is in the app.
-- The assistant's agent runs on the app's own system, not in a WSL distro, and today only Claude Code declares the
-  contract. Its conversation ends with the app.
+- The assistant's agent runs on the app's own system, not in a WSL distro. Its conversation ends with the app; with
+  OpenCode, which always saves its sessions, one interrupted by a crash stays in its archive until the assistant is
+  opened again.
 - Voice dictation is Windows-only: the app pins only the official Windows x64 build of whisper.cpp.
 - The voice conversation is Windows-only too, for its engine and for the voice. A very short "Sì" is often
   misheard; the words that decide, "conferma" and "annulla", are not.

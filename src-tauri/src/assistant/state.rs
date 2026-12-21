@@ -4,6 +4,7 @@ use super::events::AssistantOrigin;
 use super::names::Heard;
 use super::port::{Agent, AssistantProcess};
 use super::requests::Requests;
+use crate::agents::AssistantDialogue;
 use crate::automation::SessionCredential;
 use std::sync::Arc;
 
@@ -32,6 +33,8 @@ pub struct Session {
     pub agent: Agent,
     /// `None` finche' il processo sta partendo.
     pub process: Option<Arc<dyn AssistantProcess>>,
+    /// Arriva col processo.
+    pub dialogue: Option<Box<dyn AssistantDialogue>>,
     /// Vale finche' vive la sessione: al drop viene revocata.
     pub credential: Option<SessionCredential>,
     pub ready: bool,
@@ -49,8 +52,17 @@ impl Session {
     }
 
     /// Bloccante: mai col lock dello stato in mano.
-    pub fn kill(self) {
+    pub fn close(self) {
+        let farewell = self.dialogue.map(|mut dialogue| dialogue.farewell()).unwrap_or_default();
         // Prima la credenziale: un processo duro a morire non puo' piu' fare nulla.
+        drop(self.credential);
+        if let Some(process) = self.process {
+            process.dismiss(farewell);
+        }
+    }
+
+    /// Come `close`, ma subito: la sessione puo' fare cio' che non deve.
+    pub fn kill(self) {
         drop(self.credential);
         if let Some(process) = self.process {
             process.kill();
@@ -86,8 +98,15 @@ impl State {
     /// Apre una sessione: il processo arriva dopo.
     pub fn open_session(&mut self, agent: Agent) -> u64 {
         self.generation += 1;
-        let (process, credential) = (None, None);
-        self.session = Some(Session { agent, process, credential, ready: false, verified: false, fresh: true });
+        self.session = Some(Session {
+            agent,
+            process: None,
+            dialogue: None,
+            credential: None,
+            ready: false,
+            verified: false,
+            fresh: true,
+        });
         self.generation
     }
 

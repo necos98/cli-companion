@@ -63,6 +63,8 @@ pub enum AssistantProblem {
     /// Nessun agente attivo sa fare l'assistente.
     Unsupported,
     NotInstalled,
+    /// La versione installata non sa fare da assistente.
+    Outdated,
     SignedOut,
     LimitReached,
     ServiceUnavailable,

@@ -2,6 +2,7 @@
 //! delle sessioni li risolve l'app; cio' che va confermato lo conferma l'utente nell'app.
 
 use super::tool;
+use crate::agents::AssistantToolSpec;
 use crate::assistant::{MESSAGE_MAX, NAME_MAX};
 use crate::automation::AssistantTool;
 use serde_json::{json, Value};
@@ -25,6 +26,19 @@ fn text(description: &str) -> Value {
 
 pub fn assistant_tools() -> Vec<Value> {
     AssistantTool::ALL.into_iter().map(definition).collect()
+}
+
+/// Le stesse definizioni, per la sessione di un agente che non passa da questo server.
+pub fn assistant_tool_specs() -> Vec<AssistantToolSpec> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    assistant_tools()
+        .into_iter()
+        .map(|tool| AssistantToolSpec {
+            name: text(&tool["name"]),
+            description: text(&tool["description"]),
+            input_schema: tool["inputSchema"].clone(),
+        })
+        .collect()
 }
 
 fn definition(which: AssistantTool) -> Value {

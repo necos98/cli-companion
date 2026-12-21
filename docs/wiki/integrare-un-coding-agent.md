@@ -1100,9 +1100,9 @@ in the home folder; in WSL the distro's own) and never writes it. A missing or m
 ### 18. Assistant: `AssistantRuntime`
 
 The app's assistant is a process of an agent without a terminal, which answers one question after another over stdin
-and stdout, one message per line. The integration prepares the command and translates the lines; process,
-conversation, tools and confirmations belong to the core (`assistant/`). Without the contract the agent can't be the
-assistant, and the panel says so if no active agent can.
+and stdout, one message per line. The integration prepares the command and leads the dialogue; process, conversation,
+tools and confirmations belong to the core (`assistant/`). Without the contract the agent can't be the assistant, and
+the panel says so if no active agent can.
 
 **Signature** (`contracts/assistant.rs`).
 
@@ -1110,29 +1110,48 @@ assistant, and the panel says so if no active agent can.
 pub trait AssistantRuntime: Sync {
     /// The session's command. It may write files in `setup.files_dir`; no secret on the command line.
     fn prepare(&self, setup: &AssistantSetup) -> Result<Command, String>;
+    /// The dialogue of a new session. Pure: no file, no process.
+    fn dialogue(&self, setup: &AssistantSetup) -> Box<dyn AssistantDialogue>;
+    /// Whether the detected version can be the assistant. Asked only when a session doesn't start.
+    fn supports(&self, version: Option<&str>) -> bool { true }
+}
+
+/// One per session: it remembers what the protocol wants repeated (ids of the conversation, of the answer).
+pub trait AssistantDialogue: Send {
     /// The lines written as soon as the process starts; `AssistantSignal::Ready` follows.
-    fn opening(&self) -> Vec<String>;
+    fn opening(&mut self) -> Vec<String>;
     /// The line with a question.
-    fn question(&self, text: &str) -> String;
-    /// The line that interrupts the answer and keeps the session alive.
-    fn interrupt(&self) -> String;
+    fn question(&mut self, text: &str) -> String;
+    /// The line that interrupts the answer and keeps the session alive. `None`: not possible yet, it will
+    /// come out of `read` as `AssistantSignal::Send`.
+    fn interrupt(&mut self) -> Option<String>;
+    /// The line with the outcome of an `AssistantSignal::ToolCalled`.
+    fn tool_answer(&mut self, call: &str, outcome: Result<&str, &str>) -> Option<String> { None }
+    /// The lines that remove what the agent saved of the conversation, before the process is closed.
+    fn farewell(&mut self) -> Vec<String> { Vec::new() }
     /// Translates a line of stdout. An unknown line says nothing.
-    fn read(&self, line: &str, tools: &[String]) -> Vec<AssistantSignal>;
+    fn read(&mut self, line: &str) -> Vec<AssistantSignal>;
 }
 ```
 
 **Rules.**
 
-- *Only the app's tools.* The session must have the MCP tools of `setup.tools` and nothing else: no shell, files, web,
+- *Only the app's tools.* The session must have the tools of `setup.tools` and nothing else: no shell, files, web,
   other MCP servers, hooks, or instructions of the user or the projects. An agent that can't guarantee it doesn't
   declare the contract.
-- *Prove it.* Emit `ToolsVerified` only after reading, from the session itself, a list of tools equal to
-  `setup.tools`: the core serves no call before it. A tool or server more is `UnexpectedTools`, and so is a list that
-  can't be read; one missing is `MissingTools`.
-- *The user's own sign-in.* Use the CLI as the user has it. Don't ask for keys.
-- *Say what went wrong.* Translate sign-out, exhausted plan and unavailable service into their `AssistantTrouble`.
-  Never log a line: it carries the conversation.
-- `read` is pure. Every question ends with one `TurnEnded`, an interrupted one too.
+- *Two ways to give them.* Through the app's MCP server (`setup.exe --mcp`), which runs them by itself; or through the
+  agent's own protocol: emit `ToolCalled` and the core runs the tool, with the same checks, and gives the outcome to
+  `tool_answer`.
+- *Prove it.* Emit `ToolsVerified` only after reading it from the session itself, never because the command asked for
+  it: the core serves no call before it. `AssistantSignal::of_tools` compares a list with the expected one. A tool or
+  server more is `UnexpectedTools`, and so is a list that can't be read; one missing is `MissingTools`.
+- *The user's own sign-in and model.* Use the CLI as the user has it. Don't ask for keys.
+- *Nothing left behind.* The app promises that the conversation ends with it: use the agent's option for sessions that
+  aren't saved, or remove them in `farewell`.
+- *Say what went wrong.* Translate sign-out, exhausted plan and unavailable service into their `AssistantTrouble`,
+  and a version that can't isolate the session into `Outdated`. Never log a line: it carries the conversation.
+- `read` does no I/O; it only updates the dialogue. Answer every request of the agent, with an error if there is nothing
+  to say: an unanswered one hangs the turn. Every question ends with one `TurnEnded`, an interrupted one too.
 
 **Claude Code.** `agents/claude_code/assistant.rs` uses `claude -p` with `stream-json` in both directions, checked
 against CLI 2.1.353. `--tools ""`, `--restricted`, `--strict-mcp-config`, `--setting-sources ""` and
@@ -1140,7 +1159,30 @@ against CLI 2.1.353. `--tools ""`, `--restricted`, `--strict-mcp-config`, `--set
 keeps the conversation off the disk. The `init` line of every turn lists the real tools. A fast model with low effort,
 because questions are short and readiness matters.
 
-**OpenCode, Pi, Codex.** Not declared: a session with only the app's tools hasn't been verified.
+**OpenCode.** `agents/opencode/assistant.rs` uses `opencode acp` (Agent Client Protocol), checked against 2.6.6.
+`OPENCODE_CONFIG_DIR` replaces the user's configuration folder with one of ours, so plugins, MCP servers, agents and
+instructions of the user aren't there; only the model and the providers are read back from the user's files and passed in
+`OPENCODE_CONFIG_CONTENT`. The agent `companion` denies every action except our tools. The proof comes from our plugin
+(`assistant.ts`): its `context` hook runs before every request to the model with the exact tools it gets, and writes them
+in the session's title, the only text of a plugin that reaches an ACP client. Two traps: OpenCode caches the tools of an
+MCP server until its configuration changes, hence the `CLI_COMPANION_TOOLS_ID` variable; and it saves every session in the
+database that also holds the sign-ins, so a temporary database isn't possible and `farewell` deletes the session (the
+opening deletes those left by a crash). A provider that exists only through a plugin of the user isn't available.
+
+**Pi.** `agents/pi_agent/assistant.rs` uses `pi --mode rpc --no-session`, checked against 1.10.0 (the first 1.0
+releases lack `--no-mcp` and don't start). The `--no-*` options
+remove built-in tools, extensions, MCP servers, skills, context files and project settings. Our extension (`assistant.ts`,
+loaded by path) speaks to the app's MCP server, registers its tools under their own names, blocks every other call, and
+reports the active tools with `ctx.ui.setStatus` when each answer starts. `builtin:llama.cpp` stays, for local models. A
+provider that exists only through an extension of the user isn't available. An error of the service arrives in
+`message_end`, not in `agent_settled`: the dialogue remembers it.
+
+**Codex.** `agents/codex/assistant.rs` uses `codex app-server` over stdio with an ephemeral conversation, from 0.179.
+Not through MCP: whatever its configuration, a normal conversation keeps commands, files and sub-agents.
+`thread/start` with `isolatedDynamicTools` (experimental) gives the model only the `dynamicTools` we list, which Codex
+asks the app to run with `item/tool/call`. It requires `experimentalApi`, `ephemeral`, `environments: []` and both
+`baseInstructions` and `developerInstructions`; `features.hooks=false` turns off the user's hooks. An older version ignores the field, so the proof is the field repeated
+in the response; besides, any item of an answer that isn't text, reasoning or one of our tools ends the session.
 
 ## Step-by-step procedure
 
@@ -1605,7 +1647,7 @@ and several default options of a `multiselect` aren't shown.
 | `interactive_launch` | Yes | model in `OPENCODE_CONFIG_CONTENT` (the TUI has no `--model`), skill from the first prompt, effort ignored (not declared) |
 | `chat_bridge` | Yes | private server per tab (`opencode serve`) with TUI `--server` and chat as an equal client; Windows and native Linux only |
 | `startup_dialogs` | No | no dialog before the session to recognise; the terminal pane covers it |
-| `assistant` | No | a session with only the app's tools not verified |
+| `assistant` | Yes | `opencode acp` with a configuration folder of ours; the user's model and providers |
 
 What the user sees: enabled from Settings → General → Integrations and with the package installed
 (**Install**) for a detected 2.x, an "OpenCode" card, the `builtin:opencode` launch, OpenCode as an agent
@@ -1913,7 +1955,7 @@ app (PiChat) --TCP 127.0.0.1:<bridge port>, first line {"key":..}--> bridge
 | Headroom proxy | yes, through the extension (`COMPANION_PROXY_URL`, `COMPANION_PROXY_OPENAI_UPSTREAM`) |
 | Chat | yes, mirror from the extension through the `--chat-bridge` bridge process |
 | Startup dialogs | no, the terminal pane covers them |
-| Assistant | no, a session with only the app's tools not verified |
+| Assistant | yes, `pi --mode rpc` with only our extension |
 
 ### What was verified and what wasn't
 
@@ -2107,7 +2149,8 @@ only). The tests' fake server (`tests/fake_server.rs`) speaks WebSocket on `127.
 | `usage-limits` | Yes | `app-server --stdio`, `account/rateLimits/read` |
 | `models`, `effort` | Yes | `model/list` of a tab's server, or `models_cache.json` |
 | `interactive-launch` | Yes | with `--model` and `-c model_reasoning_effort=...` |
-| Headroom proxy, usage, input profile, startup dialogs, assistant | No | — |
+| `assistant` | Yes, from 0.179 | `app-server` over stdio, isolated ephemeral conversation, tools run by the app |
+| Headroom proxy, usage, input profile, startup dialogs | No | — |
 | Chat | Yes, shared `app-server` server over WebSocket | Codex 0.178 or later, Windows and native Linux only |
 
 ### What was verified and what wasn't

@@ -23,11 +23,13 @@
 //! skills/<preset id>/SKILL.md   (uno per preset)
 //! ```
 
+mod assistant;
 mod automation;
 mod chat;
 mod config_dir;
 mod hook_events;
 mod interactive_launch;
+mod jsonc;
 mod mode_rules;
 mod models;
 mod package;
@@ -112,7 +114,7 @@ impl AgentIntegration for OpenCode {
             // La chat legge la sessione da un server privato del tab (`chat`).
             chat_bridge: Some(self),
             startup_dialogs: None,
-            assistant: None,
+            assistant: Some(self),
         }
     }
 }
@@ -140,6 +142,7 @@ mod tests {
                 Capability::Models,
                 Capability::InteractiveLaunch,
                 Capability::ChatBridge,
+                Capability::Assistant,
             ]
         );
     }

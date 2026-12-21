@@ -20,6 +20,15 @@ pub struct Agent {
     pub runtime: &'static dyn AssistantRuntime,
 }
 
+/// Il programma dell'agente, per spiegare una sessione che non parte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Installation {
+    Missing,
+    /// La versione non sa fare da assistente.
+    Outdated,
+    Suitable,
+}
+
 /// Chi riceve cio' che il processo scrive.
 pub trait ProcessSink: Send + Sync {
     fn line(&self, line: &str);
@@ -35,17 +44,19 @@ pub trait AssistantProcess: Send + Sync {
     fn send(&self, line: String);
     /// Lo termina con tutti i suoi figli. Bloccante.
     fn kill(&self);
+    /// Gli lascia il tempo di eseguire le ultime righe, poi lo termina. Bloccante.
+    fn dismiss(&self, farewell: Vec<String>);
 }
 
 pub trait AssistantPort: AppControl {
-    /// L'utente ha acconsentito all'uso.
+    /// L'utente ha acconsentito all'uso con l'agente di adesso.
     fn is_enabled(&self) -> bool;
     fn save_enabled(&self, enabled: bool) -> Result<(), String>;
 
     /// L'agente che fa da assistente; `None` se nessuno attivo lo sa fare.
     fn agent(&self) -> Option<Agent>;
-    /// Il programma dell'agente c'e' su questo PC. Bloccante.
-    fn is_installed(&self, agent: &Agent) -> bool;
+    /// Il programma dell'agente su questo PC. Bloccante.
+    fn installation(&self, agent: &Agent) -> Installation;
     fn credential(&self) -> Result<SessionCredential, String>;
     /// La cartella dell'assistente, gia' creata.
     fn files_dir(&self) -> Result<PathBuf, String>;
