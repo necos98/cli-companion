@@ -14,7 +14,12 @@ const WIKI_PAGE = "docs/wiki/integrare-un-coding-agent.md";
 
 /** Integrazioni note. Aggiungendo un agente: una riga qui (e nel test Rust). */
 const INTEGRATIONS = [
-  { module: "claude_code", id: "claude-code", commands: ["claude", "claude.exe"], models: ["sonnet", "opus", "haiku"] },
+  {
+    module: "claude_code",
+    id: "claude-code",
+    commands: ["claude", "claude.exe"],
+    models: ["sonnet", "opus", "haiku", "fable"],
+  },
   {
     module: "opencode",
     id: "opencode",
