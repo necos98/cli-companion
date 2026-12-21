@@ -2,12 +2,21 @@ import { useCallback, useMemo, useState } from "react";
 import type { DragEvent } from "react";
 import KanbanCard from "./KanbanCard";
 import KanbanColumn from "./KanbanColumn";
+import ProposalsColumn from "./ProposalsColumn";
 import { useCommand } from "./useDetailCommand";
 import { isParallel, statusDotClass } from "../../lib/board";
 import type { BoardView, Task } from "../../lib/board";
-import { acceptsDrop, dragIntent, kanbanColumnOf, kanbanColumns, reorderTarget } from "../../lib/taskViews";
+import {
+  acceptsDrop,
+  dragIntent,
+  kanbanColumnOf,
+  kanbanColumns,
+  proposalsToAccept,
+  reorderTarget,
+} from "../../lib/taskViews";
 import type { DragIntent, KanbanColumnKey } from "../../lib/taskViews";
 import type { TaskAgents } from "../../lib/taskAgent";
+import type { QueueFilter } from "../../lib/taskQueue";
 import { api } from "../../lib/tauri";
 
 interface Props {
@@ -17,6 +26,8 @@ interface Props {
   agents: TaskAgents;
   /** I task da mostrare (la coda dopo i filtri); il riordino conta sempre la coda intera. */
   visible: Task[];
+  /** Il filtro della sezione: sceglie anche le proposte da mostrare. */
+  filter: QueueFilter;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onBoard: (board: BoardView) => void;
@@ -41,7 +52,8 @@ interface Hover {
 const EMPTY_TEXT = "Nessun task";
 
 /**
- * Bacheca: Da fare (ordine di partenza, poi gli stand-by), In corso, Fatto (ultimi 7 giorni),
+ * Bacheca: Da accettare (le proposte di task in attesa, solo se ce ne sono; si decidono sul posto e non
+ * si trascinano), Da fare (ordine di partenza, poi gli stand-by), In corso, Fatto (ultimi 7 giorni),
  * Fallito (solo se non vuota). Drag & drop HTML5: riordino dentro Da fare
  * (`task_move`) e Fallito → Da fare = Riprova.
  */
@@ -50,6 +62,7 @@ export default function KanbanView({
   board,
   agents,
   visible,
+  filter,
   selectedId,
   onSelect,
   onBoard,
@@ -57,6 +70,7 @@ export default function KanbanView({
   now,
 }: Props) {
   const cols = useMemo(() => kanbanColumns(visible, now), [visible, now]);
+  const toAccept = useMemo(() => proposalsToAccept(board.proposals, filter), [board.proposals, filter]);
   const queueIds = useMemo(() => board.tasks.filter((t) => t.status === "queued").map((t) => t.id), [board.tasks]);
   const runningTotal = useMemo(() => board.tasks.filter((t) => t.status === "running").length, [board.tasks]);
 
@@ -156,6 +170,15 @@ export default function KanbanView({
         </p>
       )}
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
+        <ProposalsColumn
+          workspaceId={workspaceId}
+          board={board}
+          agents={agents}
+          toAccept={toAccept}
+          dimmed={drag !== null}
+          onBoard={onBoard}
+        />
+
         <KanbanColumn
           label="Da fare"
           dotClass={statusDotClass("queued")}
