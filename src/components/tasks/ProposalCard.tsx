@@ -16,7 +16,9 @@ import {
 } from "../../lib/proposalSelection";
 import { specExcerpt } from "../../lib/taskPanel";
 import type { TaskAgents } from "../../lib/taskAgent";
+import { cn } from "../../lib/utils";
 import ProposalSpecMeta from "./ProposalSpecMeta";
+import ProposalSpecToggle from "./ProposalSpecToggle";
 import ProposalTaskRow from "./ProposalTaskRow";
 
 /**
@@ -38,7 +40,12 @@ export interface ProposalCardProps {
   /** Apre il Tasks Manager, dove le specifiche si leggono per intero (assente: nel Manager stesso). */
   onOpenAll?: () => void;
   showFullSpecs?: boolean;
+  /** Colonna stretta (Bacheca): specifiche chiuse, da aprire per intero sul posto, e pulsanti che vanno a capo. */
+  compact?: boolean;
 }
+
+/** In una colonna stretta il pulsante non scende sotto il suo testo: se non c'è posto va a capo. */
+const COMPACT_BUTTON = "min-w-fit whitespace-nowrap px-2";
 
 /** Scarta, accetta, o accetta in stand-by. */
 type Decision = "discard" | "accept" | "standby";
@@ -51,6 +58,7 @@ export default function ProposalCard({
   onBoard,
   onOpenAll,
   showFullSpecs,
+  compact,
 }: ProposalCardProps) {
   const [pending, setPending] = useState<Decision | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,7 +110,8 @@ export default function ProposalCard({
             {isReview(single) && <ReviewBadge className="ml-2 align-middle text-[10px]" />}
             <SpecE2eBadge spec={single} className="ml-2 align-middle text-[10px]" />
           </div>
-          {excerpt && (
+          {excerpt && compact && <ProposalSpecToggle spec={single} />}
+          {excerpt && !compact && (
             <p
               className={`${showFullSpecs ? "whitespace-pre-wrap" : "line-clamp-3"} break-words text-xs leading-normal text-text-secondary`}
             >
@@ -126,7 +135,7 @@ export default function ProposalCard({
                 disabled={pending !== null}
                 onToggle={(checked) => setSelected((prev) => toggleProposalTask(specs, prev, spec.id, checked))}
                 onOpenAll={onOpenAll}
-                showFullSpec={showFullSpecs}
+                showFullSpec={showFullSpecs || compact}
               />
             ))}
           </ul>
@@ -139,12 +148,15 @@ export default function ProposalCard({
         </p>
       )}
 
-      <div className="mt-0.5 flex gap-2">
+      <div className={cn("mt-0.5 flex gap-2", compact && "flex-wrap")}>
         <button
           type="button"
           disabled={pending !== null}
           onClick={() => void decide("discard")}
-          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border-strong text-xs text-text-secondary transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+          className={cn(
+            "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border-strong text-xs text-text-secondary transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+            compact && COMPACT_BUTTON,
+          )}
         >
           {pending === "discard" && (
             <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -155,7 +167,10 @@ export default function ProposalCard({
           type="button"
           disabled={pending !== null || chosen.length === 0}
           onClick={() => void decide("accept")}
-          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+          className={cn(
+            "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+            compact && COMPACT_BUTTON,
+          )}
         >
           {pending === "accept" && (
             <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -168,7 +183,10 @@ export default function ProposalCard({
         disabled={pending !== null || chosen.length === 0}
         title="I task entrano da fare ma non partono finché non li rilasci"
         onClick={() => void decide("standby")}
-        className="flex h-7 items-center justify-center gap-1.5 rounded-md border border-dashed border-border-strong text-xs text-text-secondary transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+        className={cn(
+          "flex h-7 items-center justify-center gap-1.5 rounded-md border border-dashed border-border-strong text-xs text-text-secondary transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+          compact && "h-auto min-h-7 px-2 py-1",
+        )}
       >
         {pending === "standby" ? (
           <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />

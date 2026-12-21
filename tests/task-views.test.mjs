@@ -9,8 +9,10 @@ import {
   kanbanColumnOf,
   kanbanColumns,
   kanbanMeta,
+  proposalsToAccept,
   reorderTarget,
 } from "../src/lib/taskViews.ts";
+import { NO_FILTER } from "../src/lib/taskQueue.ts";
 import {
   buildPatch,
   dependencyOptions,
@@ -124,6 +126,53 @@ describe("kanban", () => {
       "tentativo 1",
       "aggiornato 5 min fa",
     ]);
+  });
+});
+
+describe("colonna Da accettare", () => {
+  const spec = (id, over = {}) => ({ id, title: id, task: "", depends_on: [], repo: null, kind: "work", ...over });
+  const proposal = (id, created_at, tasks) => ({ id, source_tab: "tab", created_at, tasks });
+  const root = proposal("root", 30, [spec("r1")]);
+  const mixed = proposal("mixed", 10, [spec("m1", { repo: "api" }), spec("m2", { repo: "web", kind: "review" })]);
+  const web = proposal("web", 20, [spec("w1", { repo: "web" })]);
+  const all = [root, mixed, web];
+  const summary = (proposals, filter) => {
+    const shown = proposalsToAccept(proposals, { ...NO_FILTER, ...filter });
+    return [shown.proposals.map((p) => p.id), shown.taskCount];
+  };
+
+  it("nessuna proposta: niente da mostrare", () => {
+    assert.deepEqual(summary([], {}), [[], 0]);
+    assert.deepEqual(summary([], { repo: "api" }), [[], 0]);
+  });
+  it("più proposte: dalla più vecchia, contando i task e senza riordinare la board", () => {
+    assert.deepEqual(summary(all, {}), [["mixed", "web", "root"], 4]);
+    assert.deepEqual(
+      all.map((p) => p.id),
+      ["root", "mixed", "web"],
+    );
+  });
+  it("filtro per repository; la root vale anche se scritta '.' o vuota", () => {
+    assert.deepEqual(summary(all, { repo: "web" }), [["mixed", "web"], 3]);
+    const roots = [
+      root,
+      proposal("dot", 40, [spec("d", { repo: "." })]),
+      proposal("empty", 50, [spec("e", { repo: "" })]),
+    ];
+    assert.deepEqual(summary([...roots, web], { repo: "." }), [["root", "dot", "empty"], 3]);
+  });
+  it("filtro per tipo", () => {
+    assert.deepEqual(summary(all, { kind: "review" }), [["mixed"], 2]);
+    assert.deepEqual(summary(all, { kind: "plan" }), [[], 0]);
+  });
+  it("una proposta che passa il filtro solo in parte resta intera", () => {
+    const { proposals, taskCount } = proposalsToAccept(all, { repo: "api", kind: null });
+    assert.deepEqual(proposals, [mixed]);
+    assert.equal(taskCount, 2);
+  });
+  it("repository e tipo devono valere per lo stesso task", () => {
+    assert.deepEqual(summary(all, { repo: "web", kind: "review" }), [["mixed"], 2]);
+    assert.deepEqual(summary(all, { repo: "api", kind: "review" }), [[], 0]);
   });
 });
 

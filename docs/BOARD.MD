@@ -1720,11 +1720,16 @@ Terminals", title "Tasks" + "workspace name · delivery: <mode>", view selector 
 mode; otherwise the text "1 per repository"), Pause, "+ New task", "Task Intake". Pending proposals
 appear at the top.
 
-- **Kanban**: columns To do (starting order), In progress, Done (last 7 days + "See all done in the
-  List"), Failed (only if non-empty). Card: title (2 lines), meta (repo if multi-repo, model,
+- **Kanban**: columns To accept ("Da accettare", first on the left, only if there are pending task
+  proposals), To do (starting order), In progress, Done (last 7 days + "See all done in the List"),
+  Failed (only if non-empty). To accept shows one `ProposalCard` per proposal, oldest first, decided in
+  place (accept all or some tasks, accept on standby, discard), with each full spec closed until opened;
+  its count is the number of proposed tasks. With a repo or kind filter a proposal appears, always whole,
+  if at least one of its tasks matches. Settings and Project proposals aren't in it, and it neither
+  accepts drops nor has draggable cards. Task card: title (2 lines), meta (repo if multi-repo, model,
   time/outcome), "waiting for X" or "blocked by X", failure reason, "Needs attention". Drag: reorder in
-  To do (`task_move`), Failed → To do = Retry; during the drag In progress and Done dim (they don't
-  accept drops). Search filters the cards.
+  To do (`task_move`), Failed → To do = Retry; during the drag To accept, In progress and Done
+  dim (they don't accept drops). Search filters the cards.
 - **List**: full-text search (title, spec, outcome, id), status chips with multi-select and counts, repo
   filter only in multi-repo, "Clear filters", empty state. Columns: Status, Title (+ subtitle: outcome
   or reason), Model, Updated (default sort, desc), Duration. Filters remembered per workspace. Footer

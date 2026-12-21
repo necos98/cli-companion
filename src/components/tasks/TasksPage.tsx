@@ -138,6 +138,7 @@ export default function TasksPage({
         board={board}
         agents={agents}
         visible={visible}
+        filter={activeFilter}
         selectedId={selectedId}
         onSelect={selectTask}
         onBoard={onBoard}

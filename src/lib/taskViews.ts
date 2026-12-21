@@ -1,10 +1,12 @@
 // Viste della sezione Task: le tre schede (Coda, Bacheca, Piano), la richiesta di apertura che arriva da
 // fuori, le colonne della Bacheca e le regole di drag & drop. Funzioni pure a zero dipendenze (solo
-// board.ts e taskActions.ts), importabili sia dall'app sia dai test.
+// board.ts, taskActions.ts e taskQueue.ts), importabili sia dall'app sia dai test.
 
 import { doneTasks, formatRelative, formatTaskDuration, updatedLabel } from "./board.ts";
-import type { Task, TaskStatus } from "./board.ts";
+import type { Proposal, Task, TaskStatus } from "./board.ts";
 import { canDo } from "./taskActions.ts";
+import { matchesFilter } from "./taskQueue.ts";
+import type { QueueFilter } from "./taskQueue.ts";
 
 // ---------------------------------------------------------------- viste
 
@@ -65,6 +67,23 @@ export function kanbanColumns(tasks: Task[], now: number): KanbanColumns {
     failed: tasks.filter((t) => t.status === "failed").sort((a, b) => b.updated_at - a.updated_at),
     doneOlder: doneAll - done.length,
   };
+}
+
+/** La colonna "Da accettare": le proposte da mostrare e quanti task contengono in tutto. */
+export interface ProposalsToAccept {
+  proposals: Proposal[];
+  taskCount: number;
+}
+
+/**
+ * Le proposte di task che passano il filtro, dalla più vecchia. Basta che lo passi un task: la proposta si
+ * mostra (e si conta) sempre intera, così non si accetta qualcosa che non si vede.
+ */
+export function proposalsToAccept(proposals: readonly Proposal[], filter: QueueFilter): ProposalsToAccept {
+  const shown = proposals
+    .filter((p) => p.tasks.some((spec) => matchesFilter(spec, filter)))
+    .sort((a, b) => a.created_at - b.created_at);
+  return { proposals: shown, taskCount: shown.reduce((n, p) => n + p.tasks.length, 0) };
 }
 
 /** Cosa fa il rilascio di un task trascinato sulla coda. */
